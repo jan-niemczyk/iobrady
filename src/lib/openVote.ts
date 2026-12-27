@@ -5,6 +5,7 @@ import { comparePl } from "@/lib/sortPl";
 import { VoteStatus } from "@prisma/client";
 import { lockMeetingRow, VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
 import { HttpError, lockVoteRow } from "@/lib/booth";
+import { checkVoteScope, hasRightInScope, inScope, scopeLabelOf, votingUnitsInScope } from "@/lib/voteScope";
 
 export type OpenVoteResult = { ok: true; number: number | null } | { ok: false; status: number; message: string };
 
@@ -21,21 +22,27 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
   if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(vote.meeting.status))
     return { ok: false, status: 400, message: "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu." };
 
-  // snapshot uprawnionych i obecnych
-  const participants = await prisma.meetingParticipant.findMany({
-    where: { meetingId: vote.meetingId },
-    include: { attendance: true, user: { include: { group: true } } },
-  });
-  const eligible = participants.filter(
-    (p) => p.hasVotingRight && !p.excludedFromVoteIds.includes(vote.id) && !p.excludedFromMeeting,
-  );
-  const present = eligible.filter((p) => p.attendance?.status === "PRESENT");
-  // Pełny skład: z prawem głosu, przed wyłączeniami z tego głosowania (wyłączenie nie zmienia składu).
-  const fullBody = participants.filter((p) => p.hasVotingRight && !p.excludedFromMeeting);
-  const fullBodyPresent = fullBody.filter((p) => p.attendance?.status === "PRESENT");
+  // Kontrola konfiguracji (zakres grup, uprawnieni): błąd blokuje otwarcie (rozdz. 3).
+  const check = await checkVoteScope(vote.id);
+  const blocking = check?.issues.find((i) => i.level === "error");
+  if (blocking) return { ok: false, status: 409, message: blocking.text };
+  const scope = vote.orgUnitIds;
 
-  // Migawka pełnego składu (do tablicy nazwisk na ekranie historycznych głosowań).
-  // Sortujemy po polsku już na etapie zapisu, by ekran nie musiał tego robić.
+  // snapshot uprawnionych i obecnych (w zakresie grup głosowania, jeśli go ustawiono)
+  const allParticipants = await prisma.meetingParticipant.findMany({
+    where: { meetingId: vote.meetingId },
+    include: { attendance: true, user: { include: { group: true } }, units: { select: { orgUnitId: true, hasVotingRight: true } } },
+  });
+  const participants = allParticipants.filter((p) => inScope(p, scope));
+  const eligible = participants.filter((p) => hasRightInScope(p, scope) && !p.excludedFromVoteIds.includes(vote.id));
+  const present = eligible.filter((p) => p.attendance?.status === "PRESENT");
+  // Pełny skład: z prawem głosu (w grupach zakresu), przed wyłączeniami z tego głosowania.
+  const fullBody = participants.filter((p) => hasRightInScope(p, scope));
+  const fullBodyPresent = fullBody.filter((p) => p.attendance?.status === "PRESENT");
+  const scopeUnits = scope.length ? await prisma.orgUnit.findMany({ where: { id: { in: scope } }, select: { id: true, name: true } }) : [];
+  const scopeLabel = scopeLabelOf(scope, scopeUnits);
+
+  // Migawka składu (do tablicy nazwisk i raportów). Sortujemy po polsku już przy zapisie.
   const rosterSorted = [...participants]
     .filter((p) => !p.excludedFromMeeting)
     .sort((a, b) => {
@@ -53,7 +60,11 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
     const m = await tx.meeting.findUnique({ where: { id: vote.meetingId }, select: { status: true } });
     if (!m || !(VOTING_MEETING_STATUSES as readonly string[]).includes(m.status))
       throw new HttpError(400, "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu.");
-    const other = await tx.vote.findFirst({ where: { meetingId: vote.meetingId, status: VoteStatus.OPEN, NOT: { id: vote.id } }, select: { id: true } });
+    // Równolegle mogą trwać wyłącznie głosowania jednej partii (jednoczesne głosowania komisji).
+    const other = await tx.vote.findFirst({
+      where: { meetingId: vote.meetingId, status: VoteStatus.OPEN, NOT: { id: vote.id }, ...(vote.batchId ? { OR: [{ batchId: null }, { batchId: { not: vote.batchId } }] } : {}) },
+      select: { id: true },
+    });
     if (other) throw new HttpError(400, "Inne głosowanie jest aktywne - zamknij je najpierw");
     await lockVoteRow(tx, id); // H-01: kolejność z edycją i usunięciem głosowania
     const cur = await tx.vote.findUnique({ where: { id }, select: { status: true } });
@@ -82,8 +93,9 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         lastName: p.user.lastName,
         firstName: p.user.firstName,
         clubShort: p.user.group?.shortName ?? null,
-        hasVotingRight: p.hasVotingRight && !p.excludedFromVoteIds.includes(id),
-        excludedFromVote: p.hasVotingRight && p.excludedFromVoteIds.includes(id),
+        hasVotingRight: hasRightInScope(p, scope) && !p.excludedFromVoteIds.includes(id),
+        excludedFromVote: hasRightInScope(p, scope) && p.excludedFromVoteIds.includes(id),
+        orgUnitIds: votingUnitsInScope(p, scope) ?? [],
         // Kworum = sprawdzenie obecności OD ZERA: nikt nie jest z góry obecny (obecność wynika z oddania głosu).
         // Pozostałe głosowania: migawka bieżącej obecności w chwili otwarcia.
         present: vote.type === "QUORUM" ? false : (p.attendance?.status === "PRESENT"),
@@ -100,6 +112,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         resultPresentCount: present.length,
         resultFullBodyCount: fullBody.length,
         resultFullBodyPresent: fullBodyPresent.length,
+        scopeLabel,
         secretYes: 0, secretNo: 0, secretAbstain: 0, secretInvalid: 0,
         boothUserId: null, boothGrantedAt: null,
       },

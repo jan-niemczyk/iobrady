@@ -36,6 +36,12 @@ export async function GET() {
       // Kworum dostępne też niepotwierdzonym; pozostałe tylko obecnym.
       const isPresent = p.attendance?.status === "PRESENT";
       if (open.type !== "QUORUM" && !isPresent) continue;
+      // Wyłączony z tego głosowania albo spoza uprawnionych komisji (migawka otwarcia) - bez karty.
+      if (p.excludedFromVoteIds.includes(open.id)) continue;
+      if (open.orgUnitIds.length > 0) {
+        const r = await prisma.voteRoster.findFirst({ where: { voteId: open.id, userId, hasVotingRight: true }, select: { id: true } });
+        if (!r) continue;
+      }
 
       let alreadyVoted = false;
       let myChoice: "YES" | "NO" | "ABSTAIN" | null = null;
@@ -69,6 +75,7 @@ export async function GET() {
         meetingNumber: p.meeting.number,
         vote: {
           id: open.id, title: open.title, description: open.description, type: open.type, visibility: open.visibility,
+          scopeLabel: open.scopeLabel,
           agendaItemTitle: open.agendaItem?.title ?? null,
           agendaItemNumber: open.agendaItem ? (open.agendaItem.unnumbered ? null : open.agendaItem.number) : null,
           majority: open.majority, majorityKind: open.majorityKind, majorityBase: open.majorityBase,

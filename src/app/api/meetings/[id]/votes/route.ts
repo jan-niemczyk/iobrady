@@ -8,6 +8,7 @@ import { VoteType, VoteVisibility, MajorityKind, MajorityBase, VoteStatus } from
 import { validationError } from "@/lib/http";
 import { openVoteNow } from "@/lib/openVote";
 import { VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
+import { randomUUID } from "node:crypto";
 
 const optionSchema = z.object({
   label: z.string().min(1).max(2000),
@@ -39,6 +40,13 @@ const schema = z.object({
   exclusionsReduceBase: z.boolean().optional(),
   // Tryb kotarkowy (tylko tajne, bez kworum) - operator udostępnia kartę pojedynczo.
   boothMode: z.boolean().optional().default(false),
+  /**
+   * Zakres grup (rozdz. 3): ALL - wszyscy z prawem głosu w posiedzeniu (dotychczas), SINGLE - jedna
+   * grupa, SEPARATE - osobne rozstrzygnięcia kilku komisji (osobne głosowania otwierane razem),
+   * JOINT - kilka grup, jeden zbiór uprawnionych i jeden wynik.
+   */
+  scopeMode: z.enum(["ALL", "SINGLE", "SEPARATE", "JOINT"]).optional().default("ALL"),
+  orgUnitIds: z.array(z.string().max(64)).max(30).optional().default([]),
 });
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -61,6 +69,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const effectiveAgendaItemId = d.adHoc ? null : (d.agendaItemId ?? null);
   if (effectiveAgendaItemId && !(await prisma.agendaItem.findFirst({ where: { id: effectiveAgendaItemId, meetingId }, select: { id: true } })))
     return new NextResponse("Wybrany punkt nie należy do tego posiedzenia.", { status: 400 });
+
+  // Zakres grup: wyłącznie grupy przypisane do posiedzenia.
+  const unitIds = d.scopeMode === "ALL" ? [] : [...new Set(d.orgUnitIds)];
+  if (d.scopeMode === "SINGLE" && unitIds.length !== 1) return new NextResponse("Wybierz jedną grupę.", { status: 400 });
+  if ((d.scopeMode === "SEPARATE" || d.scopeMode === "JOINT") && unitIds.length < 2) return new NextResponse("Wybierz co najmniej dwie grupy.", { status: 400 });
+  if (unitIds.length) {
+    const linked = await prisma.meetingOrgUnit.count({ where: { meetingId, orgUnitId: { in: unitIds } } });
+    if (linked !== unitIds.length) return new NextResponse("Wybrana grupa nie jest przypisana do posiedzenia.", { status: 400 });
+  }
+  if (d.scopeMode === "SEPARATE" && d.boothMode) return new NextResponse("Tryb kotarkowy nie obsługuje jednoczesnych głosowań komisji.", { status: 400 });
 
   if (d.boothMode && (d.visibility !== VoteVisibility.SECRET || d.type === VoteType.QUORUM))
     return new NextResponse("Tryb kotarkowy jest dostępny tylko dla głosowania tajnego (bez kworum).", { status: 400 });
@@ -93,9 +111,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     : d.majorityKind === "QUALIFIED_TWO_THIRDS" ? "QUALIFIED_TWO_THIRDS"
     : "QUALIFIED_THREE_FIFTHS";
 
+  // Osobne rozstrzygnięcia: jedno głosowanie na komisję, wspólna partia (otwierane razem).
+  const scopes: string[][] = d.scopeMode === "SEPARATE" ? unitIds.map((u) => [u]) : [unitIds];
+  const batchId = d.scopeMode === "SEPARATE" ? randomUUID() : null;
+  const created = [];
+  for (const scope of scopes) {
   const vote = await prisma.vote.create({
     data: {
       meetingId,
+      orgUnitIds: scope,
+      scopeJoint: d.scopeMode === "JOINT",
+      batchId,
       agendaItemId: effectiveAgendaItemId,
       adHoc: d.adHoc,
       contextLabel: d.adHoc ? (d.contextLabel ?? null) : null,
@@ -128,19 +154,23 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     description: `Utworzono głosowanie: ${vote.title}`,
     meetingId,
     userId: session.user.id,
-    metadata: { voteId: vote.id, type: vote.type, visibility: vote.visibility, openedImmediately: d.openImmediately, adHoc: d.adHoc },
+    metadata: { voteId: vote.id, type: vote.type, visibility: vote.visibility, openedImmediately: d.openImmediately, adHoc: d.adHoc, orgUnitIds: scope, batchId },
   });
+  created.push(vote);
+  }
 
   let number: number | null = null;
   if (d.openImmediately) {
-    const r = await openVoteNow(vote.id, session.user.id);
-    if (!r.ok) {
-      publishToMeeting(meetingId, { type: "meeting.updated" });
-      return new NextResponse(`Głosowanie utworzono, ale nie otwarto: ${r.message}`, { status: r.status });
+    for (const vote of created) {
+      const r = await openVoteNow(vote.id, session.user.id);
+      if (!r.ok) {
+        publishToMeeting(meetingId, { type: "meeting.updated" });
+        return new NextResponse(`Głosowanie utworzono, ale nie otwarto: ${r.message}`, { status: r.status });
+      }
+      number ??= r.number;
     }
-    number = r.number;
   } else {
     publishToMeeting(meetingId, { type: "meeting.updated" });
   }
-  return NextResponse.json({ ok: true, voteId: vote.id, number });
+  return NextResponse.json({ ok: true, voteId: created[0].id, voteIds: created.map((v) => v.id), batchId, number });
 }

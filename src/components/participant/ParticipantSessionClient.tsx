@@ -11,6 +11,8 @@ import "@/app/ballot-bootstrap.css";
 export interface ActiveVote {
   id: string;
   title: string;
+  /** Komisja lub grupy, które głosują (głosowanie z zakresem grup). */
+  scopeLabel?: string | null;
   agendaItemTitle?: string | null;
   agendaItemNumber?: string | null;
   description?: string | null;
@@ -677,6 +679,9 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
           Trwa głosowanie - {vote.visibility === "SECRET" ? "tajne" : "jawne"}
         </span>
       </div>
+      {vote.scopeLabel && (
+        <div className="vote-scope">Głosuje: {vote.scopeLabel}</div>
+      )}
       <div className="card-body p-4">
         {vote.agendaItemTitle && (
           <div className="small text-body-secondary mb-1">
@@ -1763,7 +1768,8 @@ function ActiveVotesOverlay({ showMeetingNames }: { showMeetingNames: boolean })
                     background: isCur ? "var(--color-ink)" : undefined, color: isCur ? "var(--color-paper)" : undefined, borderColor: isCur ? "var(--color-ink)" : undefined }}
                   onClick={() => setSelectedId(it.vote.id)}
                 >
-                  {multi ? `nr ${it.meetingNumber}: ` : ""}{it.vote.title.length > 24 ? it.vote.title.slice(0, 24) + "…" : it.vote.title}
+                  {multi && !it.vote.scopeLabel ? `nr ${it.meetingNumber}: ` : ""}
+                  {(() => { const t = it.vote.scopeLabel ?? it.vote.title; return t.length > 28 ? t.slice(0, 28) + "…" : t; })()}
                   {it.vote.alreadyVoted ? <> <IconCheck size={12} /></> : ""}
                 </button>
               );

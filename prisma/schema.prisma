@@ -594,6 +594,7 @@ model MeetingParticipant {
   excludedFromMeeting Boolean  @default(false)
 
   attendance Attendance?
+  units      MeetingParticipantUnit[]
 
   @@unique([meetingId, userId])
   @@index([meetingId])
@@ -845,6 +846,14 @@ model Vote {
   resultFullBodyPresent Int?
   /// Czy wyłączenia z tego głosowania pomniejszają pełny skład, liczbę obecnych i podstawę kworum.
   exclusionsReduceBase  Boolean  @default(false)
+  /// Grupy uprawnione (spośród przypisanych do posiedzenia). Pusta lista = wszyscy z prawem głosu w posiedzeniu.
+  orgUnitIds            String[] @default([])
+  /// Kilka grup, wspólne rozstrzygnięcie: jeden zbiór uprawnionych (osoba w kilku grupach liczona raz).
+  scopeJoint            Boolean  @default(false)
+  /// Głosowania komisji uruchamiane razem (osobne rozstrzygnięcia): wspólny identyfikator partii.
+  batchId               String?
+  /// Nazwa organu lub grup, utrwalona przy otwarciu (panele, ekran, raporty).
+  scopeLabel            String?
   resultPresentCount    Int? // liczba obecnych uprawnionych
   resultCastCount       Int? // liczba oddanych głosów
   resultYes             Int?
@@ -878,6 +887,7 @@ model Vote {
   roster        VoteRoster[]
 
   @@index([meetingId, status])
+  @@index([batchId])
 }
 
 // Anonimowy znacznik: dany uczestnik oddał głos w danym TAJNYM głosowaniu.
@@ -901,17 +911,19 @@ model SecretBallotMarker {
 // Dzięki temu ekrany historycznych głosowań pokazują skład z tamtej chwili,
 // nawet jeśli później dodano/usunięto uczestników posiedzenia.
 model VoteRoster {
-  id               String  @id @default(cuid())
+  id               String   @id @default(cuid())
   voteId           String
-  vote             Vote    @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  vote             Vote     @relation(fields: [voteId], references: [id], onDelete: Cascade)
   userId           String? // referencja pomocnicza (może być null po usunięciu konta)
   lastName         String
   firstName        String
   clubShort        String?
-  hasVotingRight   Boolean @default(true)
-  present          Boolean @default(false) // czy obecny w chwili otwarcia
+  hasVotingRight   Boolean  @default(true)
+  present          Boolean  @default(false) // czy obecny w chwili otwarcia
   /// Wyłączony z tego głosowania (hasVotingRight = false z powodu wyłączenia, a nie braku prawa głosu).
-  excludedFromVote Boolean @default(false)
+  excludedFromVote Boolean  @default(false)
+  /// Grupy z zakresu głosowania, w których osoba ma prawo głosu (migawka członkostw przy otwarciu).
+  orgUnitIds       String[] @default([])
   order            Int // kolejność (posortowana po polsku przy zapisie)
 
   @@index([voteId])
@@ -1205,10 +1217,11 @@ model OrgUnit {
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
-  members         OrgUnitMember[]
-  meetings        MeetingOrgUnit[]
-  noticeTemplates NoticeTemplate[]
-  inquiryGrants   InquiryGrant[]
+  members          OrgUnitMember[]
+  meetings         MeetingOrgUnit[]
+  participantUnits MeetingParticipantUnit[]
+  noticeTemplates  NoticeTemplate[]
+  inquiryGrants    InquiryGrant[]
 
   @@index([active])
 }
@@ -1240,6 +1253,20 @@ model MeetingOrgUnit {
   createdAt DateTime @default(now())
 
   @@id([meetingId, orgUnitId])
+  @@index([orgUnitId])
+}
+
+/// Przynależność uczestnika posiedzenia do grupy tego posiedzenia i jego prawo głosu w niej.
+/// Osoba jest raz na liście uczestników; tu zachowane są jej członkostwa i prawa w każdej grupie.
+model MeetingParticipantUnit {
+  participantId  String
+  participant    MeetingParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  orgUnitId      String
+  orgUnit        OrgUnit            @relation(fields: [orgUnitId], references: [id], onDelete: Cascade)
+  hasVotingRight Boolean            @default(true)
+  functionName   String?
+
+  @@id([participantId, orgUnitId])
   @@index([orgUnitId])
 }
 

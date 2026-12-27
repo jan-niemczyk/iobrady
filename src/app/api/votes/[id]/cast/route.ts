@@ -19,6 +19,12 @@ async function recheckVoter(tx: Prisma.TransactionClient, meetingId: string, use
   if (!mp || mp.excludedFromMeeting || !mp.hasVotingRight || mp.excludedFromVoteIds.includes(voteId))
     throw new Error("NO_RIGHT");
   if (type !== VoteType.QUORUM && mp.attendance?.status !== "PRESENT") throw new Error("NOT_PRESENT");
+  // Głosowanie z zakresem grup: prawo głosu wyłącznie z migawki otwarcia (członek komisji z prawem głosu).
+  const v = await tx.vote.findUnique({ where: { id: voteId }, select: { orgUnitIds: true } });
+  if (v && v.orgUnitIds.length > 0) {
+    const r = await tx.voteRoster.findFirst({ where: { voteId, userId, hasVotingRight: true }, select: { id: true } });
+    if (!r) throw new Error("NO_RIGHT");
+  }
 }
 
 const schema = z.object({
@@ -110,6 +116,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!mp.hasVotingRight) return new NextResponse("Uczestnik nie ma prawa głosu", { status: 403 });
   if (mp.excludedFromVoteIds.includes(voteId))
     return new NextResponse("Uczestnik został wyłączony z tego głosowania", { status: 403 });
+  if (vote.orgUnitIds.length > 0) {
+    const inRoster = await prisma.voteRoster.findFirst({ where: { voteId, userId: targetUserId, hasVotingRight: true }, select: { id: true } });
+    if (!inRoster) return new NextResponse(`Głosują wyłącznie uprawnieni: ${vote.scopeLabel ?? "wybrane grupy"}.`, { status: 403 });
+  }
   // Dla QUORUM nie wymagamy "PRESENT" - głosowanie kworum SAMO ustala obecność.
   if (vote.type !== VoteType.QUORUM && mp.attendance?.status !== "PRESENT")
     return new NextResponse("Uczestnik musi być obecny, aby głosować", { status: 403 });

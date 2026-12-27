@@ -266,7 +266,7 @@ export async function autoCloseIfAllVoted(voteId: string): Promise<boolean> {
   const vote = await prisma.vote.findUnique({
     where: { id: voteId },
     select: {
-      id: true, status: true, type: true, meetingId: true,
+      id: true, status: true, type: true, meetingId: true, orgUnitIds: true,
       meeting: { select: { autoCloseVotes: true } },
       ballots: { select: { userId: true } },
       secretMarkers: { select: { userId: true } },
@@ -277,7 +277,11 @@ export async function autoCloseIfAllVoted(voteId: string): Promise<boolean> {
     where: { meetingId: vote.meetingId, hasVotingRight: true, excludedFromMeeting: false, attendance: { status: "PRESENT" } },
     select: { userId: true, excludedFromVoteIds: true },
   });
-  const targets = present.filter((p) => !p.excludedFromVoteIds.includes(vote.id));
+  // Zakres grup: tylko uprawnieni z migawki (członkowie właściwej komisji z prawem głosu).
+  const scoped = vote.orgUnitIds.length > 0
+    ? new Set((await prisma.voteRoster.findMany({ where: { voteId: vote.id, hasVotingRight: true }, select: { userId: true } })).map((r) => r.userId))
+    : null;
+  const targets = present.filter((p) => !p.excludedFromVoteIds.includes(vote.id) && (!scoped || scoped.has(p.userId)));
   if (targets.length === 0) return false;
   const voted = new Set<string>();
   for (const b of vote.ballots) if (b.userId) voted.add(b.userId);

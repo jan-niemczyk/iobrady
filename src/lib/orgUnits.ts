@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { syncParticipantUnits } from "@/lib/voteScope";
 
 /** Grupy organizacyjne (organy, komisje, zespoły) - wspólne funkcje serwera. */
 
@@ -52,6 +53,8 @@ export async function applyOrgUnitsToMeeting(tx: Tx, meetingId: string, orgUnitI
     const r = await tx.meetingOrgUnit.createMany({ data: [{ meetingId, orgUnitId: u.id }], skipDuplicates: true });
     linked += r.count;
   }
+  // Przynależność i prawo głosu w każdej grupie (także osób, które już były w posiedzeniu).
+  await syncParticipantUnits(tx, meetingId, units.map((u) => u.id));
   return { added: toAdd.length, skipped: voting.size - toAdd.length, linked };
 }
 
