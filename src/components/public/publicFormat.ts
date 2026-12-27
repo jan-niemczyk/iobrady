@@ -44,7 +44,6 @@ export function resultShort(v: PublicVoteSummary): string {
   if (!r) return "";
   if (v.type === "STANDARD") {
     const parts = [`za ${r.yes ?? 0}`, `przeciw ${r.no ?? 0}`, `wstrz. ${r.abstain ?? 0}`];
-    if (r.invalid) parts.push(`nieważne ${r.invalid}`);
     return parts.join(", ");
   }
   if (v.type === "QUORUM") return `obecnych ${r.cast}${r.eligible != null ? ` z ${r.eligible}` : ""}`;

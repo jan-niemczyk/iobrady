@@ -50,7 +50,7 @@ export interface PublicVoteSummary {
   /** Wynik do listy i nagłówka (null, gdy głosowanie nie zakończone). */
   result: {
     cast: number; present: number | null; eligible: number | null;
-    yes?: number; no?: number; abstain?: number; invalid?: number;
+    yes?: number; no?: number; abstain?: number;
     options?: PublicOptionResult[];
   } | null;
   /** Rozstrzygnięcie zapisane w systemie (np. „Przyjęto”, „Kworum potwierdzone”); null - brak. */
@@ -135,7 +135,6 @@ function summaryOf(v: VoteRow, items: Map<string, ItemRow>): PublicVoteSummary {
     };
     if (v.type === "STANDARD") {
       result.yes = v.resultYes ?? 0; result.no = v.resultNo ?? 0; result.abstain = v.resultAbstain ?? 0;
-      if (secret && (v.resultInvalid ?? 0) > 0) result.invalid = v.resultInvalid ?? 0;
     } else if (v.type === "LIST") {
       result.options = v.options.map((o) => ({ label: o.label, count: o.resultCount ?? 0, passed: o.resultPassed ?? null }));
     } else if (v.type === "PACKAGE") {

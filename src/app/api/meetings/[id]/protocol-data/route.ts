@@ -70,7 +70,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const people = peopleOf(vote);
     const choiceByUser = new Map<string, string>();
     if (!secret) for (const b of vote.ballots) if (b.userId && b.choice) choiceByUser.set(b.userId, b.choice);
-    const za: string[] = [], przeciw: string[] = [], wstrzym: string[] = [], glosowalo: string[] = [];
+    const za: string[] = [], przeciw: string[] = [], wstrzym: string[] = [];
     const brak: string[] = [], nieob: string[] = [], wylaczeni: string[] = [];
     for (const p of people) {
       const name = fullName(p);
@@ -79,21 +79,26 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       else if (p.category === "NOT_VOTED") brak.push(name);
       else if (p.category === "VOTED") {
         // Tajne oraz lista i pakiet (wybory na pozycjach, nie jeden wybór): tylko udział.
-        if (secret || vote.type !== "STANDARD") { glosowalo.push(name); continue; }
+        if (secret || vote.type !== "STANDARD") continue;
         const c = p.userId ? choiceByUser.get(p.userId) : undefined;
         if (c === "YES") za.push(name); else if (c === "NO") przeciw.push(name); else if (c === "ABSTAIN") wstrzym.push(name); else brak.push(name);
       }
     }
+    // Tajne: kartę ma też osoba, która wybrała „Obecny” (obecna, nie głosuje), a kto to był - nie
+    // wiadomo. Dlatego w tajnym tylko liczby: głosowało = wynik zamknięcia, nie głosowało = obecni
+    // minus głosujący; imiennie wyłącznie nieobecni i wyłączeni.
+    const presentCount = people.filter((p) => p.category === "VOTED" || p.category === "NOT_VOTED").length;
+    const glosowaloCount = secret ? (vote.resultCastCount ?? 0) : people.filter((p) => p.category === "VOTED").length;
     const counts = {
       za: vote.resultYes ?? za.length,
       przeciw: vote.resultNo ?? przeciw.length,
       wstrzym: vote.resultAbstain ?? wstrzym.length,
-      niewazne: secret ? (vote.resultInvalid ?? 0) : 0,
-      brak: brak.length, nieob: nieob.length, wylaczeni: wylaczeni.length,
-      glosowalo: people.filter((p) => p.category === "VOTED").length,
+      brak: secret ? Math.max(0, presentCount - glosowaloCount) : brak.length,
+      nieob: nieob.length, wylaczeni: wylaczeni.length,
+      glosowalo: glosowaloCount,
     };
     return secret
-      ? { secret, counts, glosowalo: bn(glosowalo), brak: bn(brak), nieob: bn(nieob), wylaczeni: bn(wylaczeni) }
+      ? { secret, counts, nieob: bn(nieob), wylaczeni: bn(wylaczeni) }
       : { secret, counts, za: bn(za), przeciw: bn(przeciw), wstrzym: bn(wstrzym), brak: bn(brak), nieob: bn(nieob), wylaczeni: bn(wylaczeni) };
   }
 

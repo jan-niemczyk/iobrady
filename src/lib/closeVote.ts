@@ -40,6 +40,8 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
   const isSecret = vote.visibility === VoteVisibility.SECRET;
   // Podstawy większości i kworum z migawki otwarcia (pełny skład bez pomniejszania o wyłączenia).
   const bases = voteBases(vote);
+  // Tajne: oddane karty bez „Obecny” (obecny, nie głosuje). Licznik „Obecny” jest anonimowy.
+  const secretCards = Math.max(0, vote._count.secretMarkers - vote.secretInvalid);
   const thresholdFor = (castBase: number) => {
     const n = vote.majorityBase === "OF_FULL_BODY" ? bases.fullBody
       : vote.majorityBase === "OF_PRESENT" ? bases.present
@@ -79,12 +81,12 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
   } else if (vote.type === VoteType.LIST) {
     if (isSecret) {
       // Tajna lista: wyniki to anonimowe liczniki per opcja (secretCount).
-      // castCount (głosujących) = liczba markerów (oddane karty).
+      // castCount (głosujących) = oddane karty bez „Obecny”.
       for (const o of vote.options) {
         optionSnapshots.push({ id: o.id, count: o.secretCount });
       }
       // "passed" dla listy: czy którykolwiek kandydat przekroczył próg większości
-      const threshold = thresholdFor(vote._count.secretMarkers);
+      const threshold = thresholdFor(secretCards);
       resultPassed = vote.options.some((o) => o.secretCount >= threshold && threshold > 0);
     } else {
       const r = computeListVoteResult({
@@ -103,7 +105,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
     }
   } else if (vote.type === VoteType.PACKAGE) {
     // Pakiet: każda pozycja liczona niezależnie (za/przeciw/wstrzym), własna większość.
-    const threshold = thresholdFor(isSecret ? vote._count.secretMarkers : vote.ballots.length); // SIMPLE liczymy poniżej (yes>no)
+    const threshold = thresholdFor(isSecret ? secretCards : vote.ballots.length); // SIMPLE liczymy poniżej (yes>no)
 
     let anyPassed = false;
     for (const o of vote.options) {
@@ -135,14 +137,14 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
     ? resultPassed === true
     : evaluateQuorum(vote.meeting, bases.fullBody, bases.present).met;
 
-  // liczba GŁOSUJĄCYCH (do wyniku): tajne standardowe → tylko ważne głosy (bez nieważnych);
-  // tajna lista → liczba markerów (oddane karty); jawne/lista → liczba ballotów; kworum → ballots.
+  // liczba GŁOSUJĄCYCH: tajne zwykłe → za + przeciw + wstrzymało się; tajna lista i pakiet →
+  // oddane karty bez „Obecny”; jawne → liczba ballotów; kworum → ballots.
   const secretValidCount = resultYes + resultNo + resultAbstain;
   // BF-02: tajny pakiet (jak tajna lista) liczy oddane karty z markerów - nie ma jawnych ballotów.
   const castCount = isSecret && vote.type === VoteType.STANDARD
     ? secretValidCount
     : isSecret && (vote.type === VoteType.LIST || vote.type === VoteType.PACKAGE)
-    ? vote._count.secretMarkers
+    ? secretCards
     : vote.ballots.length;
 
   {

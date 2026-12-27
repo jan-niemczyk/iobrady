@@ -1,11 +1,11 @@
 import { withDateText } from "@/lib/meetingName";
 
-interface VoteCounts { za: number; przeciw: number; wstrzym: number; niewazne: number; brak: number; nieob: number; wylaczeni: number; glosowalo: number }
+interface VoteCounts { za: number; przeciw: number; wstrzym: number; brak: number; nieob: number; wylaczeni: number; glosowalo: number }
 interface VoteBlock {
   voteId: string; number: number | null; title: string; type: string; closeTime: string | null;
   secret?: boolean;
   counts?: VoteCounts;
-  za?: string[]; przeciw?: string[]; wstrzym?: string[]; glosowalo?: string[];
+  za?: string[]; przeciw?: string[]; wstrzym?: string[];
   brak?: string[]; nieob?: string[]; wylaczeni?: string[];
   list?: { label: string; count: number; za?: string[] }[];
   pkg?: { label: string; yes: number; no: number; abstain: number; za?: string[]; przeciw?: string[]; wstrzym?: string[] }[];
@@ -72,11 +72,10 @@ function voteLines(v: VoteBlock): VoteLine[] {
       cat("Za", o.za); cat("Przeciw", o.przeciw); cat("Wstrzymało się", o.wstrzym);
     }
   } else if (c) {
-    out.push({ text: `${v.secret ? "Głosowanie tajne. " : ""}Za ${c.za}, przeciw ${c.przeciw}, wstrzymało się ${c.wstrzym}${c.niewazne ? `, głosy nieważne ${c.niewazne}` : ""}, ${tail}` });
+    out.push({ text: `${v.secret ? "Głosowanie tajne. " : ""}Za ${c.za}, przeciw ${c.przeciw}, wstrzymało się ${c.wstrzym}, ${tail}` });
     if (!v.secret) { cat("Za", v.za); cat("Przeciw", v.przeciw); cat("Wstrzymało się", v.wstrzym); }
   }
-  if (v.secret) cat("Głosowało", v.glosowalo);
-  cat("Nie głosowało", v.brak); cat("Nieobecni", v.nieob); cat("Wyłączeni z głosowania", v.wylaczeni);
+  if (!v.secret) cat("Nie głosowało", v.brak); cat("Nieobecni", v.nieob); cat("Wyłączeni z głosowania", v.wylaczeni);
   return out;
 }
 

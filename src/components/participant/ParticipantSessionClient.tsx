@@ -635,10 +635,6 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
       pushToast({ title: "Oddano głos", detail: vote.title, tone: "neutral" });
       return;
     }
-    if (payload.invalid) {
-      pushToast({ title: "Oddano głos nieważny", detail: vote.title, tone: "neutral" });
-      return;
-    }
     if (vote.type === "QUORUM") {
       pushToast({ title: "Potwierdzono obecność", tone: "yes" });
       return;
@@ -808,7 +804,7 @@ function StandardBallot({
     { choice: "NO", label: "Przeciw", cls: "btn-danger" },
     { choice: "ABSTAIN", label: "Wstrzymuję się", cls: "btn-warning" },
   ];
-  // Skróty: Z/P/W oddają głos od razu (auto-wysłanie). N - głos nieważny (tajne).
+  // Skróty: Z/P/W oddają głos od razu (auto-wysłanie). O - obecny bez głosu (tajne).
   const canVote = !pending && !locked;
   // Który przycisk wysłano - w jawnym pokazujemy „wysyłanie…” na nim, w tajnym tylko ogólny napis.
   const [sentChoice, setSentChoice] = useState<VoteChoice | null>(null);
@@ -817,7 +813,7 @@ function StandardBallot({
     { key: "z", enabled: canVote, action: () => cast("YES"), description: "Głos: Za" },
     { key: "p", enabled: canVote, action: () => cast("NO"), description: "Głos: Przeciw" },
     { key: "w", enabled: canVote, action: () => cast("ABSTAIN"), description: "Głos: Wstrzymuję się" },
-    { key: "o", enabled: canVote && secret, action: () => onInvalid(), description: "Głos nieważny (obecny)" },
+    { key: "o", enabled: canVote && secret, action: () => onInvalid(), description: "Obecny, bez głosu" },
   ], [canVote, secret]);
   return (
     <div className="d-grid gap-2">
@@ -836,14 +832,14 @@ function StandardBallot({
           </button>
         );
       })}
-      {/* Głos nieważny (tylko tajne): przycisk OBECNY - liczy się do frekwencji i do oddanych
-          głosów w trakcie, ale NIE do głosujących po zamknięciu (głos nieważny). */}
+      {/* Tylko tajne: „Obecny” - obecny, nie głosuje. W trakcie liczy się jako oddana karta (żeby nie
+          zdradzać wyboru), po zamknięciu jako „nie głosowało”. */}
       {secret && (
         <button
           disabled={pending || locked}
           onClick={onInvalid}
           className="btn btn-outline-dark btn-vote"
-          title="Oddaj głos nieważny (liczy się obecność, głos nie jest ważny)"
+          title="Obecny, bez oddania głosu"
         >
           Obecny
         </button>
@@ -1480,7 +1476,7 @@ function PackageBallot({
       )}
       {secret && (
         <button type="button" className="btn btn-outline-dark btn-sm w-100 mt-2" disabled={pending} onClick={onInvalid}>
-          Obecny (głos nieważny)
+          Obecny
         </button>
       )}
     </div>

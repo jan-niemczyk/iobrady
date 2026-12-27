@@ -28,7 +28,7 @@ const schema = z.object({
   selectedOptionIds: z.array(z.string().max(64)).max(200).optional(),
   // dla PACKAGE: głos na każdą pozycję { optionId, choice }
   packageChoices: z.array(z.object({ optionId: z.string().max(64), choice: z.nativeEnum(VoteChoice) })).max(200).optional(),
-  // tajne: głos nieważny (przycisk OBECNY) - liczy się do frekwencji, ale jako nieważny
+  // tajne: przycisk „Obecny” - obecny, nie głosuje (anonimowy licznik secretInvalid)
   invalid: z.boolean().optional(),
   // OPERATOR może oddać głos w imieniu uczestnika (tylko głosowania JAWNE).
   onBehalfUserId: z.string().max(64).optional(),
@@ -135,7 +135,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return new NextResponse("Każdą kandydaturę można wskazać tylko raz.", { status: 400 });
     const min = vote.minSelections ?? 0;
     const max = vote.maxSelections ?? vote.options.length;
-    // Głos nieważny (przycisk "Obecny" w tajnym) pomija wymóg minimum.
+    // „Obecny” w tajnym (bez głosu) pomija wymóg minimum.
     const isInvalidVote = vote.visibility === "SECRET" && parsed.data.invalid;
     if (!isInvalidVote && selected.length < min)
       return new NextResponse(`Wybierz co najmniej ${min} opcji`, { status: 400 });
@@ -151,7 +151,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const uniquePositions = new Set(choices.map((c) => c.optionId));
     if (uniquePositions.size !== choices.length)
       return new NextResponse("Na każdą pozycję pakietu można oddać tylko jeden głos.", { status: 400 });
-    // Wymóg oddania na wszystkie pozycje (chyba że tajny głos nieważny) - porównanie zbiorów.
+    // Wymóg oddania na wszystkie pozycje (chyba że „Obecny” w tajnym) - porównanie zbiorów.
     const isInvalidVote = vote.visibility === "SECRET" && parsed.data.invalid;
     if (!isInvalidVote && vote.requireAllPositions && uniquePositions.size !== vote.options.length)
       return new NextResponse("Oddaj głos na wszystkie pozycje pakietu.", { status: 400 });
@@ -159,7 +159,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // dla kworum zawsze zapisujemy YES (obecny)
     parsed.data.choice = "YES";
   } else {
-    // STANDARD: wymagamy wyboru, chyba że to tajne z głosem nieważnym (invalid)
+    // STANDARD: wymagamy wyboru, chyba że to „Obecny” w tajnym (invalid)
     if (!parsed.data.choice && !(vote.visibility === "SECRET" && parsed.data.invalid))
       return new NextResponse("Brak wyboru (za / przeciw / wstrzymuję się)", { status: 400 });
   }
@@ -207,7 +207,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (vote.type === VoteType.PACKAGE) {
           // Tajny pakiet: anonimowe liczniki per pozycja (bez wiązania kto→co).
           const choices = parsed.data.packageChoices ?? [];
-          if (!parsed.data.invalid) {
+          if (parsed.data.invalid) {
+            await tx.vote.update({ where: { id: voteId }, data: { secretInvalid: { increment: 1 } } });
+          } else {
             for (const pc of choices) {
               const data =
                 pc.choice === "YES" ? { secretYes: { increment: 1 } }
@@ -219,9 +221,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         } else if (vote.type === VoteType.LIST) {
           // Tajna lista: inkrementujemy anonimowy licznik per wybrana opcja.
           const selected = parsed.data.selectedOptionIds ?? [];
-          // głos nieważny (przycisk Obecny) = brak wyboru, liczy się tylko frekwencja
-          if (parsed.data.invalid || selected.length === 0) {
-            // nic nie inkrementujemy - sam marker (frekwencja). To dozwolone dla listy.
+                    if (parsed.data.invalid || selected.length === 0) {
+            // „Obecny” (bez głosu): tylko licznik obecnych niegłosujących.
+            await tx.vote.update({ where: { id: voteId }, data: { secretInvalid: { increment: 1 } } });
           } else {
             await tx.voteOption.updateMany({
               where: { voteId, id: { in: selected } },

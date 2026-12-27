@@ -121,7 +121,8 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
       }
 
       if (isQuorum || isSecret) {
-        // Kworum i głosowania tajne: tylko udział (bez treści głosu).
+        // Kworum i tajne: tylko obecność. W tajnym znacznik karty ma też osoba, która wybrała
+        // „Obecny” (bez głosu) - dlatego „ob.”, a liczba niegłosujących wynika z sum poniżej.
         if (vp.category === "VOTED") { person.mark = "ob."; participated++; }
         else { person.mark = "ng."; notVoted++; }
       } else if (vote.type === "PACKAGE") {
@@ -216,7 +217,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
   excludedList.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "pl"));
 
   const totals = isSecret
-    ? { participated: vote.resultCastCount ?? 0, notVoted: groups.reduce((n, g) => n + g.notVoted, 0), yes: vote.resultYes ?? 0, no: vote.resultNo ?? 0, abstain: vote.resultAbstain ?? 0 }
+    ? { participated: vote.resultCastCount ?? 0, notVoted: Math.max(0, persons.filter((p) => p.category === "VOTED" || p.category === "NOT_VOTED").length - (vote.resultCastCount ?? 0)), yes: vote.resultYes ?? 0, no: vote.resultNo ?? 0, abstain: vote.resultAbstain ?? 0 }
     : groups.reduce((a, g) => ({ participated: a.participated + g.participated, notVoted: a.notVoted + g.notVoted, yes: a.yes + (g.yes ?? 0), no: a.no + (g.no ?? 0), abstain: a.abstain + (g.abstain ?? 0) }), { participated: 0, notVoted: 0, yes: 0, no: 0, abstain: 0 });
 
   // Próg według podstawy głosowania (głosujący, obecni albo pełny skład z migawki).
