@@ -1,5 +1,6 @@
 "use client";
 
+import { ChairDesk } from "@/components/chair/ChairDesk";
 import { useEffect, useState, useTransition, createContext, useContext, useCallback, useRef } from "react";
 import { useHotkeys } from "@/lib/useHotkeys";
 import { VoteErrorBoundary } from "./VoteErrorBoundary";
@@ -415,6 +416,9 @@ export function ParticipantSessionClient({ initial }: { initial: InitialState })
           </div>
         </section>
       )}
+
+      {/* Komunikaty od obsługi i ściąga - tylko dla wskazanych odbiorców / prowadzącego (pusty = ukryty). */}
+      <ChairDeskPanel meetingId={initial.meetingId} canManage={!!state.isChairperson} />
 
       <div>
         <a href={`/session/posiedzenie/${state.meetingId}`} className="pt-btn pt-btn-sm">
@@ -1810,6 +1814,14 @@ function ActiveVotesOverlay({ showMeetingNames }: { showMeetingNames: boolean })
         )}
         <VoteBallot key={current.vote.id} vote={current.vote} onCast={refresh} />
       </div>
+    </div>
+  );
+}
+
+function ChairDeskPanel({ meetingId, canManage }: { meetingId: string; canManage: boolean }) {
+  return (
+    <div className="pt-chair-desk">
+      <ChairDesk meetingId={meetingId} canManage={canManage} />
     </div>
   );
 }

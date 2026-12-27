@@ -23,6 +23,8 @@ interface Point {
   discussion: string[]; entries: PointEntry[];
   /** Dyskusja łączna: oznaczenie punktów; przy punktach niebędących prowadzącym - odesłanie. */
   joint?: { label: string; isLead: boolean; leadRef: string } | null;
+  protocolNotes?: string[];
+  speeches?: { speaker: string; text: string; quote: boolean }[];
 }
 type Block =
   | { kind: "point"; point: Point }
@@ -168,6 +170,10 @@ function pdfContent(data: ProtocolData, withVotes: boolean): Record<string, unkn
         c.push({ text: [{ text: `Dyskusja łączna (${p.joint.label}). `, bold: true }, ...(p.discussion.length > 0 ? [{ text: "Głos zabrali: ", bold: true }, { text: p.discussion.join(", ") }] : [])], fontSize: FS - 1, margin: [30, 2, 0, 2] });
       else if (p.discussion.length > 0)
         c.push({ text: [{ text: "W dyskusji głos zabrali: ", bold: true }, { text: p.discussion.join(", ") }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
+      for (const sp of p.speeches ?? [])
+        c.push({ text: [{ text: `${sp.speaker}: `, bold: true }, { text: sp.quote ? `„${sp.text}”` : sp.text }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
+      for (const n of p.protocolNotes ?? [])
+        c.push({ text: n, fontSize: FS - 1, margin: [30, 2, 0, 2] });
       for (const e of p.entries) c.push(pdfEntry(e));
     } else {
       c.push({ text: "Poza porządkiem obrad", bold: true, fontSize: FS + 1, margin: [0, 14, 0, 2] });
@@ -267,6 +273,10 @@ async function buildDocx(data: ProtocolData, withVotes: boolean) {
         children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Dyskusja łączna (${p.joint.label}). `, { bold: true }), ...(p.discussion.length > 0 ? [run("Głos zabrali: ", { bold: true }), run(p.discussion.join(", "))] : [])] }));
       else if (p.discussion.length > 0)
         children.push(new Paragraph({ indent: { left: 720 }, children: [run("W dyskusji głos zabrali: ", { bold: true }), run(p.discussion.join(", "))] }));
+      for (const sp of p.speeches ?? [])
+        children.push(new Paragraph({ indent: { left: 720 }, children: [run(`${sp.speaker}: `, { bold: true }), run(sp.quote ? `„${sp.text}”` : sp.text)] }));
+      for (const n of p.protocolNotes ?? [])
+        children.push(new Paragraph({ indent: { left: 720 }, children: [run(n)] }));
       for (const e of p.entries) docxEntry(children, e, docx, run);
     } else {
       children.push(new Paragraph({ spacing: { before: 200, after: 40 }, children: [run("Poza porządkiem obrad", { bold: true, size: 22 })] }));

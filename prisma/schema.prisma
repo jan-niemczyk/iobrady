@@ -419,6 +419,7 @@ model Settings {
 // ─────────────────────────────────────────────────────────────────
 
 model Meeting {
+  chairMessages       ChairMessage[]
   id                  String        @id @default(cuid())
   number              String // np. "XII/2025"
   name                String
@@ -654,6 +655,8 @@ model AgendaItem {
   currentIn   Meeting?         @relation("CurrentItem")
   attachments Attachment[]
   notesByUser AgendaItemNote[]
+  chairMessages ChairMessage[]
+  memos       AgendaItemMemo[]
 
   @@unique([meetingId, order])
   @@index([meetingId, status])
@@ -1624,4 +1627,63 @@ model InquiryAttachment {
   createdAt       DateTime      @default(now())
 
   @@index([letterId])
+}
+
+
+// Komunikaty obsługi do prowadzącego (rozdz. 10). Prywatne: widzi je wyłącznie nadawca i wskazani
+// odbiorcy; nie trafiają na ekran sali, transmisję, do widoku publicznego ani do protokołu.
+model ChairMessage {
+  id           String     @id @default(cuid())
+  meetingId    String
+  meeting      Meeting    @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  senderId     String
+  recipientIds String[]
+  content      String
+  urgent       Boolean    @default(false)
+  sound        Boolean    @default(false)
+  /** Komunikat przygotowany do punktu: widoczny po rozpoczęciu punktu (releasedAt). */
+  agendaItemId String?
+  agendaItem   AgendaItem? @relation(fields: [agendaItemId], references: [id], onDelete: SetNull)
+  releasedAt   DateTime?
+  /** WITHDRAWN - wycofany, OUTDATED - nieaktualny (odbiorca widzi zmianę). */
+  revokedKind  String?
+  revokedAt    DateTime?
+  createdAt    DateTime   @default(now())
+  receipts     ChairMessageReceipt[]
+
+  @@index([meetingId, createdAt])
+}
+
+model ChairMessageReceipt {
+  messageId   String
+  message     ChairMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId      String
+  deliveredAt DateTime?
+  seenAt      DateTime?
+  ackAt       DateTime?
+  reply       String?
+  repliedAt   DateTime?
+
+  @@id([messageId, userId])
+}
+
+// Ściąga prowadzącego i notatki obsługi (rozdz. 11). Prywatne notatki użytkownika: AgendaItemNote.
+// CHAIR_HINT - wskazówki dla prowadzącego (wiersze = czynności, doneSteps = wykonane),
+// SHARED - notatka dla wskazanej obsługi (recipientIds), PROTOCOL - treść do protokołu,
+// SPEECH - streszczenie lub cytat wypowiedzi (speakerName, isQuote).
+model AgendaItemMemo {
+  id           String     @id @default(cuid())
+  agendaItemId String
+  agendaItem   AgendaItem @relation(fields: [agendaItemId], references: [id], onDelete: Cascade)
+  authorId     String
+  kind         String
+  content      String
+  recipientIds String[]   @default([])
+  doneSteps    Int[]      @default([])
+  speakerName  String?
+  isQuote      Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([agendaItemId, kind])
 }

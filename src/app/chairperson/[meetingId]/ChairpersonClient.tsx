@@ -1,5 +1,6 @@
 "use client";
 
+import { ChairDesk } from "@/components/chair/ChairDesk";
 import { useEffect, useState } from "react";
 import { meetingNameWithDate } from "@/lib/meetingName";
 import { IconCheck, IconChevronRight, IconClose } from "@/components/ui/Icon";
@@ -118,7 +119,8 @@ export function ChairpersonClient({ meetingId }: { meetingId: string }) {
             : hasDiscussion ? <DiscussionView speaking={speaking} clock={data.discussionClock} waiting={waiting} />
             : <IdleView data={data} />}
         </div>
-        <div className="col-12 col-lg-4 col-xl-3">
+        <div className="col-12 col-lg-4 col-xl-3 d-flex flex-column gap-3">
+          <ChairDesk meetingId={meetingId} canManage />
           <SidePanels data={data} isVoting={isVoting} />
         </div>
       </div>

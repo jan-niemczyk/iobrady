@@ -12,6 +12,8 @@ import { FormalMotionsPanel } from "@/components/operator/FormalMotionsPanel";
 import { DiscussionClockPanel } from "@/components/operator/DiscussionClockPanel";
 import { AttendanceCheckPanel } from "@/components/operator/AttendanceCheckPanel";
 import { CardHeader } from "@/components/operator/ui";
+import { ChairMessagesCard } from "@/components/operator/ChairMessagesCard";
+import { AgendaMemosModal } from "@/components/operator/AgendaMemosModal";
 import { Modal } from "@/components/operator/Modal";
 import { AgendaEditorClient } from "@/components/operator/AgendaEditorClient";
 import { DisplayControlPanel } from "@/components/operator/DisplayControlPanel";
@@ -193,6 +195,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [scopeCheckVoteId, setScopeCheckVoteId] = useState<string | null>(null);
   // Dyskusja łączna: punkt, od którego operator zaczął łączenie (okno wyboru punktów).
   const [jointFromId, setJointFromId] = useState<string | null>(null);
+  // Ściąga i notatki obsługi przy punkcie.
+  const [memosItemId, setMemosItemId] = useState<string | null>(null);
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
   // Reasumpcja: przechowuje głosowanie, z którego kopiujemy ustawienia do nowego (ad hoc).
   const [reasumpcjaFrom, setReasumpcjaFrom] = useState<VoteState | null>(null);
@@ -992,6 +996,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                 {a.status !== "COMPLETED" && (
                                   <li><button type="button" className="dropdown-item" onClick={() => { setPlanningItem({ id: a.id, title: a.title }); setComposerMode("plan"); }}>Zaplanuj głosowanie</button></li>
                                 )}
+                                <li><button type="button" className="dropdown-item" onClick={() => setMemosItemId(a.id)}>Ściąga i notatki</button></li>
                                 {a.status !== "COMPLETED" && a.status !== "SKIPPED" && (
                                   <li><button type="button" className="dropdown-item" onClick={() => setJointFromId(a.id)}>{joint ? "Zmień dyskusję łączną" : "Dyskusja łączna"}</button></li>
                                 )}
@@ -1216,6 +1221,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             participants={state.participants.map((p) => ({ id: p.id, userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight, groupShort: p.groupShort, present: p.attendance === "PRESENT" }))}
           />
 
+          {/* Komunikaty obsługi do prowadzącego (prywatne) */}
+          <ChairMessagesCard meetingId={state.id} agenda={state.agenda} />
+
           {/* Komunikaty */}
           <MessagesPanel meetingId={state.id} messages={state.messages} pending={pending} onPublished={refetch} />
 
@@ -1365,6 +1373,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         />
       )}
 
+      {memosItemId && (() => { const it = state.agenda.find((x) => x.id === memosItemId); return it ? <AgendaMemosModal item={it} onClose={() => setMemosItemId(null)} /> : null; })()}
       {jointFromId && (
         <JointDiscussionModal
           meetingId={state.id}

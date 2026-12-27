@@ -326,3 +326,29 @@
 .parallel-vote-bar > span { display: block; height: 100%; background: var(--bs-primary); transition: width 300ms ease; }
 .scope-check-list { columns: 2 14rem; column-gap: 2rem; }
 .scope-check-list li { break-inside: avoid; padding: 2px 0; }
+
+/* Pulpit prowadzącego: komunikaty od obsługi i ściąga (bez nakładek nad kartą głosowania). */
+.chair-desk { display: flex; flex-direction: column; gap: 16px; font-size: 15px; color: inherit; }
+.chair-desk-title { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 8px; opacity: .75; }
+.chair-msgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chair-msg { border: 1px solid rgba(15,17,21,.15); border-radius: 10px; padding: 10px 12px; background: rgba(15,17,21,.02); }
+.chair-msg.is-urgent { border: 2px solid #C8102E; background: rgba(200,16,46,.06); }
+.chair-msg.is-revoked { opacity: .6; }
+.chair-msg.is-revoked .chair-msg-text { text-decoration: line-through; }
+.chair-msg-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; opacity: .8; margin-bottom: 4px; }
+.chair-msg-flag { color: #C8102E; text-transform: uppercase; letter-spacing: .06em; }
+.chair-msg-text { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+.chair-msg-actions, .chair-msg-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chair-msg-done { align-self: center; font-weight: 600; font-size: 14px; }
+.chair-msg-reply { margin-top: 6px; font-size: 14px; }
+.chair-btn { min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1px solid rgba(15,17,21,.25); background: transparent; color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
+.chair-btn:focus-visible { outline: 2px solid #1B4FB7; outline-offset: 2px; }
+.chair-btn.is-on { border-color: currentColor; font-weight: 600; }
+.chair-btn-primary { background: #1B4FB7; border-color: #1B4FB7; color: #fff; }
+.chair-input { flex: 1 1 12rem; min-height: 36px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(15,17,21,.25); font: inherit; background: transparent; color: inherit; }
+.chair-cheat-item + .chair-cheat-item { margin-top: 10px; }
+.chair-cheat-head { font-weight: 600; margin-bottom: 4px; }
+.chair-steps { list-style: none; margin: 0; padding: 0; }
+.chair-steps label { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; cursor: pointer; }
+.chair-steps input { margin-top: 4px; width: 18px; height: 18px; flex-shrink: 0; }
+.chair-steps .is-done { text-decoration: line-through; opacity: .6; }

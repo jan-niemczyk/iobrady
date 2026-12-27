@@ -241,6 +241,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   // Dyskusja łączna: opis raz przy punkcie prowadzącym (z oznaczeniem punktów), przy pozostałych
   // punktach grupy odesłanie; głosowania zostają przy właściwych punktach.
+  // Ściąga i notatki obsługi: do protokołu trafiają wyłącznie treści "do protokołu" i zapisy wypowiedzi.
+  const memos = await prisma.agendaItemMemo.findMany({
+    where: { agendaItem: { meetingId: mtg.id }, kind: { in: ["PROTOCOL", "SPEECH"] } },
+    orderBy: { createdAt: "asc" },
+  });
   const jointGs = groupsOf(mtg.agenda.map((a) => ({ id: a.id, number: a.number, title: a.title, order: a.order, unnumbered: a.unnumbered, discussionLeadId: a.discussionLeadId })));
   const points = visibleAgenda.map((a) => ({
     number: a.number,
@@ -251,6 +256,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     openTime: a.startedAt ? formatTime(a.startedAt) : null,
     closeTime: a.completedAt ? formatTime(a.completedAt) : null,
     discussion: discussionByItem.get(a.id) ?? [],
+    protocolNotes: memos.filter((m) => m.agendaItemId === a.id && m.kind === "PROTOCOL").map((m) => m.content),
+    speeches: memos.filter((m) => m.agendaItemId === a.id && m.kind === "SPEECH").map((m) => ({ speaker: m.speakerName ?? "", text: m.content, quote: m.isQuote })),
     joint: (() => {
       const g = groupOfItem(jointGs, a.id);
       if (!g) return null;

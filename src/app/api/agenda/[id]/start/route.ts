@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
-import { discussionItemId } from "@/lib/jointDiscussion";
+import { discussionItemId, groupOfItem, jointGroups } from "@/lib/jointDiscussion";
+import { releaseItemMessages } from "@/lib/chairMessages";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -76,6 +77,10 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
       }
     }
   });
+
+  // Komunikaty do prowadzącego przygotowane do punktu (lub do punktów jego dyskusji łącznej).
+  const g = groupOfItem(await jointGroups(prisma, item.meetingId), item.id);
+  await releaseItemMessages(g ? g.items.map((i) => i.id) : [item.id]);
 
   await audit({
     action: "AGENDA_ITEM_STARTED",
