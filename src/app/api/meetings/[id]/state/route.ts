@@ -113,6 +113,21 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       online: onlineIds.has(p.userId),
     })),
     orgUnits: meeting.orgUnits.map((o) => o.orgUnit).sort((a, b) => a.name.localeCompare(b.name, "pl")),
+    // Rozdz. 2: skład, obecność i kworum każdej grupy posiedzenia (osoba liczona raz w grupie).
+    unitStats: await (async () => {
+      if (meeting.orgUnits.length === 0) return [];
+      const rows = await prisma.meetingParticipantUnit.findMany({
+        where: { participant: { meetingId: id, excludedFromMeeting: false }, orgUnitId: { in: meeting.orgUnits.map((o) => o.orgUnitId) } },
+        select: { orgUnitId: true, hasVotingRight: true, participant: { select: { hasVotingRight: true, attendance: { select: { status: true } } } } },
+      });
+      return meeting.orgUnits.map((o) => {
+        const members = rows.filter((r) => r.orgUnitId === o.orgUnitId);
+        const voting = members.filter((r) => r.hasVotingRight && r.participant.hasVotingRight);
+        const present = voting.filter((r) => r.participant.attendance?.status === "PRESENT").length;
+        const q = evaluateQuorum(meeting, voting.length, present);
+        return { id: o.orgUnitId, name: o.orgUnit.name, members: members.length, voting: voting.length, present, required: q.requiredCount, met: q.met };
+      }).sort((a, b) => a.name.localeCompare(b.name, "pl"));
+    })(),
     votes: meeting.votes.map(v => ({
       // Zakres grup (rozdz. 3): komisja, partia jednoczesnych głosowań, uprawnieni z migawki.
       scopeLabel: v.scopeLabel, batchId: v.batchId, orgUnitIds: v.orgUnitIds, scopeJoint: v.scopeJoint,

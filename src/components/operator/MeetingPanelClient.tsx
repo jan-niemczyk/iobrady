@@ -106,6 +106,7 @@ export interface MeetingClientState {
   currentAgendaItemId: string | null;
   /** Grupy przypisane do posiedzenia (komisje, organy). */
   orgUnits?: { id: string; name: string; shortName: string | null }[];
+  unitStats?: { id: string; name: string; members: number; voting: number; present: number; required: number; met: boolean }[];
   settings: {
     quorumRule: string;
     quorumValue: number | null;
@@ -1220,6 +1221,25 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             onDownloadPdf={downloadCheckReport}
             participants={state.participants.map((p) => ({ id: p.id, userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight, groupShort: p.groupShort, present: p.attendance === "PRESENT" }))}
           />
+
+          {(state.unitStats?.length ?? 0) > 0 && (
+            <div className="card">
+              <SectionHeader title="Grupy posiedzenia" />
+              <ul className="list-group list-group-flush">
+                {state.unitStats!.map((u) => (
+                  <li key={u.id} className="list-group-item">
+                    <div className="fw-semibold">{u.name}</div>
+                    <div className="small d-flex flex-wrap gap-3">
+                      <span>skład {u.voting}</span>
+                      {u.members !== u.voting && <span>bez prawa głosu {u.members - u.voting}</span>}
+                      <span>obecni {u.present}</span>
+                      <span className={u.met ? "text-success" : "text-danger fw-semibold"}>kworum {u.required}{u.met ? "" : " - brak"}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Komunikaty obsługi do prowadzącego (prywatne) */}
           <ChairMessagesCard meetingId={state.id} agenda={state.agenda} />
