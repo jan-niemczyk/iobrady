@@ -128,6 +128,7 @@ function VoteLine({ v, meetingId }: { v: PublicVoteSummary; meetingId: string })
       <div className="small text-body-secondary">
         Głosowanie nr {v.number ?? "-"}{v.time ? ` - ${voteWhen(v.time)}` : ""}{v.secret ? ", tajne" : ""}
       </div>
+      {v.scopeLabel && <div className="fw-semibold">{v.scopeLabel}</div>}
       <div style={{ overflowWrap: "anywhere" }}>{v.title}</div>
       <div className="d-flex flex-wrap align-items-center gap-2 small">
         <span>{resultShort(v)}</span>

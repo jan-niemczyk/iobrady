@@ -96,6 +96,18 @@ export async function GET(req: Request) {
     }
   }
 
+  // Głosowania komisji: które organy głosują i czy ta osoba ma choć jedną kartę (rozdz. 3).
+  const openAll = open
+    ? await prisma.vote.findMany({ where: { meetingId: active.meetingId, status: "OPEN" }, select: { id: true, scopeLabel: true, orgUnitIds: true }, orderBy: { number: "asc" } })
+    : [];
+  const openScopes = openAll.map((v) => v.scopeLabel).filter((x): x is string => !!x);
+  let canVoteOpen = false;
+  for (const v of openAll) {
+    if (active.excludedFromVoteIds.includes(v.id) || active.excludedFromMeeting) continue;
+    if (v.orgUnitIds.length === 0) { if (active.hasVotingRight) { canVoteOpen = true; break; } continue; }
+    if (await prisma.voteRoster.findFirst({ where: { voteId: v.id, userId: session.user.id, hasVotingRight: true }, select: { id: true } })) { canVoteOpen = true; break; }
+  }
+
   // Komunikaty operatora: tylko skierowane do wszystkich albo do grupy (klubu) tej osoby (IA-04).
   const myGroupId = active.user?.groupId ?? null;
   const messages = await prisma.message.findMany({
@@ -216,6 +228,8 @@ export async function GET(req: Request) {
         }
       : null,
     booth,
+    openScopes,
+    canVoteOpen,
     activeVote: open && (!booth || booth.granted)
       ? {
           id: open.id,

@@ -38,6 +38,7 @@ export interface PdfReportData {
   timestamp: string;
   contextLabel: string;   // Pkt N. … / nazwa posiedzenia / kontekst ad hoc
   voteTitle: string;
+  scopeLabel?: string | null;
   description?: string;
   summaryLine: string;    // GŁOSOWAŁO - 4 ZA - 4 …
   isList?: boolean;
@@ -79,6 +80,7 @@ export function PrintButton({ fileName = "raport-glosowania", data }: { fileName
       if (data.organizationName) content.push({ text: data.organizationName, fontSize: FS, margin: [0, 0, 0, 2] });
       // Tytuł: Posiedzenie X - głosowanie nr Y (data)
       content.push({ text: `Posiedzenie ${data.meetingNumber} - głosowanie nr ${data.voteNumber} (${data.timestamp})`, fontSize: FS, bold: true, margin: [0, 0, 0, 2] });
+      if (data.scopeLabel) content.push({ text: `Głosuje: ${data.scopeLabel}`, fontSize: FS, bold: true, margin: [0, 2, 0, 2] });
       // Punkt / kontekst
       content.push({ text: data.contextLabel, fontSize: FS, margin: [0, 2, 0, 2] });
       if (data.voteTitle && data.voteTitle !== data.contextLabel)

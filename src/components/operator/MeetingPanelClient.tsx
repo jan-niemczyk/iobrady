@@ -188,6 +188,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [justClosedId, setJustClosedId] = useState<string | null>(null);
   // Jednoczesne głosowania komisji: które z trwających jest pokazane w panelu głosowania.
   const [focusVoteId, setFocusVoteId] = useState<string | null>(null);
+  // Podgląd uprawnionych i kontrola konfiguracji przed otwarciem (rozdz. 3).
+  const [scopeCheckVoteId, setScopeCheckVoteId] = useState<string | null>(null);
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
   // Reasumpcja: przechowuje głosowanie, z którego kopiujemy ustawienia do nowego (ad hoc).
   const [reasumpcjaFrom, setReasumpcjaFrom] = useState<VoteState | null>(null);
@@ -558,6 +560,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                       </div>
                     </div>
                     <div className="d-flex flex-wrap gap-1 ps-4 ms-2">
+                      {v.status === "READY" && (v.orgUnitIds?.length ?? 0) > 0 && (
+                        <button className="btn btn-sm" onClick={() => setScopeCheckVoteId(v.id)}>Uprawnieni</button>
+                      )}
                       {v.status === "READY" && (
                         <button
                           className="btn btn-primary btn-sm"
@@ -1329,6 +1334,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         />
       )}
 
+      {scopeCheckVoteId && <ScopeCheckModal voteId={scopeCheckVoteId} onClose={() => setScopeCheckVoteId(null)} />}
+
       {composerMode && (
         <VoteComposerModal
           meetingId={state.id}
@@ -1993,6 +2000,64 @@ function VoteItemDialog({ vote, agenda, onClose, onSaved }: {
               </button>
             </div>
           </form>
+        </div>
+      </div>
+    </>
+  );
+}
+
+interface ScopeCheckResult {
+  voteId: string; scopeLabel: string | null; presentCount: number; excludedCount: number; canOpen: boolean;
+  eligible: { userId: string; name: string; present: boolean }[];
+  issues: { level: "error" | "warning"; text: string }[];
+}
+
+// Lista uprawnionych i niezgodności przed otwarciem (dla partii: każda komisja osobno).
+function ScopeCheckModal({ voteId, onClose }: { voteId: string; onClose: () => void }) {
+  const [checks, setChecks] = useState<ScopeCheckResult[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let off = false;
+    fetch(`/api/votes/${voteId}/check`, { cache: "no-store" })
+      .then(async (r) => { if (!r.ok) throw new Error(await r.text()); return r.json(); })
+      .then((d: { checks: ScopeCheckResult[] }) => { if (!off) setChecks(d.checks); })
+      .catch((e: Error) => { if (!off) setError(e.message); });
+    return () => { off = true; };
+  }, [voteId]);
+  return (
+    <>
+      <div className="modal-backdrop show" />
+      <div className="modal d-block" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="scope-check-title" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="modal-dialog modal-dialog-scrollable modal-lg">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h2 id="scope-check-title" className="modal-title fs-5">Uprawnieni do głosowania</h2>
+              <button type="button" className="btn-close" aria-label="Zamknij" onClick={onClose} />
+            </div>
+            <div className="modal-body d-flex flex-column gap-4">
+              {error && <div className="alert alert-danger mb-0">{error}</div>}
+              {!checks && !error && <div className="text-body-secondary">Wczytywanie...</div>}
+              {checks?.map((c) => (
+                <section key={c.voteId}>
+                  <h3 className="fs-6 fw-semibold mb-1">{c.scopeLabel ?? "Wszyscy z prawem głosu"}</h3>
+                  <div className="small text-body-secondary mb-2">
+                    Uprawnieni {c.eligible.length} - obecni {c.presentCount}{c.excludedCount ? ` - wyłączeni ${c.excludedCount}` : ""}
+                  </div>
+                  {c.issues.map((i, k) => (
+                    <div key={k} className={`alert ${i.level === "error" ? "alert-danger" : "alert-warning"} py-2 mb-2 small`}>{i.text}</div>
+                  ))}
+                  <ul className="list-unstyled mb-0 scope-check-list">
+                    {c.eligible.map((p) => (
+                      <li key={p.userId} className={p.present ? "" : "text-body-secondary"}>{p.name}{p.present ? "" : " - nieob."}</li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={onClose}>Zamknij</button>
+            </div>
+          </div>
         </div>
       </div>
     </>

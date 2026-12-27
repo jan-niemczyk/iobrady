@@ -37,6 +37,8 @@ export interface PublicVoteSummary {
   number: number | null;
   /** Przedmiot głosowania (zapisana treść głosowania). */
   title: string;
+  /** Organ, który głosował (głosowanie komisji). */
+  scopeLabel: string | null;
   description: string | null;
   agendaItemId: string | null;
   item: PublicVoteItem | null;
@@ -151,6 +153,7 @@ function summaryOf(v: VoteRow, items: Map<string, ItemRow>): PublicVoteSummary {
     id: v.id,
     number: v.number,
     title: v.title,
+    scopeLabel: v.scopeLabel ?? null,
     description: v.description,
     agendaItemId: v.agendaItemId,
     item: itemOf(items, v.agendaItemId),

@@ -42,6 +42,8 @@ export interface ReportData {
   timestamp: string;
   contextLabel: string;
   voteTitle: string;
+  /** Organ, który głosował (głosowanie komisji). */
+  scopeLabel?: string | null;
   description?: string;
   summaryLine: string;
   summaryParts?: string[];

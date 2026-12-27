@@ -10,6 +10,7 @@ interface VoteView {
   id: string;
   number: number | null;
   title: string;
+  scopeLabel?: string | null;
   type: string;
   visibility: string;
   status: string;
@@ -199,7 +200,7 @@ export function OverlayClient({ meetingId }: { meetingId: string }) {
               <Strip key={`vote-${openVote.id}`} color={data.barColors.vote} pulse>
                 <strong style={{ letterSpacing: "0.02em", flexShrink: 0 }}>
                   {openVote.type === "QUORUM" ? "Sprawdzanie kworum:" : "Trwa głosowanie:"}
-                </strong>&nbsp;<Marquee text={openVote.title} />
+                </strong>&nbsp;<Marquee text={openVote.scopeLabel ? `${openVote.scopeLabel}: ${openVote.title}` : openVote.title} />
                 {openVote.visibility === "SECRET" && openVote.type !== "QUORUM" && <span style={{ opacity: 0.85, flexShrink: 0 }}>&nbsp;- tajne</span>}
               </Strip>
             )}
@@ -358,7 +359,7 @@ function ResultsBars({ vote, voters }: { vote: VoteView; voters: Voter[] }) {
         <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.18em", textTransform: "uppercase", color: "rgba(255,255,255,0.6)" }}>
           Wyniki głosowania{vote.number != null ? ` nr ${vote.number}` : ""}
         </div>
-        <div style={{ fontSize: 22, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{vote.title}</div>
+        <div style={{ fontSize: 22, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{vote.scopeLabel ? `${vote.scopeLabel}: ${vote.title}` : vote.title}</div>
       </div>
 
       <div style={{ padding: "12px 20px" }}>

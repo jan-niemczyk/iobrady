@@ -132,6 +132,10 @@ interface BoothInfo {
 interface SessionResponse extends Omit<InitialState, never> {
   activeVote: ActiveVote | null;
   booth?: BoothInfo | null;
+  /** Organy głosujące w trwających głosowaniach komisji. */
+  openScopes?: string[];
+  /** Czy osoba ma kartę w którymkolwiek trwającym głosowaniu. */
+  canVoteOpen?: boolean;
   lastClosedVote?: LastClosedVote | null;
   messages?: { id: string; content: string; publishedAt: string }[];
   speakerList?: SpeakerListInfo | null;
@@ -450,8 +454,10 @@ export function ParticipantSessionClient({ initial }: { initial: InitialState })
       ) : state.activeVote ? (
         <div className="pt-panel">
           <div className="pt-panel-body">
-            <p className="pt-text-sm pt-muted" style={{ margin: 0 }}>Trwa głosowanie.</p>
-            {state.hasVotingRight && (
+            <p className="pt-text-sm pt-muted" style={{ margin: 0 }}>
+              Trwa głosowanie.{state.openScopes && state.openScopes.length > 0 ? ` Głosuje: ${state.openScopes.join(", ")}.` : ""}
+            </p>
+            {(state.canVoteOpen ?? state.hasVotingRight) && (
               <button
                 type="button"
                 className="pt-btn pt-btn-primary mt-3"

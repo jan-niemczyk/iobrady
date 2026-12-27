@@ -31,6 +31,8 @@ interface DisplayData {
   currentAgendaItem: { number: string; title: string; unnumbered?: boolean } | null;
   pinnedAgendaItem: { number: string; title: string } | null;
   activeVote: VoteView | null;
+  /** Jednoczesne głosowania komisji (partia wyświetlanego głosowania). */
+  parallelVotes?: VoteView[] | null;
   lastClosedVote: VoteView | null;
   pinnedVote: VoteView | null;
   speakerList: {
@@ -49,6 +51,9 @@ interface VoteView {
   id: string;
   number: number | null;
   title: string;
+  /** Organ, który głosuje (głosowanie komisji). */
+  scopeLabel?: string | null;
+  resultPassed?: boolean | null;
   description: string | null;
   type: string;
   visibility: string;
@@ -229,6 +234,9 @@ export function DisplayClient({ meetingId, bare }: { meetingId: string; bare?: b
         {view === "pin" && data.pinDisplay && (
           <PinDisplayView pin={data.pinDisplay} />
         )}
+        {(view === "vote-active" || view === "vote-results") && data.parallelVotes && data.parallelVotes.length > 1 ? (
+          <ParallelVotesView votes={data.parallelVotes} display={data.display} />
+        ) : <>
         {view === "vote-active" && data.activeVote && (
           <VoteInProgress vote={data.activeVote} display={data.display} liveBallots={data.liveBallots} voters={data.voters} bare={bare} />
         )}
@@ -241,6 +249,7 @@ export function DisplayClient({ meetingId, bare }: { meetingId: string; bare?: b
             bare={bare}
           />
         )}
+        </>}
         {view === "agenda" && (data.pinnedAgendaItem ?? data.currentAgendaItem) && (
           <SingleAgendaItem item={(data.pinnedAgendaItem ?? data.currentAgendaItem)!} />
         )}
@@ -671,6 +680,63 @@ function SingleAgendaItem({ item }: { item: { number: string; title: string; unn
 
 // ─── GŁOSOWANIE W TOKU ──────────────────────────────────────────────────
 
+// Jednoczesne głosowania komisji: wspólny przedmiot, a pod nim osobny kafel każdej komisji
+// (organ, obecni, oddane głosy albo wynik). Rozkład tajnych dopiero po zamknięciu (jak w API).
+function ParallelVotesView({ votes, display }: { votes: VoteView[]; display: DisplayData["display"] }) {
+  const first = votes[0];
+  const anyOpen = votes.some((v) => v.status === "OPEN");
+  return (
+    <div style={{ maxWidth: 1600, margin: "0 auto", width: "100%", fontFamily: FONT, display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      <div style={{ textAlign: "center", marginBottom: 14 }}>
+        <span style={{
+          display: "inline-flex", alignItems: "center", gap: 12, padding: "8px 18px", borderRadius: 999,
+          background: anyOpen ? C.highlightNo : C.ruleSoft, color: anyOpen ? C.no : C.ink2,
+          fontSize: 14, fontWeight: 600, letterSpacing: "0.15em", textTransform: "uppercase",
+        }}>
+          {anyOpen && <PulseDot />}
+          {anyOpen ? `Trwa głosowanie ${first.visibility === "SECRET" ? "tajne" : "jawne"}` : "Wyniki głosowania"}
+        </span>
+      </div>
+      <div style={{ margin: "0 auto 24px", maxWidth: 1600, textAlign: "center" }}>
+        <div style={{ fontSize: 40, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-0.02em", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+          {antiOrphan(first.title)}
+        </div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(votes.length, 3)}, minmax(0, 1fr))`, gap: 20 }}>
+        {votes.map((v) => {
+          const open = v.status === "OPEN";
+          const showCast = !open || (display.showCastCount && !v.castHidden);
+          const standard = v.type === "STANDARD";
+          return (
+            <div key={v.id} style={{ border: `2px solid ${open ? C.no : C.rule}`, borderRadius: 16, padding: "20px 24px", display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.15 }}>{v.scopeLabel ?? v.title}</div>
+              <div style={{ fontSize: 20, color: C.ink2 }}>
+                Obecni {v.presentCount}{showCast ? ` - oddało głos ${v.resultCastCount}` : ""}
+              </div>
+              {open ? (
+                <div style={{ fontSize: 22, fontWeight: 600, color: C.no }}>Trwa głosowanie</div>
+              ) : standard ? (
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, textAlign: "center" }}>
+                    {([["Za", v.resultYes, C.yes], ["Przeciw", v.resultNo, C.no], ["Wstrz.", v.resultAbstain, C.abstain]] as const).map(([l, n, c]) => (
+                      <div key={l}><div style={{ fontSize: 16, color: C.ink3, textTransform: "uppercase", letterSpacing: "0.08em" }}>{l}</div><div style={{ fontSize: 48, fontWeight: 700, color: c, lineHeight: 1.1 }}>{n}</div></div>
+                    ))}
+                  </div>
+                  {v.resultPassed != null && (
+                    <div style={{ fontSize: 26, fontWeight: 700, color: v.resultPassed ? C.yes : C.no }}>{v.resultPassed ? "Przyjęto" : "Odrzucono"}</div>
+                  )}
+                </>
+              ) : (
+                <div style={{ fontSize: 22, fontWeight: 600 }}>Zakończono</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function VoteInProgress({
   vote, display, liveBallots, voters, bare,
 }: {
@@ -743,6 +809,7 @@ function VoteInProgress({
 
       {/* Tytuł - stały rozmiar, spójny między widokami (bez animacji przy przełączaniu) */}
       <div style={{ margin: "0 auto 28px", maxWidth: 1600, textAlign: "center" }}>
+        {vote.scopeLabel && <div style={{ fontSize: 30, fontWeight: 700, marginBottom: 8 }}>{vote.scopeLabel}</div>}
         <div style={{
           fontSize: 44, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-0.02em",
           display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden",
@@ -1031,6 +1098,7 @@ function VoteResults({
       </div>
 
       <div style={{ margin: "0 auto 28px", textAlign: "center", maxWidth: 1600 }}>
+        {vote.scopeLabel && <div style={{ fontSize: 30, fontWeight: 700, marginBottom: 8 }}>{vote.scopeLabel}</div>}
         <div style={{
           fontSize: 44, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-0.02em",
           display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden",
@@ -1113,6 +1181,7 @@ function PackageResults({ vote, bare, requireAll, page = 0 }: { vote: VoteView; 
             Głosowanie nr {vote.number}
           </div>
         )}
+        {vote.scopeLabel && <div style={{ fontSize: bare ? 18 : 24, fontWeight: 700 }}>{vote.scopeLabel}</div>}
         <div style={{ fontSize: bare ? 22 : 30, fontWeight: 600, lineHeight: 1.2 }}>{antiOrphan(vote.title)}</div>
       </div>
 
@@ -1290,6 +1359,7 @@ function NameBoardLayout({
             </span>
           )}
         </div>
+        {vote.scopeLabel && <div style={{ fontSize: 22, fontWeight: 700 }}>{vote.scopeLabel}</div>}
         <div style={{
           fontSize: 27, fontWeight: 600, lineHeight: 1.3,
           maxHeight: "3.9em", overflow: "hidden",

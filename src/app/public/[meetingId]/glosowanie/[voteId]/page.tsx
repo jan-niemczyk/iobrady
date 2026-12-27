@@ -60,6 +60,7 @@ export default async function PublicVotePage({ params, searchParams }: {
               ? <>{itemLabel && <span className="text-nowrap">{itemLabel} </span>}{vote.item.title}</>
               : (vote.contextLabel ?? "Głosowanie poza porządkiem obrad")}
           </h1>
+          {vote.scopeLabel && <p className="fw-semibold mb-1">Głosuje: {vote.scopeLabel}</p>}
           <p className="pub-vote-subject mb-1" style={{ overflowWrap: "anywhere" }}>
             {vote.title}
           </p>

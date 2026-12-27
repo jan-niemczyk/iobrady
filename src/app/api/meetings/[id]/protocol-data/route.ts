@@ -146,7 +146,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   function voteBlockFactory(vote: typeof mtg.votes[number]) {
     const closeTime = vote.closedAt ? formatDateTime(vote.closedAt) : null;
-    const base = { voteId: vote.id, number: vote.number, title: vote.title, type: vote.type as string, closeTime, secret: vote.visibility === "SECRET" };
+    const base = { voteId: vote.id, number: vote.number, title: vote.title, scopeLabel: vote.scopeLabel ?? null, type: vote.type as string, closeTime, secret: vote.visibility === "SECRET" };
     if (vote.type === "QUORUM") return { ...base, quorum: quorumResult(vote) };
     const r = namedResult(vote);
     if (vote.type === "LIST") return { ...base, ...r, counts: { ...r.counts, za: 0, przeciw: 0, wstrzym: 0 }, list: listResultNamed(vote) };

@@ -324,3 +324,5 @@
 .parallel-vote-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .parallel-vote-bar { grid-column: 1 / -1; height: 4px; background: var(--bs-secondary-bg); border-radius: 2px; overflow: hidden; }
 .parallel-vote-bar > span { display: block; height: 100%; background: var(--bs-primary); transition: width 300ms ease; }
+.scope-check-list { columns: 2 14rem; column-gap: 2rem; }
+.scope-check-list li { break-inside: avoid; padding: 2px 0; }

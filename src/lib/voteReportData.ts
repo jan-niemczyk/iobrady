@@ -284,6 +284,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
     timestamp,
     contextLabel,
     voteTitle: vote.title,
+    scopeLabel: vote.scopeLabel ?? null,
     description: vote.description ?? undefined,
     summaryLine: summary.line,
     summaryParts: summary.parts,

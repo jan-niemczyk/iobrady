@@ -248,6 +248,7 @@ async function buildDisplayPayload(meetingId: string) {
       id: v.id,
       number: v.number,
       title: v.title,
+      scopeLabel: (v as { scopeLabel?: string | null }).scopeLabel ?? null,
       description: (v as { description: string | null }).description ?? null,
       type: v.type,
       visibility: v.visibility,
@@ -376,6 +377,16 @@ async function buildDisplayPayload(meetingId: string) {
     activeVote: activeVote ? voteResponse(activeVote) : null,
     lastClosedVote: lastClosed ? voteResponse(lastClosed) : null,
     pinnedVote: pinnedVote ? voteResponse(pinnedVote) : null,
+    // Jednoczesne głosowania komisji: wszystkie głosowania partii wyświetlanego głosowania
+    // (trwające i zakończone), każde z własną podstawą i wynikiem.
+    parallelVotes: (() => {
+      const shown = activeVote ?? pinnedVote;
+      const batchId = shown?.batchId;
+      if (!batchId) return null;
+      const list = m.votes.filter((v) => v.batchId === batchId && (v.status === "OPEN" || v.status === "CLOSED"))
+        .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+      return list.length > 1 ? list.map(voteResponse) : null;
+    })(),
     // Lista mówców (dla SPEAKER_LIST i pomocniczo w AUTO)
     speakerList: activeSpeakerList
       ? {

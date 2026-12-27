@@ -63,6 +63,7 @@ export function VotesTable({ meetingId, votes, initialQuery = "" }: {
       ) : (
         <div className="fw-semibold text-body-secondary" style={{ overflowWrap: "anywhere" }}>{v.contextLabel ?? "Poza porządkiem obrad"}</div>
       )}
+      {v.scopeLabel && <div className="fw-semibold">{v.scopeLabel}</div>}
       <div style={{ overflowWrap: "anywhere" }}>
         {v.title}
         {v.secret && <span className="badge text-bg-light border ms-2 fw-normal">tajne</span>}

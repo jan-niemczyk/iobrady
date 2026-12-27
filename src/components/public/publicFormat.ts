@@ -75,6 +75,6 @@ export function voteWhen(iso: string | null): string {
 export function voteSearchText(v: PublicVoteSummary): string {
   return normSearch([
     v.item?.number ? `punkt ${v.item.number}` : "", v.item?.title ?? "", v.contextLabel ?? "",
-    v.title, v.description ?? "", v.number != null ? `glosowanie nr ${v.number} nr ${v.number} ${v.number}` : "",
+    v.title, v.scopeLabel ?? "", v.description ?? "", v.number != null ? `glosowanie nr ${v.number} nr ${v.number} ${v.number}` : "",
   ].join(" "));
 }

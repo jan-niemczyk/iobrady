@@ -62,6 +62,7 @@ function reportContent(data: ReportData): Record<string, unknown>[] {
   // Posiedzenie nr X - głosowanie nr Y (data z sekundami) - pogrubione, bez kursywy
   c.push({ text: `Posiedzenie nr ${data.meetingNumber} - głosowanie nr ${data.voteNumber} (${data.timestamp})`, fontSize: FS, bold: true, margin: [0, 0, 0, 8] });
 
+  if (data.scopeLabel) c.push({ text: `Głosuje: ${data.scopeLabel}`, fontSize: FS, bold: true, margin: [0, 0, 0, 6] });
   if (data.isSecret) c.push({ text: "Głosowanie tajne", fontSize: FS, bold: true, margin: [0, 0, 0, 6] });
 
   // Kontekst (Pkt / nazwa posiedzenia / tekst ad hoc)

@@ -3,6 +3,8 @@ import { withDateText } from "@/lib/meetingName";
 interface VoteCounts { za: number; przeciw: number; wstrzym: number; brak: number; nieob: number; wylaczeni: number; glosowalo: number }
 interface VoteBlock {
   voteId: string; number: number | null; title: string; type: string; closeTime: string | null;
+  /** Organ, który głosował (głosowanie komisji). */
+  scopeLabel?: string | null;
   secret?: boolean;
   counts?: VoteCounts;
   za?: string[]; przeciw?: string[]; wstrzym?: string[];
@@ -84,7 +86,9 @@ function voteFoot(v: VoteBlock): string {
 }
 
 function pdfVoteBlock(v: VoteBlock): Record<string, unknown> {
-  const parts: Record<string, unknown>[] = [{ text: v.title, bold: true, fontSize: FS, margin: [0, 0, 0, 2] }];
+  const parts: Record<string, unknown>[] = [];
+  if (v.scopeLabel) parts.push({ text: `Głosuje: ${v.scopeLabel}`, bold: true, fontSize: FS, margin: [0, 0, 0, 1] });
+  parts.push({ text: v.title, bold: true, fontSize: FS, margin: [0, 0, 0, 2] });
   for (const l of voteLines(v)) {
     if ("names" in l) parts.push({ text: [{ text: `${l.label} (${l.names.length}): `, bold: true }, { text: l.names.join(", ") }], fontSize: FS - 1, margin: [0, 1, 0, 1] });
     else parts.push({ text: l.text, italics: l.italics, fontSize: FS - 1, margin: [l.indent ? 4 : 0, l.indent ? 2 : 0, 0, 2] });
@@ -290,7 +294,8 @@ function docxVoteBlock(
   const push = (p: unknown) => (children as InstanceType<typeof Paragraph>[]).push(p as InstanceType<typeof Paragraph>);
   const line = (runs: InstanceType<typeof docx.TextRun>[]) => push(new Paragraph({ indent: { left: 720 }, children: runs }));
 
-  push(new Paragraph({ indent: { left: 720 }, spacing: { before: 120 }, children: [run(v.title, { bold: true })] }));
+  if (v.scopeLabel) push(new Paragraph({ indent: { left: 720 }, spacing: { before: 120 }, children: [run(`Głosuje: ${v.scopeLabel}`, { bold: true })] }));
+  push(new Paragraph({ indent: { left: 720 }, spacing: { before: v.scopeLabel ? 0 : 120 }, children: [run(v.title, { bold: true })] }));
 
   for (const l of voteLines(v)) {
     if ("names" in l) line([run(`${l.label} (${l.names.length}): `, { bold: true, size: 18 }), run(l.names.join(", "), { size: 18 })]);
