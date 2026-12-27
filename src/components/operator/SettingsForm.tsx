@@ -76,6 +76,11 @@ interface Settings {
   inquiriesPublicArchive: boolean;
   inquiryNumberScope: string;
   inquiryDueRules: DueRules | null;
+  resolutionsEnabled: boolean;
+  draftNumberPattern: string;
+  draftNumberScope: string;
+  resolutionNumberPattern: string;
+  resolutionNumberScope: string;
 }
 
 type DueRule = { days: number | null; start: "FORWARDED" | "RECEIVED" } | null;
@@ -428,6 +433,7 @@ export function SettingsForm({ initial }: { initial: Settings }) {
       </Section>
 
       <InquiriesSection s={s} update={update} />
+      <ResolutionsSection s={s} update={update} />
 
       <SmtpSection s={s} update={update} />
 
@@ -773,6 +779,38 @@ function SecuritySection({ s, update }: {
         <button type="button" className="btn btn-sm" disabled={busy} onClick={applyNow}>
           {busy ? "Usuwanie…" : "Zastosuj retencję teraz"}
         </button>
+      </div>
+    </Section>
+  );
+}
+
+/** Moduł projektów uchwał i uchwał: włączenie, schematy numerów i zakres numeracji. */
+function ResolutionsSection({ s, update }: {
+  s: Settings;
+  update: <K extends keyof Settings>(k: K, v: Settings[K]) => void;
+}) {
+  const reg = (label: string, patKey: "draftNumberPattern" | "resolutionNumberPattern", scopeKey: "draftNumberScope" | "resolutionNumberScope", id: string) => (
+    <div className="col-12 col-md-6">
+      <fieldset>
+        <legend className="form-label fs-6 mb-1">{label}</legend>
+        <div className="input-group">
+          <input id={id} className="form-control" maxLength={80} aria-label={`${label}: schemat`} value={s[patKey]} onChange={(e) => update(patKey, e.target.value)} />
+          <select className="form-select" style={{ maxWidth: "11rem" }} aria-label={`${label}: zakres numeracji`} value={s[scopeKey]} onChange={(e) => update(scopeKey, e.target.value)}>
+            <option value="YEAR">od 1 w roku</option>
+            <option value="TERM">od 1 w kadencji</option>
+          </select>
+        </div>
+      </fieldset>
+    </div>
+  );
+  return (
+    <Section title="Projekty uchwał i uchwały" sub="Znaczniki schematu: {nr}, {rok}, {kadencja}, {organ}, {posiedzenie} (tylko uchwały). Numeracja osobno dla każdego organu.">
+      <div className="mb-3">
+        <Check id="set-res-on" checked={s.resolutionsEnabled} onChange={(v) => update("resolutionsEnabled", v)} label="Włącz rejestry projektów uchwał i uchwał" />
+      </div>
+      <div className="row g-3">
+        {reg("Numer projektu", "draftNumberPattern", "draftNumberScope", "set-res-dpat")}
+        {reg("Numer uchwały", "resolutionNumberPattern", "resolutionNumberScope", "set-res-rpat")}
       </div>
     </Section>
   );

@@ -15,6 +15,7 @@ const schema = z.object({
   isSubItem: z.boolean().optional(),
   unnumbered: z.boolean().optional(),
   speechLimitSec: z.number().int().min(0).max(36000).nullable().optional(),
+  resolutionDraftId: z.string().max(64).nullable().optional(),
   /** jeśli podane - wstaw za tym punktem; w przeciwnym razie dodaj na końcu */
   insertAfterOrder: z.number().int().optional().nullable(),
 }).refine((d) => d.unnumbered || (d.number && d.number.trim().length > 0), {
@@ -67,6 +68,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         isSubItem: d.isSubItem ?? false,
         unnumbered: d.unnumbered ?? false,
         speechLimitSec: d.speechLimitSec ?? null,
+        resolutionDraftId: d.resolutionDraftId && (await tx.resolutionDraft.findUnique({ where: { id: d.resolutionDraftId }, select: { id: true } })) ? d.resolutionDraftId : null,
       },
     });
   });

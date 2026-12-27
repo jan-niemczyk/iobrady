@@ -217,6 +217,7 @@ enum AuditAction {
   INQUIRY_RIGHT_GRANTED // nadanie prawa składania interpelacji i zapytań
   INQUIRY_RIGHT_REVOKED // odebranie prawa składania interpelacji i zapytań
   INQUIRY_CHANGED // interpelacje i zapytania: czynności w sprawie i korespondencji
+  RESOLUTION_REGISTER // rejestry projektów uchwał i uchwał, opinie komisji
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -412,6 +413,15 @@ model Settings {
   /// brak reguły = termin wpisywany ręcznie albo nieustalony. Aplikacja nie zakłada terminu ustawowego.
   inquiryDueRules        Json?
 
+  // Moduł „Projekty uchwał i uchwały" (rozdz. 12-13), opcjonalny, domyślnie wyłączony.
+  // Schematy numerów: {nr} kolejny numer, {rok}, {kadencja}, {organ} (skrót organu),
+  // {posiedzenie} (numer posiedzenia, tylko uchwały). Zakres licznika: YEAR albo TERM, osobno dla organu.
+  resolutionsEnabled      Boolean @default(false)
+  draftNumberPattern      String  @default("{nr}/{rok}")
+  draftNumberScope        String  @default("YEAR")
+  resolutionNumberPattern String  @default("{posiedzenie}/{nr}/{rok}")
+  resolutionNumberScope   String  @default("YEAR")
+
   updatedAt DateTime @updatedAt
 }
 
@@ -421,7 +431,7 @@ model Settings {
 
 model Meeting {
   chairMessages       ChairMessage[]
-  id                  String        @id @default(cuid())
+  id                  String         @id @default(cuid())
   number              String // np. "XII/2025"
   name                String
   // Opcjonalna nazwa do PREZENTACJI z ręcznym łamaniem linii (znaki nowej linii = łamanie).
@@ -432,7 +442,7 @@ model Meeting {
   scheduledAt         DateTime
   openedAt            DateTime?
   closedAt            DateTime?
-  status              MeetingStatus @default(DRAFT)
+  status              MeetingStatus  @default(DRAFT)
 
   // konfiguracja
   attendanceMode             AttendanceMode @default(MANUAL)
@@ -610,56 +620,60 @@ model MeetingParticipant {
 // ─────────────────────────────────────────────────────────────────
 
 model AgendaItem {
-  id                String           @id @default(cuid())
-  meetingId         String
-  meeting           Meeting          @relation("MeetingAgenda", fields: [meetingId], references: [id], onDelete: Cascade)
-  order             Int
-  number            String // np. "1", "3a"
-  title             String
-  description       String?
-  presenter         String? // osoba referująca
-  committee         String? // opinia/komisja (np. "Komisja ds. Finansów")
-  notes             String? // uwagi operatora
+  id                 String           @id @default(cuid())
+  meetingId          String
+  meeting            Meeting          @relation("MeetingAgenda", fields: [meetingId], references: [id], onDelete: Cascade)
+  order              Int
+  number             String // np. "1", "3a"
+  title              String
+  description        String?
+  presenter          String? // osoba referująca
+  committee          String? // opinia/komisja (np. "Komisja ds. Finansów")
+  notes              String? // uwagi operatora
   /**
-   * Dyskusja łączna (rozdz. 8): punkt prowadzący wspólną dyskusję. Punkty grupy korzystają z jednej
-   * listy mówców i jednego licznika (punktu prowadzącego); punkty, materiały i głosowania są odrębne.
-   * Null: punkt bez dyskusji łącznej albo sam punkt prowadzący.
+   * Dyskusja łączna (rozdz. 8): pierwszy punkt grupy (także w nim samym). Grupa ma wspólną listę
+   * mówców (SpeakerList.jointLeadId) i licznik; punkty, materiały i głosowania są odrębne.
+   * Null: punkt bez dyskusji łącznej.
    */
-  discussionLeadId  String?
+  discussionLeadId   String?
   /// Osobna dyskusja w punkcie objętym dyskusją łączną (własna lista mówców zamiast wspólnej).
-  separateDiscussion Boolean @default(false)
-  status            AgendaItemStatus @default(PENDING)
+  separateDiscussion Boolean          @default(false)
+  /// Projekt uchwały rozpatrywany w punkcie (rozdz. 12); projekt może być w punktach wielu posiedzeń.
+  resolutionDraftId  String?
+  resolutionDraft    ResolutionDraft? @relation(fields: [resolutionDraftId], references: [id], onDelete: SetNull)
+  status             AgendaItemStatus @default(PENDING)
   /**
    * Podpunkt - wyświetlany z wcięciem ("tabem"). Poza tym identyczny jak zwykły punkt.
    */
-  isSubItem         Boolean          @default(false)
+  isSubItem          Boolean          @default(false)
   // Pozycja bez numeru porządku (np. przerwa, sekcja) - wyświetlana jako sama nazwa,
   // bez prefiksu „Pkt N. porz. obrad:". Nie jest numerowana w porządku obrad.
-  unnumbered        Boolean          @default(false)
+  unnumbered         Boolean          @default(false)
   /**
    * Ukryty na liście porządku obrad w prezentacji (nadal działa w panelu operatora).
    */
-  hiddenFromDisplay Boolean          @default(false)
+  hiddenFromDisplay  Boolean          @default(false)
   /**
    * Planowany limit wypowiedzi w tym punkcie (s); null = limit z ustawień. Trafia do listy mówców punktu.
    */
-  speechLimitSec    Int?
-  startedAt         DateTime?
-  completedAt       DateTime?
+  speechLimitSec     Int?
+  startedAt          DateTime?
+  completedAt        DateTime?
   /**
    * Zakończenie oznaczone ręcznie przez operatora, bez zarejestrowanego przebiegu: startedAt
    * i completedAt pozostają puste (nie wpisujemy fikcyjnych godzin). Moment czynności i operator
    * są w dzienniku (AuditLog), nie są godziną rozpatrywania punktu.
    */
-  manuallyCompleted Boolean          @default(false)
+  manuallyCompleted  Boolean          @default(false)
 
-  votes       Vote[]
-  speakerList SpeakerList?
-  currentIn   Meeting?         @relation("CurrentItem")
-  attachments Attachment[]
-  notesByUser AgendaItemNote[]
+  votes         Vote[]
+  opinionsHere  CommitteeOpinion[]
+  speakerList   SpeakerList?
+  currentIn     Meeting?           @relation("CurrentItem")
+  attachments   Attachment[]
+  notesByUser   AgendaItemNote[]
   chairMessages ChairMessage[]
-  memos       AgendaItemMemo[]
+  memos         AgendaItemMemo[]
 
   @@unique([meetingId, order])
   @@index([meetingId, status])
@@ -683,9 +697,11 @@ model Attachment {
   visibleToParticipants Boolean @default(true)
   visibleToPublic       Boolean @default(false)
 
-  uploadedByUserId String?
-  uploadedBy       User?    @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
-  createdAt        DateTime @default(now())
+  uploadedByUserId         String?
+  uploadedBy               User?                   @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+  createdAt                DateTime                @default(now())
+  resolutionDraftVersion   ResolutionDraftVersion? @relation(fields: [resolutionDraftVersionId], references: [id])
+  resolutionDraftVersionId String?
 
   @@index([meetingId])
   @@index([agendaItemId])
@@ -895,10 +911,13 @@ model Vote {
   boothUserId    String?
   boothGrantedAt DateTime?
 
-  options       VoteOption[]
-  ballots       Ballot[]
-  secretMarkers SecretBallotMarker[]
-  roster        VoteRoster[]
+  options        VoteOption[]
+  ballots        Ballot[]
+  secretMarkers  SecretBallotMarker[]
+  roster         VoteRoster[]
+  /// Rozpatrywana wersja projektu uchwały (utrwalana przy otwarciu z projektu punktu).
+  draftVersionId String?
+  draftVersion   ResolutionDraftVersion? @relation(fields: [draftVersionId], references: [id], onDelete: SetNull)
 
   @@index([meetingId, status])
   @@index([batchId])
@@ -1239,6 +1258,10 @@ model OrgUnit {
   participantUnits MeetingParticipantUnit[]
   noticeTemplates  NoticeTemplate[]
   inquiryGrants    InquiryGrant[]
+  drafts           ResolutionDraft[]
+  resolutions      Resolution[]
+  referrals        ResolutionReferral[]
+  opinions         CommitteeOpinion[]
 
   @@index([active])
 }
@@ -1635,26 +1658,29 @@ model InquiryAttachment {
   @@index([letterId])
 }
 
-
 // Komunikaty obsługi do prowadzącego (rozdz. 10). Prywatne: widzi je wyłącznie nadawca i wskazani
 // odbiorcy; nie trafiają na ekran sali, transmisję, do widoku publicznego ani do protokołu.
 model ChairMessage {
-  id           String     @id @default(cuid())
+  id           String                @id @default(cuid())
   meetingId    String
-  meeting      Meeting    @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting      Meeting               @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   senderId     String
   recipientIds String[]
   content      String
-  urgent       Boolean    @default(false)
-  sound        Boolean    @default(false)
-  /** Komunikat przygotowany do punktu: widoczny po rozpoczęciu punktu (releasedAt). */
+  urgent       Boolean               @default(false)
+  sound        Boolean               @default(false)
+  /**
+   * Komunikat przygotowany do punktu: widoczny po rozpoczęciu punktu (releasedAt).
+   */
   agendaItemId String?
-  agendaItem   AgendaItem? @relation(fields: [agendaItemId], references: [id], onDelete: SetNull)
+  agendaItem   AgendaItem?           @relation(fields: [agendaItemId], references: [id], onDelete: SetNull)
   releasedAt   DateTime?
-  /** WITHDRAWN - wycofany, OUTDATED - nieaktualny (odbiorca widzi zmianę). */
+  /**
+   * WITHDRAWN - wycofany, OUTDATED - nieaktualny (odbiorca widzi zmianę).
+   */
   revokedKind  String?
   revokedAt    DateTime?
-  createdAt    DateTime   @default(now())
+  createdAt    DateTime              @default(now())
   receipts     ChairMessageReceipt[]
 
   @@index([meetingId, createdAt])
@@ -1692,4 +1718,187 @@ model AgendaItemMemo {
   updatedAt    DateTime   @updatedAt
 
   @@index([agendaItemId, kind])
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  PROJEKTY UCHWAŁ, UCHWAŁY, OPINIE KOMISJI (rozdz. 12-13)
+// ─────────────────────────────────────────────────────────────────
+
+enum DraftStatus {
+  REGISTERED // zarejestrowany
+  REFERRED // skierowany do komisji
+  PENDING // oczekujący na rozpatrzenie
+  ADOPTED // przyjęty
+  REJECTED // odrzucony
+  WITHDRAWN // wycofany
+}
+
+/// Licznik numerów rejestru (klucz: rodzaj, organ, okres). Tylko rośnie - usunięcie lub wycofanie
+/// pozycji nie zwalnia numeru. Wartość można ustawić przy wdrożeniu istniejącego rejestru.
+model RegisterCounter {
+  key       String   @id
+  next      Int      @default(1)
+  updatedAt DateTime @updatedAt
+}
+
+model ResolutionDraft {
+  id            String      @id @default(cuid())
+  /// Organ rozpatrujący (null - organ główny z Ustawień).
+  orgUnitId     String?
+  orgUnit       OrgUnit?    @relation(fields: [orgUnitId], references: [id], onDelete: SetNull)
+  number        String
+  seq           Int
+  /// Zakres numeracji (organ + rok albo kadencja).
+  period        String
+  year          Int
+  term          String?
+  title         String
+  proposer      String
+  submittedAt   DateTime
+  presenter     String?
+  content       String      @default("")
+  justification String      @default("")
+  status        DraftStatus @default(REGISTERED)
+  /// Bieżąca wersja treści; każda zmiana tytułu, treści albo uzasadnienia tworzy nową.
+  version       Int         @default(1)
+  /// Głosowanie końcowe (rozstrzygające o przyjęciu).
+  finalVoteId   String?
+  withdrawnAt   DateTime?
+  createdById   String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  versions    ResolutionDraftVersion[]
+  referrals   ResolutionReferral[]
+  files       RegisterFile[]
+  opinions    CommitteeOpinion[]
+  agendaItems AgendaItem[]
+  resolution  Resolution?
+  numberLog   RegisterNumberChange[]
+
+  @@unique([period, seq])
+  @@unique([period, number])
+  @@index([status])
+}
+
+model ResolutionDraftVersion {
+  id            String          @id @default(cuid())
+  draftId       String
+  draft         ResolutionDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  version       Int
+  title         String
+  content       String
+  justification String
+  createdById   String?
+  createdAt     DateTime        @default(now())
+  votes         Vote[]
+  attachments   Attachment[]
+
+  @@unique([draftId, version])
+}
+
+model ResolutionReferral {
+  id         String          @id @default(cuid())
+  draftId    String
+  draft      ResolutionDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  orgUnitId  String
+  orgUnit    OrgUnit         @relation(fields: [orgUnitId], references: [id], onDelete: Cascade)
+  referredAt DateTime        @default(now())
+
+  @@unique([draftId, orgUnitId])
+}
+
+model Resolution {
+  id             String           @id @default(cuid())
+  /// Powiązany projekt - unikalny: ponowienie czynności nie tworzy duplikatu.
+  draftId        String?          @unique
+  draft          ResolutionDraft? @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  orgUnitId      String?
+  orgUnit        OrgUnit?         @relation(fields: [orgUnitId], references: [id], onDelete: SetNull)
+  number         String
+  seq            Int
+  period         String
+  year           Int
+  term           String?
+  title          String
+  adoptedAt      DateTime
+  meetingId      String?
+  voteId         String?
+  /// UNPUBLISHED - nieopublikowana, SUBMITTED - przekazana do publikacji, PUBLISHED - opublikowana.
+  publication    String           @default("UNPUBLISHED")
+  publishedAt    DateTime?
+  publicationRef String?
+  createdById    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  files     RegisterFile[]
+  numberLog RegisterNumberChange[]
+
+  @@unique([period, seq])
+  @@unique([period, number])
+}
+
+/// Pliki rejestrów: ATTACHMENT (załącznik projektu), FINAL (ostateczny dokument uchwały), SIGNED (podpisany plik).
+model RegisterFile {
+  id           String           @id @default(cuid())
+  draftId      String?
+  draft        ResolutionDraft? @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  resolutionId String?
+  resolution   Resolution?      @relation(fields: [resolutionId], references: [id], onDelete: Cascade)
+  role         String           @default("ATTACHMENT")
+  /// Wersja projektu, do której dodano plik.
+  draftVersion Int?
+  fileName     String
+  storedName   String
+  mimeType     String
+  sizeBytes    Int
+  uploadedById String?
+  createdAt    DateTime         @default(now())
+
+  @@index([draftId])
+  @@index([resolutionId])
+}
+
+/// Historia ręcznej zmiany numeru (wymaga uprawnienia operatora, z uzasadnieniem).
+model RegisterNumberChange {
+  id           String           @id @default(cuid())
+  draftId      String?
+  draft        ResolutionDraft? @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  resolutionId String?
+  resolution   Resolution?      @relation(fields: [resolutionId], references: [id], onDelete: Cascade)
+  oldNumber    String
+  newNumber    String
+  reason       String
+  userId       String?
+  createdAt    DateTime         @default(now())
+}
+
+/// Opinia komisji o projekcie (rozdz. 13): wynik głosowania komisji dołączony do punktu posiedzenia
+/// docelowego. Liczby i rozstrzygnięcie czytane są z głosowania źródłowego (korekta wyniku jest
+/// widoczna wszędzie); wpisy ręczne (bez głosowania) mają własne liczby. Zmiana głosowania opinii
+/// tworzy nowy wpis, a poprzedni zostaje w historii (supersededById).
+model CommitteeOpinion {
+  id                 String          @id @default(cuid())
+  draftId            String
+  draft              ResolutionDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  orgUnitId          String
+  orgUnit            OrgUnit         @relation(fields: [orgUnitId], references: [id], onDelete: Cascade)
+  targetAgendaItemId String?
+  targetAgendaItem   AgendaItem?     @relation(fields: [targetAgendaItemId], references: [id], onDelete: SetNull)
+  voteId             String?
+  /// POSITIVE / NEGATIVE / OTHER - przy głosowaniu wyliczane z wyniku, przy wpisie ręcznym podane.
+  decision           String?
+  yes                Int?
+  no                 Int?
+  abstain            Int?
+  content            String?
+  opinionDate        DateTime
+  supersededById     String?
+  supersededAt       DateTime?
+  createdById        String?
+  createdAt          DateTime        @default(now())
+
+  @@index([draftId])
+  @@index([targetAgendaItemId])
 }

@@ -15,7 +15,7 @@ export default async function MeetingPanelPage({ params }: { params: Promise<{ i
   const meeting = await prisma.meeting.findUnique({
     where: { id },
     include: {
-      agenda: { orderBy: { order: "asc" } },
+      agenda: { orderBy: { order: "asc" }, include: { resolutionDraft: { select: { id: true, number: true } }, opinionsHere: { where: { supersededById: null, supersededAt: null }, select: { id: true } } } },
       participants: {
         include: { user: { include: { group: true } }, attendance: true },
         orderBy: { user: { lastName: "asc" } },
@@ -78,6 +78,7 @@ export default async function MeetingPanelPage({ params }: { params: Promise<{ i
       isSubItem: a.isSubItem, unnumbered: a.unnumbered, hiddenFromDisplay: a.hiddenFromDisplay,
       description: a.description, presenter: a.presenter, committee: a.committee, speechLimitSec: a.speechLimitSec,
       discussionLeadId: a.discussionLeadId, separateDiscussion: a.separateDiscussion,
+      resolutionDraftId: a.resolutionDraftId, draftNumber: a.resolutionDraft?.number ?? null, opinionCount: a.opinionsHere.length,
     })),
     counts: {
       total: meeting.participants.length,

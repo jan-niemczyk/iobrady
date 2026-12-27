@@ -9,7 +9,7 @@ export default async function AgendaEditPage({ params }: { params: Promise<{ id:
   const meeting = await prisma.meeting.findUnique({
     where: { id },
     include: {
-      agenda: { orderBy: { order: "asc" } },
+      agenda: { orderBy: { order: "asc" }, include: { resolutionDraft: { select: { id: true, number: true } } } },
       votes: { select: { id: true, title: true, agendaItemId: true, status: true } },
     },
   });
@@ -33,6 +33,8 @@ export default async function AgendaEditPage({ params }: { params: Promise<{ id:
         isSubItem: a.isSubItem,
         unnumbered: a.unnumbered,
         hiddenFromDisplay: a.hiddenFromDisplay,
+        resolutionDraftId: a.resolutionDraftId,
+        draftNumber: a.resolutionDraft?.number ?? null,
       }))}
       initialVotes={meeting.votes}
     />

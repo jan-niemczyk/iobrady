@@ -71,6 +71,11 @@ const schema = z.object({
   inquiriesPublicArchive: z.boolean().optional(),
   inquiryNumberScope: z.enum(["YEAR", "TERM"]).optional(),
   inquiryDueRules: dueRules.nullable().optional(),
+  resolutionsEnabled: z.boolean().optional(),
+  draftNumberPattern: z.string().trim().min(1).max(80).regex(/\{nr\}/, "Schemat numeru musi zawierać {nr}.").optional(),
+  draftNumberScope: z.enum(["YEAR", "TERM"]).optional(),
+  resolutionNumberPattern: z.string().trim().min(1).max(80).regex(/\{nr\}/, "Schemat numeru musi zawierać {nr}.").optional(),
+  resolutionNumberScope: z.enum(["YEAR", "TERM"]).optional(),
 });
 
 export async function PATCH(req: Request) {

@@ -25,11 +25,20 @@ interface Point {
   /** Dyskusja łączna; speakers - wspólna lista (tylko przy pierwszym punkcie). Własna dyskusja punktu w discussion. */
   joint?: { label: string; isLead: boolean; leadRef: string; speakers?: string[] } | null;
   protocolNotes?: string[];
+  draftNumber?: string | null;
+  opinions?: { organ: string; decision: string | null; yes: number | null; no: number | null; abstain: number | null; date: string; content: string | null; source: string | null }[];
   speeches?: { speaker: string; text: string; quote: boolean }[];
 }
 type Block =
   | { kind: "point"; point: Point }
   | { kind: "adhoc"; entries: PointEntry[] };
+/** Opinia komisji w protokole: rozstrzygnięcie, liczby głosów, źródło (bez pozoru głosowania na tym posiedzeniu). */
+function opinionText(o: NonNullable<Point["opinions"]>[number]): string {
+  const counts = o.yes != null || o.no != null ? `, za ${o.yes ?? 0}, przeciw ${o.no ?? 0}, wstrzymało się ${o.abstain ?? 0}` : "";
+  const when = new Date(o.date).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" });
+  return `${o.decision ?? "bez rozstrzygnięcia"}${counts} (${o.source ? `${o.source}, ` : ""}${when})${o.content ? `. ${o.content}` : ""}`;
+}
+
 export interface ProtocolData {
   organization: string; meetingName: string; meetingNumber: string; dateText: string;
   meetingOpenTime: string | null; meetingCloseTime: string | null;
@@ -171,6 +180,9 @@ function pdfContent(data: ProtocolData, withVotes: boolean): Record<string, unkn
         c.push({ text: [{ text: `Dyskusja łączna (${p.joint.label}). `, bold: true }, ...((p.joint.speakers?.length ?? 0) > 0 ? [{ text: "Głos zabrali: ", bold: true }, { text: p.joint.speakers!.join(", ") }] : [])], fontSize: FS - 1, margin: [30, 2, 0, 2] });
       if (p.discussion.length > 0)
         c.push({ text: [{ text: "W dyskusji głos zabrali: ", bold: true }, { text: p.discussion.join(", ") }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
+      if (p.draftNumber) c.push({ text: `Projekt uchwały nr ${p.draftNumber}.`, fontSize: FS - 1, margin: [30, 2, 0, 2] });
+      for (const o of p.opinions ?? [])
+        c.push({ text: [{ text: `Opinia: ${o.organ}`, bold: true }, { text: ` - ${opinionText(o)}` }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
       for (const sp of p.speeches ?? [])
         c.push({ text: [{ text: `${sp.speaker}: `, bold: true }, { text: sp.quote ? `„${sp.text}”` : sp.text }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
       for (const n of p.protocolNotes ?? [])
@@ -274,6 +286,9 @@ async function buildDocx(data: ProtocolData, withVotes: boolean) {
         children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Dyskusja łączna (${p.joint.label}). `, { bold: true }), ...((p.joint.speakers?.length ?? 0) > 0 ? [run("Głos zabrali: ", { bold: true }), run(p.joint.speakers!.join(", "))] : [])] }));
       if (p.discussion.length > 0)
         children.push(new Paragraph({ indent: { left: 720 }, children: [run("W dyskusji głos zabrali: ", { bold: true }), run(p.discussion.join(", "))] }));
+      if (p.draftNumber) children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Projekt uchwały nr ${p.draftNumber}.`)] }));
+      for (const o of p.opinions ?? [])
+        children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Opinia: ${o.organ}`, { bold: true }), run(` - ${opinionText(o)}`)] }));
       for (const sp of p.speeches ?? [])
         children.push(new Paragraph({ indent: { left: 720 }, children: [run(`${sp.speaker}: `, { bold: true }), run(sp.quote ? `„${sp.text}”` : sp.text)] }));
       for (const n of p.protocolNotes ?? [])

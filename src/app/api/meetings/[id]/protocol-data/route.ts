@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { DECISION_LABEL, opinionView } from "@/lib/registers";
 import { prisma } from "@/lib/db";
 import { groupOfItem, groupsOf } from "@/lib/jointLabel";
 import { NextResponse } from "next/server";
@@ -253,6 +254,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     where: { agendaItem: { meetingId: mtg.id }, kind: { in: ["PROTOCOL", "SPEECH"] } },
     orderBy: { createdAt: "asc" },
   });
+  // Rozdz. 12-13: projekt uchwały punktu i dołączone do punktu opinie komisji (bieżące).
+  const drafts = await prisma.resolutionDraft.findMany({ where: { agendaItems: { some: { meetingId: mtg.id } } }, select: { id: true, number: true } });
+  const opinions = await prisma.committeeOpinion.findMany({ where: { targetAgendaItem: { meetingId: mtg.id }, supersededById: null, supersededAt: null }, orderBy: { createdAt: "asc" } });
+  const opinionViews = await Promise.all(opinions.map(async (o) => ({ itemId: o.targetAgendaItemId, v: await opinionView(prisma, o) })));
   const jointGs = groupsOf(mtg.agenda.map((a) => ({ id: a.id, number: a.number, title: a.title, order: a.order, unnumbered: a.unnumbered, discussionLeadId: a.discussionLeadId })));
   const points = visibleAgenda.map((a) => ({
     number: a.number,
@@ -263,6 +268,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     openTime: a.startedAt ? formatTime(a.startedAt) : null,
     closeTime: a.completedAt ? formatTime(a.completedAt) : null,
     discussion: discussionByItem.get(a.id) ?? [],
+    draftNumber: drafts.find((d) => d.id === (a as { resolutionDraftId?: string | null }).resolutionDraftId)?.number ?? null,
+    opinions: opinionViews.filter((o) => o.itemId === a.id).map(({ v }) => ({
+      organ: v.organ, decision: v.decision ? DECISION_LABEL[v.decision] : null, yes: v.yes, no: v.no, abstain: v.abstain,
+      date: v.date, content: v.content, source: v.vote ? `głosowanie nr ${v.vote.number}, ${v.vote.meetingName}` : null,
+    })),
     protocolNotes: memos.filter((m) => m.agendaItemId === a.id && m.kind === "PROTOCOL").map((m) => m.content),
     speeches: memos.filter((m) => m.agendaItemId === a.id && m.kind === "SPEECH").map((m) => ({ speaker: m.speakerName ?? "", text: m.content, quote: m.isQuote })),
     joint: (() => {

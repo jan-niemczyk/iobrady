@@ -102,9 +102,18 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         order: i,
       })),
     });
+    // Rozdz. 12: głosowanie wskazuje rozpatrywaną wersję projektu uchwały z punktu (późniejsza
+    // zmiana treści projektu tworzy nową wersję i nie podmienia tej, nad którą głosowano).
+    const draftVersionId = vote.draftVersionId ?? (vote.agendaItemId ? await (async () => {
+      const item = await tx.agendaItem.findUnique({ where: { id: vote.agendaItemId! }, select: { resolutionDraft: { select: { id: true, version: true } } } });
+      if (!item?.resolutionDraft) return null;
+      const v = await tx.resolutionDraftVersion.findUnique({ where: { draftId_version: { draftId: item.resolutionDraft.id, version: item.resolutionDraft.version } }, select: { id: true } });
+      return v?.id ?? null;
+    })() : null);
     await tx.vote.update({
       where: { id },
       data: {
+        draftVersionId,
         status: VoteStatus.OPEN,
         openedAt: new Date(),
         number: assignedNumber,

@@ -14,6 +14,7 @@ import { AttendanceCheckPanel } from "@/components/operator/AttendanceCheckPanel
 import { CardHeader } from "@/components/operator/ui";
 import { ChairMessagesCard } from "@/components/operator/ChairMessagesCard";
 import { AgendaMemosModal } from "@/components/operator/AgendaMemosModal";
+import { OpinionFromVoteModal } from "@/components/operator/OpinionFromVoteModal";
 import { Modal } from "@/components/operator/Modal";
 import { AgendaEditorClient } from "@/components/operator/AgendaEditorClient";
 import { DisplayControlPanel } from "@/components/operator/DisplayControlPanel";
@@ -106,6 +107,7 @@ export interface MeetingClientState {
   currentAgendaItemId: string | null;
   /** Grupy przypisane do posiedzenia (komisje, organy). */
   orgUnits?: { id: string; name: string; shortName: string | null }[];
+  resolutionsEnabled?: boolean;
   unitStats?: { id: string; name: string; members: number; voting: number; present: number; required: number; met: boolean }[];
   settings: {
     quorumRule: string;
@@ -131,7 +133,7 @@ export interface MeetingClientState {
     candidatePage: number;
     candidateSort: string;
   };
-  agenda: { id: string; order: number; number: string; title: string; status: AgendaItemStatus; isSubItem?: boolean; unnumbered?: boolean; manuallyCompleted?: boolean; hasRun?: boolean; discussionLeadId?: string | null; separateDiscussion?: boolean }[];
+  agenda: { id: string; order: number; number: string; title: string; status: AgendaItemStatus; isSubItem?: boolean; unnumbered?: boolean; manuallyCompleted?: boolean; hasRun?: boolean; discussionLeadId?: string | null; separateDiscussion?: boolean; resolutionDraftId?: string | null; draftNumber?: string | null; opinionCount?: number }[];
   counts: { total: number; eligible: number; nonVoting: number; present: number; presentEligible: number; checkPresentEligible?: number | null };
   quorum: QuorumStatus;
   participants: {
@@ -199,6 +201,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [jointFromId, setJointFromId] = useState<string | null>(null);
   // Ściąga i notatki obsługi przy punkcie.
   const [memosItemId, setMemosItemId] = useState<string | null>(null);
+  // Rozdz. 13: wynik głosowania jako opinia komisji o projekcie.
+  const [opinionVote, setOpinionVote] = useState<{ id: string; number: number | null; title: string } | null>(null);
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
   // Reasumpcja: przechowuje głosowanie, z którego kopiujemy ustawienia do nowego (ad hoc).
   const [reasumpcjaFrom, setReasumpcjaFrom] = useState<VoteState | null>(null);
@@ -644,6 +648,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                               </button>
                             </li>
                           )}
+                          {v.status === "CLOSED" && state.resolutionsEnabled && (
+                            <li><button type="button" className="dropdown-item" onClick={() => setOpinionVote({ id: v.id, number: v.number, title: v.title })}>Dołącz wynik jako opinię komisji</button></li>
+                          )}
                           {v.status === "CLOSED" && v.type === "STANDARD" && (
                             <li>
                               <button type="button" className="dropdown-item" disabled={pending} onClick={() => setRecomputeVote(v)}>
@@ -948,6 +955,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                       <div className="d-flex align-items-start gap-2">
                         <div className="flex-grow-1 min-w-0" style={{ overflowWrap: "anywhere" }}>
                           {a.title}
+                          {a.draftNumber && <div className="small mt-1"><a href={`/resolutions/drafts/${a.resolutionDraftId}`}>Projekt uchwały nr {a.draftNumber}</a>{(a.opinionCount ?? 0) > 0 ? ` - opinie komisji: ${a.opinionCount}` : ""}</div>}
                           {(() => { const g = groupOfItem(jointGroupsList, a.id); return g ? <div className="small fw-semibold mt-1">Dyskusja łączna: {g.label}{a.separateDiscussion ? " - w tym punkcie osobna dyskusja" : ""}</div> : null; })()}
                         </div>
                         <AgendaStatusPill status={a.status} />
@@ -1394,6 +1402,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         />
       )}
 
+      {opinionVote && <OpinionFromVoteModal vote={opinionVote} onClose={() => setOpinionVote(null)} />}
       {memosItemId && (() => { const it = state.agenda.find((x) => x.id === memosItemId); return it ? <AgendaMemosModal item={it} onClose={() => setMemosItemId(null)} /> : null; })()}
       {jointFromId && (
         <JointDiscussionModal

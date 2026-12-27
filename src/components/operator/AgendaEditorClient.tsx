@@ -24,6 +24,19 @@ interface AgendaItem {
   hiddenFromDisplay?: boolean;
   /** Planowany limit wypowiedzi w punkcie (s); null = limit z ustawień. */
   speechLimitSec?: number | null;
+  resolutionDraftId?: string | null;
+  draftNumber?: string | null;
+}
+
+type DraftOption = { id: string; number: string; title: string; presenter: string | null };
+
+/** Projekty uchwał do wyboru przy punkcie (pusta lista, gdy moduł wyłączony). */
+function useDraftOptions(): DraftOption[] {
+  const [list, setList] = useState<DraftOption[]>([]);
+  useEffect(() => {
+    fetch("/api/resolutions/options", { cache: "no-store" }).then(async (r) => { if (r.ok) setList((await r.json()).drafts ?? []); }).catch(() => {});
+  }, []);
+  return list;
 }
 
 interface PlannedVote {
@@ -154,6 +167,7 @@ export function AgendaEditorClient({
                           {a.title}
                           {a.hiddenFromDisplay && <span className="ms-2 small text-body-secondary">(ukryty na prezentacji)</span>}
                         </div>
+                        {a.draftNumber && <div className="small text-body-secondary">Projekt uchwały nr {a.draftNumber}</div>}
                         {a.presenter && <div className="small text-body-secondary">Referent: {a.presenter}</div>}
                         {a.speechLimitSec != null && <div className="small text-body-secondary">Limit wypowiedzi: {formatLimit(a.speechLimitSec)}</div>}
                         {(a as { committee?: string | null }).committee && <div className="small text-body-secondary">Opinia: {(a as { committee?: string | null }).committee}</div>}
@@ -402,8 +416,10 @@ function ItemEditor({
 }: {
   item?: AgendaItem;
   onCancel: () => void;
-  onSave: (data: { number: string; title: string; committee: string | null; presenter: string | null; isSubItem: boolean; unnumbered: boolean; speechLimitSec: number | null }) => void;
+  onSave: (data: { number: string; title: string; committee: string | null; presenter: string | null; isSubItem: boolean; unnumbered: boolean; speechLimitSec: number | null; resolutionDraftId?: string | null }) => void;
 }) {
+  const drafts = useDraftOptions();
+  const [draftId, setDraftId] = useState(item?.resolutionDraftId ?? "");
   const [number, setNumber] = useState(item?.number ?? "");
   const [title, setTitle] = useState(item?.title ?? "");
   const [committee, setCommittee] = useState((item as { committee?: string | null })?.committee ?? "");
@@ -415,7 +431,7 @@ function ItemEditor({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const sec = parseInt(limit, 10);
-    onSave({ number: unnumbered ? "" : number, title, committee: committee || null, presenter: presenter || null, isSubItem, unnumbered, speechLimitSec: Number.isFinite(sec) && sec > 0 ? sec : null });
+    onSave({ number: unnumbered ? "" : number, title, committee: committee || null, presenter: presenter || null, isSubItem, unnumbered, speechLimitSec: Number.isFinite(sec) && sec > 0 ? sec : null, ...(drafts.length || item?.resolutionDraftId ? { resolutionDraftId: draftId || null } : {}) });
   }
 
   const uid = item?.id ?? "new";
@@ -429,6 +445,21 @@ function ItemEditor({
         <label className="form-label" htmlFor={`ai-title-${uid}`}>Tytuł</label>
         <input id={`ai-title-${uid}`} className="form-control" required value={title} onChange={(e) => setTitle(e.target.value)} />
       </div>
+      {(drafts.length > 0 || item?.resolutionDraftId) && (
+        <div className="col-12">
+          <label className="form-label" htmlFor={`ai-draft-${uid}`}>Projekt uchwały</label>
+          <select id={`ai-draft-${uid}`} className="form-select" value={draftId} onChange={(e) => {
+            const d = drafts.find((x) => x.id === e.target.value);
+            setDraftId(e.target.value);
+            if (d && !title.trim()) setTitle(d.title);
+            if (d?.presenter && !presenter.trim()) setPresenter(d.presenter);
+          }}>
+            <option value="">Brak</option>
+            {item?.resolutionDraftId && !drafts.some((d) => d.id === item.resolutionDraftId) && <option value={item.resolutionDraftId}>nr {item.draftNumber}</option>}
+            {drafts.map((d) => <option key={d.id} value={d.id}>nr {d.number} - {d.title.length > 90 ? `${d.title.slice(0, 90)}…` : d.title}</option>)}
+          </select>
+        </div>
+      )}
       <div className="col-12 col-md-6">
         <label className="form-label" htmlFor={`ai-pres-${uid}`}>Referent <span className="fw-normal text-body-secondary">(opcjonalnie)</span></label>
         <input id={`ai-pres-${uid}`} className="form-control" value={presenter} onChange={(e) => setPresenter(e.target.value)} placeholder="np. Burmistrz Miasta" />

@@ -25,6 +25,7 @@ export default async function OperatorLayout({ children }: { children: React.Rea
         userName={`${session.user.firstName} ${session.user.lastName}`}
         logoUrl={settings?.presentationLogoUrl ?? null}
         inquiriesEnabled={settings?.inquiriesEnabled === true || (await prisma.inquiryCase.count()) > 0}
+        resolutionsEnabled={settings?.resolutionsEnabled === true || (await prisma.resolutionDraft.count()) > 0}
       />
       <main className="flex-grow-1">{children}</main>
       <FeedbackHost variant="bootstrap" />
@@ -32,7 +33,7 @@ export default async function OperatorLayout({ children }: { children: React.Rea
   );
 }
 
-function TopBar({ userName, logoUrl, inquiriesEnabled }: { userName: string; logoUrl: string | null; inquiriesEnabled: boolean }) {
+function TopBar({ userName, logoUrl, inquiriesEnabled, resolutionsEnabled }: { userName: string; logoUrl: string | null; inquiriesEnabled: boolean; resolutionsEnabled: boolean }) {
   return (
     <nav className="navbar navbar-expand-lg sticky-top border-bottom bg-white no-print">
       <div className="container-fluid px-3 px-lg-4">
@@ -48,7 +49,7 @@ function TopBar({ userName, logoUrl, inquiriesEnabled }: { userName: string; log
           <span className="navbar-toggler-icon" />
         </button>
         <div className="collapse navbar-collapse" id="opNav">
-          <NavLinks inquiriesEnabled={inquiriesEnabled} />
+          <NavLinks inquiriesEnabled={inquiriesEnabled} resolutionsEnabled={resolutionsEnabled} />
           <div className="d-flex align-items-center gap-3 py-2 py-lg-0">
             <NotificationsBell variant="bootstrap" />
             <div className="small text-lg-end lh-sm">

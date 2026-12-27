@@ -8,7 +8,7 @@ type Item = { href: string; label: string };
 type Entry = Item | { label: string; items: Item[] };
 
 /** Menu panelu operatora. Rozwijane grupy: przycisk z aria-expanded, Escape i klik poza menu zamykają. */
-export function NavLinks({ inquiriesEnabled = false }: { inquiriesEnabled?: boolean }) {
+export function NavLinks({ inquiriesEnabled = false, resolutionsEnabled = false }: { inquiriesEnabled?: boolean; resolutionsEnabled?: boolean }) {
   const path = usePathname() ?? "";
   const entries: Entry[] = [
     { href: "/dashboard", label: "Pulpit" },
@@ -24,6 +24,7 @@ export function NavLinks({ inquiriesEnabled = false }: { inquiriesEnabled?: bool
       { href: "/clubs", label: "Kluby i koła" },
     ] },
     { href: "/info", label: "Informacje" },
+    ...(resolutionsEnabled ? [{ href: "/resolutions", label: "Uchwały" } as Item] : []),
     ...(inquiriesEnabled ? [{ href: "/inquiries", label: "Interpelacje i zapytania" } as Item] : []),
     { label: "Raporty", items: [
       { href: "/reports/attendance", label: "Raporty obecności" },

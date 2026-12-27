@@ -18,7 +18,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const meeting = await prisma.meeting.findUnique({
     where: { id },
     include: {
-      agenda: { orderBy: { order: "asc" } },
+      agenda: { orderBy: { order: "asc" }, include: { resolutionDraft: { select: { id: true, number: true } }, opinionsHere: { where: { supersededById: null, supersededAt: null }, select: { id: true } } } },
       participants: { include: { user: { include: { group: true } }, attendance: true }, orderBy: { user: { lastName: "asc" } } },
       votes: { orderBy: { openedAt: "desc" }, include: { options: { orderBy: { order: "asc" } }, _count: { select: { ballots: true, secretMarkers: true } }, roster: { where: { hasVotingRight: true }, select: { userId: true } } } },
       orgUnits: { include: { orgUnit: { select: { id: true, name: true, shortName: true } } } },
@@ -92,7 +92,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       candidatePage: meeting.displayCandidatePage,
       candidateSort: meeting.displayCandidateSort,
     },
-    agenda: meeting.agenda.map(a => ({ id: a.id, order: a.order, number: a.number, title: a.title, status: a.status, manuallyCompleted: a.manuallyCompleted, hasRun: !!a.startedAt, isSubItem: a.isSubItem, unnumbered: a.unnumbered, hiddenFromDisplay: a.hiddenFromDisplay, description: a.description, presenter: a.presenter, committee: a.committee, speechLimitSec: a.speechLimitSec, discussionLeadId: a.discussionLeadId, separateDiscussion: a.separateDiscussion })),
+    agenda: meeting.agenda.map(a => ({ id: a.id, order: a.order, number: a.number, title: a.title, status: a.status, manuallyCompleted: a.manuallyCompleted, hasRun: !!a.startedAt, isSubItem: a.isSubItem, unnumbered: a.unnumbered, hiddenFromDisplay: a.hiddenFromDisplay, description: a.description, presenter: a.presenter, committee: a.committee, speechLimitSec: a.speechLimitSec, discussionLeadId: a.discussionLeadId, separateDiscussion: a.separateDiscussion, resolutionDraftId: a.resolutionDraftId, draftNumber: a.resolutionDraft?.number ?? null, opinionCount: a.opinionsHere.length })),
     counts: {
       total: meeting.participants.length,
       eligible: eligible.length,
@@ -113,6 +113,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       online: onlineIds.has(p.userId),
     })),
     orgUnits: meeting.orgUnits.map((o) => o.orgUnit).sort((a, b) => a.name.localeCompare(b.name, "pl")),
+    resolutionsEnabled: (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { resolutionsEnabled: true } }))?.resolutionsEnabled === true,
     // Rozdz. 2: skład, obecność i kworum każdej grupy posiedzenia (osoba liczona raz w grupie).
     unitStats: await (async () => {
       if (meeting.orgUnits.length === 0) return [];

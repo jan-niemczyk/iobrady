@@ -20,6 +20,8 @@ const patchSchema = z.object({
   hiddenFromDisplay: z.boolean().optional(),
   /** Planowany limit wypowiedzi w punkcie (s); null = limit z ustawień. */
   speechLimitSec: z.number().int().min(0).max(36000).nullable().optional(),
+  /** Projekt uchwały rozpatrywany w punkcie (rozdz. 12). */
+  resolutionDraftId: z.string().max(64).nullable().optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -43,6 +45,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   else if ((data.number ?? item.number).trim() === "")
     return new NextResponse("Podaj numer punktu albo zaznacz „bez numeru”.", { status: 400 });
 
+  if (data.resolutionDraftId && !(await prisma.resolutionDraft.findUnique({ where: { id: data.resolutionDraftId }, select: { id: true } })))
+    return new NextResponse("Nie znaleziono projektu uchwały.", { status: 400 });
   await prisma.agendaItem.update({ where: { id }, data });
 
   // Zmiana planowanego limitu: lista mówców punktu (jeśli już istnieje, np. z zapisów do
