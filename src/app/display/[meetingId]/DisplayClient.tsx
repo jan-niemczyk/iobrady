@@ -8,6 +8,9 @@ import { meetingNameWithDate } from "@/lib/meetingName";
 import { RepresentationBoard } from "@/components/presentation/RepresentationBoard";
 import { IconCheck } from "@/components/ui/Icon";
 
+/** Dyskusja łączna: oznaczenie i punkty grupy (numer null - punkt bez numeru). */
+type JointView = { label: string; leadId?: string; items: { number: string | null; title: string }[] };
+
 interface DisplayData {
   meeting: { id: string; name: string; displayNameOverride?: string | null; number: string; scheduledAt: string; status: string; agendaAutoMode?: string; autoOpenSpeakerList?: boolean };
   organization: string;
@@ -28,8 +31,8 @@ interface DisplayData {
     candidateSort: string;
   };
   pinDisplay: { pin: string; present: number; authorized: number; voted: number } | null;
-  currentAgendaItem: { number: string; title: string; unnumbered?: boolean } | null;
-  pinnedAgendaItem: { number: string; title: string } | null;
+  currentAgendaItem: { number: string; title: string; unnumbered?: boolean; joint?: JointView | null } | null;
+  pinnedAgendaItem: { number: string; title: string; unnumbered?: boolean; joint?: JointView | null } | null;
   activeVote: VoteView | null;
   /** Jednoczesne głosowania komisji (partia wyświetlanego głosowania). */
   parallelVotes?: VoteView[] | null;
@@ -44,7 +47,7 @@ interface DisplayData {
   } | null;
   messages: { id: string; content: string }[];
   formalMotionsList?: { entries: SpeakerEntry[] } | null;
-  agenda: { id?: string; number: string; title: string; status: string; isSubItem?: boolean; unnumbered?: boolean; presenter?: string | null; committee?: string | null }[];
+  agenda: { id?: string; number: string; title: string; status: string; isSubItem?: boolean; unnumbered?: boolean; presenter?: string | null; committee?: string | null; jointKey?: string | null; jointLabel?: string | null }[];
   voters?: { id: string; name: string; present: boolean; groupShort?: string | null; excluded?: boolean; female?: boolean }[];
   liveBallots?: { userId: string; userName: string; choice: string | null }[];
 }
@@ -55,6 +58,8 @@ interface VoteView {
   title: string;
   /** Organ, który głosuje (głosowanie komisji). */
   scopeLabel?: string | null;
+  /** Jednoczesne głosowania komisji: skład komisji i głosy imienne (null = lista imienna wyłączona lub tajne). */
+  board?: { voters: NonNullable<DisplayData["voters"]>; ballots: NonNullable<DisplayData["liveBallots"]> | null };
   resultPassed?: boolean | null;
   description: string | null;
   type: string;
@@ -571,6 +576,8 @@ function AgendaListView({
   useEffect(() => {
     if (currentRef.current) currentRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [currentId]);
+  // Dyskusja łączna bieżącego punktu: wszystkie punkty grupy wyróżnione razem.
+  const currentJointKey = agenda.find((a) => a.id === currentId)?.jointKey ?? null;
 
   return (
     <div style={{ width: "100%", fontFamily: FONT, flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
@@ -580,13 +587,13 @@ function AgendaListView({
       <ol style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6, overflow: "auto", flex: 1, minHeight: 0 }}>
         {agenda.map((a) => {
           // Po id, nie po numerze - punkty bez numeru mają pusty numer i wszystkie byłyby "bieżące".
-          const isCurrent = a.id != null && a.id === currentId;
+          const isCurrent = a.id != null && (a.id === currentId || (!!currentJointKey && a.jointKey === currentJointKey));
           const isDone = a.status === "COMPLETED";
           const isPaused = a.status === "PAUSED";
           return (
             <li
               key={a.id ?? `${a.number}-${a.title}`}
-              ref={isCurrent ? currentRef : undefined}
+              ref={a.id === currentId ? currentRef : undefined}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -612,6 +619,11 @@ function AgendaListView({
               </span>
               <span style={{ flex: 1 }}>
                 {antiOrphan(a.title)}
+                {a.jointLabel && (
+                  <span style={{ display: "block", fontSize: isCurrent ? 18 : 15, color: isCurrent ? C.yes : C.ink3, fontWeight: 600, marginTop: 2 }}>
+                    dyskusja łączna: {a.jointLabel}
+                  </span>
+                )}
                 {(a.presenter || a.committee) && !isCurrent && (
                   <span style={{ display: "block", fontSize: 15, color: C.ink3, fontWeight: 400, marginTop: 2 }}>
                     {[a.presenter && `referuje: ${a.presenter}`, a.committee && `opinia: ${a.committee}`].filter(Boolean).join("     ")}
@@ -635,7 +647,8 @@ function AgendaListView({
 
 // ─── POJEDYNCZY PUNKT - "Pkt X. porz. obrad" + tytuł centralnie ─────────
 
-function SingleAgendaItem({ item }: { item: { number: string; title: string; unnumbered?: boolean } }) {
+function SingleAgendaItem({ item }: { item: { number: string; title: string; unnumbered?: boolean; joint?: JointView | null } }) {
+  if (item.joint) return <JointDiscussionView joint={item.joint} />;
   return (
     <div style={{
       position: "relative",
@@ -680,61 +693,118 @@ function SingleAgendaItem({ item }: { item: { number: string; title: string; unn
   );
 }
 
+// ─── DYSKUSJA ŁĄCZNA - osobny ekran z punktami grupy ────────────────────
+
+function JointDiscussionView({ joint }: { joint: JointView }) {
+  const many = joint.items.length > 4;
+  return (
+    <div style={{ position: "relative", width: "100%", flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", fontFamily: FONT, minHeight: 0, padding: "56px 48px 0" }}>
+      <div style={{ position: "absolute", top: 0, left: 0, fontSize: 40, fontWeight: 700, color: C.ink, whiteSpace: "nowrap" }}>
+        Dyskusja łączna
+        <span style={{ fontWeight: 500, color: C.ink3, marginLeft: 18, fontSize: 30 }}>{joint.label}</span>
+      </div>
+      <ol style={{ listStyle: "none", margin: "0 auto", padding: 0, maxWidth: 1600, width: "100%", display: "flex", flexDirection: "column", gap: many ? 14 : 24 }}>
+        {joint.items.map((it, i) => (
+          <li key={i} style={{ display: "flex", gap: 22, alignItems: "baseline", fontSize: many ? 32 : 42, lineHeight: 1.2, letterSpacing: "-0.01em" }}>
+            <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", minWidth: many ? 64 : 84, color: C.accent }}>{it.number ? `${it.number}.` : "-"}</span>
+            <span style={{ fontWeight: 500, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{antiOrphan(it.title)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 // ─── GŁOSOWANIE W TOKU ──────────────────────────────────────────────────
 
-// Jednoczesne głosowania komisji: wspólny przedmiot, a pod nim osobny kafel każdej komisji
-// (organ, obecni, oddane głosy albo wynik). Rozkład tajnych dopiero po zamknięciu (jak w API).
+// Jednoczesne głosowania komisji: wspólny przedmiot, a pod nim panel każdej komisji z tym, co
+// pokazuje zwykłe głosowanie: podsuma, wymagana większość, wynik i (gdy włączona) lista imienna
+// z migawki składu komisji. Rozkład tajnych dopiero po zamknięciu (jak w API).
 function ParallelVotesView({ votes, display }: { votes: VoteView[]; display: DisplayData["display"] }) {
   const first = votes[0];
   const anyOpen = votes.some((v) => v.status === "OPEN");
+  const numbers = votes.map((v) => v.number).filter((n): n is number => n != null);
   return (
-    <div style={{ maxWidth: 1600, margin: "0 auto", width: "100%", fontFamily: FONT, display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <div style={{ textAlign: "center", marginBottom: 14 }}>
+    <div style={{ maxWidth: 1800, margin: "0 auto", width: "100%", fontFamily: FONT, display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 16, marginBottom: 10, flexShrink: 0 }}>
         <span style={{
           display: "inline-flex", alignItems: "center", gap: 12, padding: "8px 18px", borderRadius: 999,
           background: anyOpen ? C.highlightNo : C.ruleSoft, color: anyOpen ? C.no : C.ink2,
-          fontSize: 14, fontWeight: 600, letterSpacing: "0.15em", textTransform: "uppercase",
+          fontSize: 16, fontWeight: 600, letterSpacing: "0.15em", textTransform: "uppercase",
         }}>
           {anyOpen && <PulseDot />}
           {anyOpen ? `Trwa głosowanie ${first.visibility === "SECRET" ? "tajne" : "jawne"}` : "Wyniki głosowania"}
         </span>
+        {numbers.length > 0 && <span style={{ fontSize: 20, color: C.ink3, fontWeight: 500 }}>Głosowania nr {numbers.join(", ")}</span>}
       </div>
-      <div style={{ margin: "0 auto 24px", maxWidth: 1600, textAlign: "center" }}>
-        <div style={{ fontSize: 40, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-0.02em", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+      <div style={{ margin: "0 auto 16px", maxWidth: 1600, textAlign: "center", flexShrink: 0 }}>
+        <div style={{ fontSize: 36, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-0.02em", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
           {antiOrphan(first.title)}
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(votes.length, 3)}, minmax(0, 1fr))`, gap: 20 }}>
-        {votes.map((v) => {
-          const open = v.status === "OPEN";
-          const showCast = !open || (display.showCastCount && !v.castHidden);
-          const standard = v.type === "STANDARD";
-          return (
-            <div key={v.id} style={{ border: `2px solid ${open ? C.no : C.rule}`, borderRadius: 16, padding: "20px 24px", display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.15 }}>{v.scopeLabel ?? v.title}</div>
-              <div style={{ fontSize: 20, color: C.ink2 }}>
-                Obecni {v.presentCount}{showCast ? ` - oddało głos ${v.resultCastCount}` : ""}
-              </div>
-              {open ? (
-                <div style={{ fontSize: 22, fontWeight: 600, color: C.no }}>Trwa głosowanie</div>
-              ) : standard ? (
-                <>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, textAlign: "center" }}>
-                    {([["Za", v.resultYes, C.yes], ["Przeciw", v.resultNo, C.no], ["Wstrz.", v.resultAbstain, C.abstain]] as const).map(([l, n, c]) => (
-                      <div key={l}><div style={{ fontSize: 16, color: C.ink3, textTransform: "uppercase", letterSpacing: "0.08em" }}>{l}</div><div style={{ fontSize: 48, fontWeight: 700, color: c, lineHeight: 1.1 }}>{n}</div></div>
-                    ))}
-                  </div>
-                  {v.resultPassed != null && (
-                    <div style={{ fontSize: 26, fontWeight: 700, color: v.resultPassed ? C.yes : C.no }}>{v.resultPassed ? "Przyjęto" : "Odrzucono"}</div>
-                  )}
-                </>
-              ) : (
-                <div style={{ fontSize: 22, fontWeight: 600 }}>Zakończono</div>
-              )}
-            </div>
-          );
-        })}
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(votes.length, 3)}, minmax(0, 1fr))`, gap: 18, flex: 1, minHeight: 0 }}>
+        {votes.map((v) => <CommitteeVotePanel key={v.id} vote={v} display={display} />)}
       </div>
+    </div>
+  );
+}
+
+function CommitteeVotePanel({ vote: v, display }: { vote: VoteView; display: DisplayData["display"] }) {
+  const open = v.status === "OPEN";
+  const isQuorum = v.type === "QUORUM";
+  const isStandard = v.type === "STANDARD";
+  const majLabel = majorityTileLabel(v.majorityKind);
+  const showCast = open ? display.showCastCount && !v.castHidden : true;
+  const board = v.board;
+  const showBoard = !!board?.ballots && display.showByName && v.visibility !== "SECRET" && (open || !display.summaryAfterClose) && (isStandard || isQuorum);
+  const choiceByUser = new Map<string, string | null>();
+  for (const b of board?.ballots ?? []) choiceByUser.set(b.userId, b.choice);
+  const voters = board?.voters ?? [];
+  const colCount = voters.length > 14 ? 2 : 1;
+  const per = Math.ceil(voters.length / colCount);
+  const cols = Array.from({ length: colCount }, (_, i) => voters.slice(i * per, (i + 1) * per));
+  const tiles: { label: string; value: number; color?: string }[] = open || !isStandard
+    ? [
+        { label: "Uprawnionych", value: v.eligibleCount },
+        { label: "Obecnych", value: v.presentCount, color: C.yes },
+        ...(showCast ? [{ label: isQuorum ? "Potwierdziło" : "Oddało głos", value: v.resultCastCount, color: C.accent }] : []),
+      ]
+    : [
+        { label: "Głosowało", value: v.resultCastCount, color: C.accent },
+        { label: "Za", value: v.resultYes, color: C.yes },
+        { label: "Przeciw", value: v.resultNo, color: C.no },
+        { label: "Wstrzymało się", value: v.resultAbstain, color: C.abstain },
+      ];
+  return (
+    <div style={{ border: `2px solid ${open ? C.no : C.rule}`, borderRadius: 16, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10, minHeight: 0 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.15, flex: 1, minWidth: 0 }}>{v.scopeLabel ?? v.title}</div>
+        {v.number != null && <div style={{ fontSize: 18, color: C.ink3, fontWeight: 500 }}>nr {v.number}</div>}
+      </div>
+      {showBoard ? (
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${tiles.length > 3 ? 2 : tiles.length}, minmax(0, 1fr))`, gap: 8 }}>
+          {tiles.map((t) => <StatTile key={t.label} label={t.label} value={t.value} color={t.color} compact stacked />)}
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1, justifyContent: "center" }}>
+          {tiles.map((t) => <StatTile key={t.label} label={t.label} value={t.value} color={t.color} />)}
+        </div>
+      )}
+      {majLabel && v.majorityThreshold != null && (
+        <div style={{ fontSize: 18, color: C.ink3, fontWeight: 500 }}>
+          {majLabel}: <span style={{ fontWeight: 700, color: C.ink }}>{v.majorityThreshold}</span>
+        </div>
+      )}
+      {open ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 22, fontWeight: 600, color: C.no }}><PulseDot /> Trwa głosowanie</div>
+      ) : isStandard && v.resultPassed != null ? (
+        <div style={{ fontSize: 26, fontWeight: 700, color: v.resultPassed ? C.yes : C.no }}>{v.resultPassed ? "Przyjęto" : "Odrzucono"}</div>
+      ) : (
+        <div style={{ fontSize: 22, fontWeight: 600 }}>Zakończono</div>
+      )}
+      {showBoard && voters.length > 0 && (
+        <NameGrid cols={cols} choiceByUser={choiceByUser} showIndividualVotes={isStandard && (!open || display.showIndividualVotes)} isQuorum={isQuorum} live={open} />
+      )}
     </div>
   );
 }
@@ -1714,7 +1784,7 @@ function SpeakerListView({ list, speaker, soundEnabled }: { list: NonNullable<Di
         <div style={{ minWidth: 0, flex: 1 }}>
           {list.joint ? (
             <>
-              <div style={{ fontSize: 32, fontWeight: 700, marginBottom: 4, color: C.ink }}>{list.joint.label}</div>
+              <div style={{ fontSize: 32, fontWeight: 700, marginBottom: 4, color: C.ink }}>Dyskusja łączna <span style={{ fontWeight: 500, color: C.ink3, fontSize: 26, marginLeft: 10 }}>{list.joint.label}</span></div>
               {list.joint.titles.map((t, i) => (
                 <div key={i} style={{ fontSize: 22, color: C.ink, lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t}</div>
               ))}

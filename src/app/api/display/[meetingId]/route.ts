@@ -187,7 +187,9 @@ async function buildDisplayPayload(meetingId: string) {
 
   // Lista mówców aktywnego punktu
   // Dyskusja łączna: lista punktu prowadzącego i oznaczenie "Pkt 1, 2 i 5 porz. obrad".
-  const joint = m.currentAgendaItem?.separateDiscussion ? null : groupOfItem(await jointGroups(prisma, meetingId), m.currentAgendaItemId);
+  const allJoint = await jointGroups(prisma, meetingId);
+  const joint = m.currentAgendaItem?.separateDiscussion ? null : groupOfItem(allJoint, m.currentAgendaItemId);
+  const jointItems = (g: NonNullable<typeof joint>) => g.items.map((i) => ({ number: i.unnumbered ? null : i.number, title: i.title }));
   const cur = m.currentAgendaItem;
   const activeSpeakerList = cur ? m.speakerLists.find((sl) => listMatches(sl, cur)) ?? null : null;
 
@@ -365,15 +367,22 @@ async function buildDisplayPayload(meetingId: string) {
     agenda: (await prisma.agendaItem.findMany({
       where: { meetingId, hiddenFromDisplay: false },
       orderBy: { order: "asc" },
-      select: { id: true, number: true, title: true, status: true, isSubItem: true, unnumbered: true, presenter: true, committee: true },
-    })).map((a) => ({ id: a.id, number: a.number, title: a.title, status: a.status, isSubItem: a.isSubItem, unnumbered: a.unnumbered, presenter: a.presenter, committee: a.committee ?? null })),
+      select: { id: true, number: true, title: true, status: true, isSubItem: true, unnumbered: true, presenter: true, committee: true, separateDiscussion: true },
+    })).map((a) => {
+      // Dyskusja łączna: klucz grupy (do wspólnego wyróżnienia) i jej oznaczenie; punkt z osobną dyskusją bez oznaczenia.
+      const g = a.separateDiscussion ? null : groupOfItem(allJoint, a.id);
+      return { id: a.id, number: a.number, title: a.title, status: a.status, isSubItem: a.isSubItem, unnumbered: a.unnumbered, presenter: a.presenter, committee: a.committee ?? null, jointKey: g?.leadId ?? null, jointLabel: g?.label ?? null };
+    }),
     // Aktualny punkt - używany w AUTO
     currentAgendaItem: m.currentAgendaItem
-      ? { id: m.currentAgendaItem.id, number: m.currentAgendaItem.number, title: m.currentAgendaItem.title, unnumbered: m.currentAgendaItem.unnumbered, jointLabel: joint?.label ?? null }
+      ? { id: m.currentAgendaItem.id, number: m.currentAgendaItem.number, title: m.currentAgendaItem.title, unnumbered: m.currentAgendaItem.unnumbered, jointLabel: joint?.label ?? null, joint: joint ? { label: joint.label, leadId: joint.leadId, items: jointItems(joint) } : null }
       : null,
     // Wpięty punkt - używany w PINNED_AGENDA
     pinnedAgendaItem: pinnedAgendaItem
-      ? { number: pinnedAgendaItem.number, title: pinnedAgendaItem.title, unnumbered: pinnedAgendaItem.unnumbered }
+      ? (() => {
+          const g = pinnedAgendaItem.separateDiscussion ? null : groupOfItem(allJoint, pinnedAgendaItem.id);
+          return { number: pinnedAgendaItem.number, title: pinnedAgendaItem.title, unnumbered: pinnedAgendaItem.unnumbered, joint: g ? { label: g.label, leadId: g.leadId, items: jointItems(g) } : null };
+        })()
       : null,
     // Aktywne / ostatnie / wpięte głosowania
     activeVote: activeVote ? voteResponse(activeVote) : null,
@@ -381,20 +390,38 @@ async function buildDisplayPayload(meetingId: string) {
     pinnedVote: pinnedVote ? voteResponse(pinnedVote) : null,
     // Jednoczesne głosowania komisji: wszystkie głosowania partii wyświetlanego głosowania
     // (trwające i zakończone), każde z własną podstawą i wynikiem.
-    parallelVotes: (() => {
+    // Każde ma własny skład (migawka) i - przy liście imiennej jawnego głosowania - głosy imienne.
+    parallelVotes: await (async () => {
       const shown = activeVote ?? pinnedVote;
       const batchId = shown?.batchId;
       if (!batchId) return null;
       const list = m.votes.filter((v) => v.batchId === batchId && (v.status === "OPEN" || v.status === "CLOSED"))
         .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
-      return list.length > 1 ? list.map(voteResponse) : null;
+      if (list.length <= 1) return null;
+      return Promise.all(list.map(async (v) => {
+        const roster = await prisma.voteRoster.findMany({ where: { voteId: v.id }, orderBy: { order: "asc" } });
+        const female = new Set((await prisma.user.findMany({
+          where: { id: { in: roster.map((r) => r.userId).filter((x): x is string => !!x) }, femaleForms: true }, select: { id: true },
+        })).map((u) => u.id));
+        const bv = roster.map((r) => ({
+          id: r.userId ?? r.id, name: `${r.lastName} ${r.firstName}`, present: r.present,
+          groupShort: groupsEnabled ? (r.clubShort ?? null) : null, excluded: false, female: !!r.userId && female.has(r.userId),
+        }));
+        const names = new Map(bv.map((x) => [x.id, x.name]));
+        const ballots = m.displayShowByName && v.visibility !== "SECRET"
+          ? (await prisma.ballot.findMany({ where: { voteId: v.id }, select: { userId: true, choice: true } }))
+              .filter((b) => b.userId != null && names.has(b.userId))
+              .map((b) => ({ userId: b.userId as string, userName: names.get(b.userId as string) ?? "", choice: b.choice as string | null }))
+          : null;
+        return { ...voteResponse(v), board: { voters: bv, ballots } };
+      }));
     })(),
     // Lista mówców (dla SPEAKER_LIST i pomocniczo w AUTO)
     speakerList: activeSpeakerList
       ? {
           agendaItemNumber: m.currentAgendaItem?.number ?? null,
           agendaItemTitle: m.currentAgendaItem?.title ?? null,
-          joint: joint ? { label: joint.label, titles: joint.items.map((i) => i.title) } : null,
+          joint: joint ? { label: joint.label, titles: joint.items.map((i) => (i.unnumbered ? i.title : `${i.number}. ${i.title}`)) } : null,
           entries: activeSpeakerList.entries
             .filter((e) => e.status === "SPEAKING" || e.status === "WAITING")
             .map((e) => ({

@@ -396,7 +396,7 @@ export function ParticipantSessionClient({ initial }: { initial: InitialState })
                 <div className="pt-label mb-1">Dyskusja łączna: {state.currentAgendaItem.joint.label}</div>
                 {state.currentAgendaItem.joint.items.map((it, i) => (
                   <div key={i} className="flex items-baseline gap-3">
-                    <span className="num pt-muted" style={{ fontSize: 15 }}>{it.number ?? "-"}</span>
+                    {it.number && <span className="num pt-muted" style={{ fontSize: 15 }}>{it.number}.</span>}
                     <span style={{ fontSize: 17, lineHeight: 1.3, fontWeight: 500 }}>{it.title}</span>
                   </div>
                 ))}
