@@ -30,8 +30,10 @@ export function ThemeToggle() {
       type="button" className="pt-btn pt-btn-sm" onClick={toggle}
       title={dark ? "Przełącz na tryb jasny" : "Przełącz na tryb czarny"}
       aria-pressed={dark}
+      aria-label={dark ? "Tryb jasny" : "Tryb czarny"}
     >
-      {dark ? "Tryb jasny" : "Tryb czarny"}
+      <span className="pt-theme-long">{dark ? "Tryb jasny" : "Tryb czarny"}</span>
+      <span className="pt-theme-short">{dark ? "Jasny" : "Czarny"}</span>
     </button>
   );
 }

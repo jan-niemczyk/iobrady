@@ -1,4 +1,4 @@
-import { MajorityKind, MajorityBase, MajorityType } from "@prisma/client";
+import { MajorityKind, MajorityBase } from "@prisma/client";
 
 export interface MajorityInput {
   yes: number;
@@ -98,19 +98,6 @@ export function evaluateMajority(
   };
 }
 
-export const KIND_LABELS: Record<MajorityKind, string> = {
-  SIMPLE: "Zwykła (ZA > PRZECIW, wstrzymania nie liczą się)",
-  ABSOLUTE: "Bezwzględna (więcej niż połowa głosujących/obecnych)",
-  QUALIFIED_TWO_THIRDS: "Kwalifikowana 2/3",
-  QUALIFIED_THREE_FIFTHS: "Kwalifikowana 3/5",
-};
-
-export const BASE_LABELS: Record<MajorityBase, string> = {
-  OF_VOTERS: "Od głosujących",
-  OF_PRESENT: "Od obecnych",
-  OF_FULL_BODY: "Od pełnego składu",
-};
-
 /** Łączne formatowanie do wyświetlania użytkownikowi */
 export function formatMajority(kind: MajorityKind, base: MajorityBase): string {
   if (kind === MajorityKind.SIMPLE) return "Zwykła";
@@ -124,14 +111,3 @@ export function formatMajority(kind: MajorityKind, base: MajorityBase): string {
   return `${k} ${b}`;
 }
 
-/** Legacy mapping - dla wstecznej kompatybilności */
-export const MAJORITY_LABELS: Record<MajorityType, string> = {
-  SIMPLE: "Większość zwykła",
-  ABSOLUTE: "Większość bezwzględna",
-  QUALIFIED_TWO_THIRDS: "Większość 2/3",
-  QUALIFIED_THREE_FIFTHS: "Większość 3/5",
-  OF_VOTERS: "Od liczby głosujących",
-  OF_PRESENT: "Od liczby obecnych",
-  OF_FULL_BODY: "Od pełnego składu",
-  CUSTOM: "Własna",
-};

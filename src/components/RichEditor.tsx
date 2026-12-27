@@ -25,7 +25,7 @@ function runsHtml(runs: Run[]): string {
 }
 
 /** Zapis tekstowy -> HTML edytora. */
-export function markupToHtml(src: string): string {
+function markupToHtml(src: string): string {
   const blocks = parseBlocks(src || "");
   const out: string[] = [];
   for (let i = 0; i < blocks.length; ) {
@@ -80,7 +80,7 @@ function inlineToLines(node: Node, bold = false, italic = false): string[] {
 const BLOCK = new Set(["DIV", "P", "H1", "H2", "H3", "H4", "LI", "UL", "OL", "BLOCKQUOTE"]);
 
 /** HTML edytora -> zapis tekstowy. */
-export function htmlToMarkup(root: HTMLElement): string {
+function htmlToMarkup(root: HTMLElement): string {
   const out: string[] = [];
   const emit = (el: HTMLElement, prefix = "") => {
     const al = ALIGN_PREFIX[alignOf(el)];

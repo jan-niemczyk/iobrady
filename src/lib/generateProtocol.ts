@@ -1,10 +1,14 @@
 import { withDateText } from "@/lib/meetingName";
 
+interface VoteCounts { za: number; przeciw: number; wstrzym: number; niewazne: number; brak: number; nieob: number; wylaczeni: number; glosowalo: number }
 interface VoteBlock {
   voteId: string; number: number | null; title: string; type: string; closeTime: string | null;
-  za?: string[]; przeciw?: string[]; wstrzym?: string[]; brak?: string[]; nieob?: string[];
-  list?: { label: string; za: string[]; przeciw: string[] }[];
-  pkg?: { label: string; za: string[]; przeciw: string[]; wstrzym: string[] }[];
+  secret?: boolean;
+  counts?: VoteCounts;
+  za?: string[]; przeciw?: string[]; wstrzym?: string[]; glosowalo?: string[];
+  brak?: string[]; nieob?: string[]; wylaczeni?: string[];
+  list?: { label: string; count: number; za?: string[] }[];
+  pkg?: { label: string; yes: number; no: number; abstain: number; za?: string[]; przeciw?: string[]; wstrzym?: string[] }[];
   quorum?: { present: string[]; absent: string[] };
 }
 type PointEntry =
@@ -42,42 +46,51 @@ async function loadPdfMake() {
 
 const FS = 10;
 
-function summaryLine(v: VoteBlock): string {
-  return `Za ${v.za?.length ?? 0}, przeciw ${v.przeciw?.length ?? 0}, wstrzymało się ${v.wstrzym?.length ?? 0}, nie głosowało ${v.brak?.length ?? 0}, nieobecni ${v.nieob?.length ?? 0}`;
+/** Treść bloku głosowania jako wiersze - wspólna dla PDF i DOCX. W tajnym bez przypisania wyborów do osób. */
+type VoteLine = { text: string; italics?: boolean; indent?: boolean } | { label: string; names: string[] };
+
+function voteLines(v: VoteBlock): VoteLine[] {
+  const out: VoteLine[] = [];
+  const cat = (label: string, arr?: string[]) => { if (arr && arr.length) out.push({ label, names: arr }); };
+  if (v.quorum) {
+    out.push({ text: `Sprawdzenie kworum - obecni ${v.quorum.present.length}, nieobecni ${v.quorum.absent.length}` });
+    cat("Obecni", v.quorum.present); cat("Nieobecni", v.quorum.absent);
+    return out;
+  }
+  const c = v.counts;
+  const tail = c ? `nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni z głosowania ${c.wylaczeni}` : ""}` : "";
+  if (v.list) {
+    out.push({ text: `${v.secret ? "Głosowanie tajne. " : ""}Głosowało ${c?.glosowalo ?? 0}, ${tail}` });
+    for (const o of v.list) {
+      out.push({ text: `${o.label}: ${o.count}`, italics: true, indent: true });
+      cat("Wskazali", o.za);
+    }
+  } else if (v.pkg) {
+    out.push({ text: `${v.secret ? "Głosowanie tajne. " : ""}Głosowało ${c?.glosowalo ?? 0}, ${tail}` });
+    for (const o of v.pkg) {
+      out.push({ text: `${o.label}: za ${o.yes}, przeciw ${o.no}, wstrzymało się ${o.abstain}`, italics: true, indent: true });
+      cat("Za", o.za); cat("Przeciw", o.przeciw); cat("Wstrzymało się", o.wstrzym);
+    }
+  } else if (c) {
+    out.push({ text: `${v.secret ? "Głosowanie tajne. " : ""}Za ${c.za}, przeciw ${c.przeciw}, wstrzymało się ${c.wstrzym}${c.niewazne ? `, głosy nieważne ${c.niewazne}` : ""}, ${tail}` });
+    if (!v.secret) { cat("Za", v.za); cat("Przeciw", v.przeciw); cat("Wstrzymało się", v.wstrzym); }
+  }
+  if (v.secret) cat("Głosowało", v.glosowalo);
+  cat("Nie głosowało", v.brak); cat("Nieobecni", v.nieob); cat("Wyłączeni z głosowania", v.wylaczeni);
+  return out;
+}
+
+function voteFoot(v: VoteBlock): string {
+  return `${v.number != null ? `głosowanie nr ${v.number}` : "głosowanie ad hoc"}${v.closeTime ? `, zakończono ${v.closeTime}` : ""}`;
 }
 
 function pdfVoteBlock(v: VoteBlock): Record<string, unknown> {
   const parts: Record<string, unknown>[] = [{ text: v.title, bold: true, fontSize: FS, margin: [0, 0, 0, 2] }];
-
-  const catList = (label: string, arr: string[]) => {
-    if (arr.length === 0) return;
-    parts.push({ text: [{ text: `${label} (${arr.length}): `, bold: true }, { text: arr.join(", ") }], fontSize: FS - 1, margin: [0, 1, 0, 1] });
-  };
-
-  if (v.list) {
-    parts.push({ text: "Głosowanie na liście - wyniki imienne:", fontSize: FS - 1, margin: [0, 0, 0, 2] });
-    for (const o of v.list) {
-      parts.push({ text: o.label, italics: true, fontSize: FS - 1, margin: [4, 2, 0, 0] });
-      catList("Za", o.za); catList("Przeciw", o.przeciw);
-    }
-  } else if (v.pkg) {
-    parts.push({ text: "Głosowanie pakietowe - wyniki imienne pozycji:", fontSize: FS - 1, margin: [0, 0, 0, 2] });
-    for (const o of v.pkg) {
-      parts.push({ text: o.label, italics: true, fontSize: FS - 1, margin: [4, 2, 0, 0] });
-      catList("Za", o.za); catList("Przeciw", o.przeciw); catList("Wstrzymało się", o.wstrzym);
-    }
-  } else if (v.quorum) {
-    parts.push({ text: `Sprawdzenie kworum - obecni ${v.quorum.present.length}, nieobecni ${v.quorum.absent.length}`, fontSize: FS - 1, margin: [0, 0, 0, 2] });
-    if (v.quorum.present.length) parts.push({ text: [{ text: "Obecni: ", bold: true }, { text: v.quorum.present.join(", ") }], fontSize: FS - 1, margin: [0, 1, 0, 1] });
-    if (v.quorum.absent.length) parts.push({ text: [{ text: "Nieobecni: ", bold: true }, { text: v.quorum.absent.join(", ") }], fontSize: FS - 1, margin: [0, 1, 0, 1] });
-  } else {
-    parts.push({ text: summaryLine(v), fontSize: FS - 1, margin: [0, 0, 0, 3] });
-    parts.push({ text: "Wyniki imienne", italics: true, fontSize: FS - 1, margin: [0, 0, 0, 2] });
-    catList("Za", v.za ?? []); catList("Przeciw", v.przeciw ?? []); catList("Wstrzymało się", v.wstrzym ?? []); catList("Nie głosowało", v.brak ?? []); catList("Nieobecni", v.nieob ?? []);
+  for (const l of voteLines(v)) {
+    if ("names" in l) parts.push({ text: [{ text: `${l.label} (${l.names.length}): `, bold: true }, { text: l.names.join(", ") }], fontSize: FS - 1, margin: [0, 1, 0, 1] });
+    else parts.push({ text: l.text, italics: l.italics, fontSize: FS - 1, margin: [l.indent ? 4 : 0, l.indent ? 2 : 0, 0, 2] });
   }
-
-  const foot = `${v.number != null ? `głosowanie nr ${v.number}` : "głosowanie ad hoc"}${v.closeTime ? `, zakończono ${v.closeTime}` : ""}`;
-  parts.push({ text: foot, fontSize: FS - 3, margin: [0, 3, 0, 0] });
+  parts.push({ text: voteFoot(v), fontSize: FS - 3, margin: [0, 3, 0, 0] });
   return { unbreakable: true, margin: [30, 6, 0, 8], stack: parts };
 }
 
@@ -280,37 +293,12 @@ function docxVoteBlock(
 
   push(new Paragraph({ indent: { left: 720 }, spacing: { before: 120 }, children: [run(v.title, { bold: true })] }));
 
-  const catList = (label: string, arr: string[]) => {
-    if (arr.length === 0) return;
-    line([run(`${label} (${arr.length}): `, { bold: true, size: 18 }), run(arr.join(", "), { size: 18 })]);
-  };
-
-  if (v.list) {
-    line([run("Głosowanie na liście - wyniki imienne:", { size: 18 })]);
-    for (const o of v.list) {
-      line([run(o.label, { italics: true, size: 18 })]);
-      catList("Za", o.za); catList("Przeciw", o.przeciw);
-    }
-  } else if (v.pkg) {
-    line([run("Głosowanie pakietowe - wyniki imienne pozycji:", { size: 18 })]);
-    for (const o of v.pkg) {
-      line([run(o.label, { italics: true, size: 18 })]);
-      catList("Za", o.za); catList("Przeciw", o.przeciw); catList("Wstrzymało się", o.wstrzym);
-    }
-  } else if (v.quorum) {
-    line([run(`Sprawdzenie kworum - obecni ${v.quorum.present.length}, nieobecni ${v.quorum.absent.length}`, { size: 18 })]);
-    if (v.quorum.present.length) line([run("Obecni: ", { bold: true, size: 18 }), run(v.quorum.present.join(", "), { size: 18 })]);
-    if (v.quorum.absent.length) line([run("Nieobecni: ", { bold: true, size: 18 }), run(v.quorum.absent.join(", "), { size: 18 })]);
-  } else {
-    line([run(summaryLine(v), { size: 18 })]);
-    line([run("Wyniki imienne", { italics: true, size: 18 })]);
-    catList("Za", v.za ?? []); catList("Przeciw", v.przeciw ?? []); catList("Wstrzymało się", v.wstrzym ?? []); catList("Nie głosowało", v.brak ?? []); catList("Nieobecni", v.nieob ?? []);
+  for (const l of voteLines(v)) {
+    if ("names" in l) line([run(`${l.label} (${l.names.length}): `, { bold: true, size: 18 }), run(l.names.join(", "), { size: 18 })]);
+    else line([run(l.text, { size: 18, italics: l.italics })]);
   }
 
-  push(new Paragraph({ indent: { left: 720 }, spacing: { after: 120 }, children: [run(
-    `${v.number != null ? `głosowanie nr ${v.number}` : "głosowanie ad hoc"}${v.closeTime ? `, zakończono ${v.closeTime}` : ""}`,
-    { size: 14 },
-  )] }));
+  push(new Paragraph({ indent: { left: 720 }, spacing: { after: 120 }, children: [run(voteFoot(v), { size: 14 })] }));
 }
 
 function saveBlob(blob: Blob, fileName: string) {

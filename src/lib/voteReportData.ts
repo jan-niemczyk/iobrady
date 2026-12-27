@@ -4,6 +4,8 @@ import { secretTallyHidden } from "@/lib/secretTally";
 import type { ReportData, ReportGroup, ReportPerson } from "@/lib/reportTypes";
 import { compareByName } from "@/lib/reportSort";
 import { comparePl } from "@/lib/sortPl";
+import { classifyVotePeople, type VotePerson } from "@/lib/votePeople";
+import { majorityThreshold, voteBases } from "@/lib/voteBases";
 
 export type { ReportData, ReportGroup, ReportPerson, ReportMark } from "@/lib/reportTypes";
 
@@ -66,55 +68,31 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
   const ballotByUser = new Map<string, typeof vote.ballots[number]>();
   for (const b of vote.ballots) if (b.userId) ballotByUser.set(b.userId, b);
 
-  // Stan obecności na chwilę głosowania - ze snapshotu (VoteRoster.present) zapisanego przy otwarciu.
-  const hasRoster = vote.roster.length > 0;
-  const presentByUser = new Map<string, boolean>();
-  const clubByUser = new Map<string, string | null>();
-  for (const r of vote.roster) if (r.userId) { presentByUser.set(r.userId, r.present); clubByUser.set(r.userId, r.clubShort ?? null); }
-  // Zabezpieczenie: jeśli migawka rostera istnieje, ale NIKT nie jest w niej obecny (np. głosowanie
-  // otwarto zanim potwierdzono obecność), migawka jest bezużyteczna - wtedy dla głosowań innych niż
-  // kworum bierzemy bieżącą obecność (attendance.status), aby nie pokazywać wszystkich jako nieobecnych.
-  const rosterHasAnyPresent = vote.roster.some((r) => r.present);
-  const useRosterPresence = hasRoster && rosterHasAnyPresent;
-  // Kworum jest SPECJALNYM głosowaniem = samodzielne sprawdzenie obecności liczone OD ZERA.
-  // Obecny w kworum = ten, kto oddał w nim głos. Nie dziedziczymy wcześniejszej obecności/rostera.
-  // Kto oddał głos w głosowaniu tajnym - z anonimowych znaczników (bez treści głosu).
-  const secretVoters = isSecret && !isQuorum
+  // Osoby z migawki głosowania (skład, wyłączenia, obecność, klub z chwili otwarcia) - ta sama
+  // klasyfikacja co w protokole. Kto oddał głos w tajnym - z anonimowych znaczników (bez treści głosu).
+  const votedUserIds = isSecret && !isQuorum
     ? new Set((await prisma.secretBallotMarker.findMany({ where: { voteId }, select: { userId: true } })).map((m) => m.userId))
-    : new Set<string>();
-  // Oddanie głosu oznacza udział - także osoby, która potwierdziła obecność po otwarciu głosowania
-  // (w migawce z chwili otwarcia była nieobecna). Bez tego jej głos liczyłby się w wyniku, a na
-  // liście imiennej figurowałaby jako nieobecna.
-  const voted = (userId: string) => ballotByUser.has(userId) || secretVoters.has(userId);
-  const isPresent = (mp: { userId: string; attendance?: { status: string } | null }) =>
-    isQuorum
-      ? ballotByUser.has(mp.userId)
-      : voted(mp.userId) || (useRosterPresence
-        ? (presentByUser.get(mp.userId) ?? (mp.attendance?.status === "PRESENT"))
-        : (mp.attendance?.status === "PRESENT"));
+    : new Set(vote.ballots.map((b) => b.userId).filter((x): x is string => !!x));
+  const persons = classifyVotePeople({ voteId: vote.id, isQuorum, roster: vote.roster, participants: vote.meeting.participants, votedUserIds });
 
-  // Nieobecni (nb) - uczestnicy z prawem głosu nieobecni w chwili głosowania.
-  const votingParticipants = vote.meeting.participants.filter((mp) => mp.hasVotingRight);
   // Stały numer porządkowy (nazwisko, imię, identyfikator) - deterministyczna kolejność przy
   // identycznym imieniu i nazwisku. Identyfikator nie trafia do raportu.
-  const seqByUser = new Map(
-    [...votingParticipants]
-      .sort((a, b) => comparePl(a.user.lastName, b.user.lastName) || comparePl(a.user.firstName, b.user.firstName) || (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0))
-      .map((mp, i) => [mp.userId, i + 1]),
+  const keyOf = (p: VotePerson, i: number) => p.userId ?? `#${i}`;
+  const seqByKey = new Map(
+    persons.map((p, i) => ({ p, k: keyOf(p, i) }))
+      .sort((a, b) => comparePl(a.p.lastName, b.p.lastName) || comparePl(a.p.firstName, b.p.firstName) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
+      .map((x, i) => [x.k, i + 1]),
   );
-  const totalAbsent = votingParticipants.filter((mp) => !isPresent(mp)).length;
+  const totalAbsent = persons.filter((p) => p.category === "ABSENT").length;
 
   const NO = "__noGroup";
-  const groupMap = new Map<string, { shortName: string; members: typeof vote.meeting.participants }>();
-  for (const mp of votingParticipants) {
-    // Klub z MIGAWKI (roster) z chwili głosowania; gdy brak migawki - bieżący klub uczestnika.
-    const snapClub = hasRoster ? (clubByUser.get(mp.userId) ?? null) : (mp.user.group?.shortName ?? mp.user.group?.name ?? null);
-    const key = snapClub ?? NO;
-    const sn = snapClub ?? "niez.";
-    const g = groupMap.get(key) ?? { shortName: sn, members: [] };
-    g.members.push(mp);
+  const groupMap = new Map<string, { shortName: string; members: { p: VotePerson; key: string }[] }>();
+  persons.forEach((p, i) => {
+    const key = p.club ?? NO;
+    const g = groupMap.get(key) ?? { shortName: p.club ?? "niez.", members: [] };
+    g.members.push({ p, key: keyOf(p, i) });
     groupMap.set(key, g);
-  }
+  });
 
   const groups: ReportGroup[] = Array.from(groupMap.values()).map((g) => {
     let yes = 0, no = 0, abstain = 0, participated = 0, notVoted = 0, absent = 0;
@@ -122,13 +100,13 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
     const absentees: ReportPerson[] = []; // nieobecni - na końcu bloku
     const excluded: ReportPerson[] = []; // wykluczeni z posiedzenia - osobna lista
 
-    for (const mp of g.members) {
-      const present = isPresent(mp);
-      const ballot = ballotByUser.get(mp.userId);
-      const person: ReportPerson = { lastName: mp.user.lastName, firstName: mp.user.firstName, present, seq: seqByUser.get(mp.userId) };
+    for (const { p: vp, key } of g.members) {
+      const present = vp.category === "VOTED" || vp.category === "NOT_VOTED";
+      const ballot = vp.userId ? ballotByUser.get(vp.userId) : undefined;
+      const person: ReportPerson = { lastName: vp.lastName, firstName: vp.firstName, present, seq: seqByKey.get(key) };
 
-      // Wykluczony z posiedzenia - nie liczy się do głosowania; osobna lista + znacznik.
-      if ((mp as { excludedFromMeeting?: boolean }).excludedFromMeeting) {
+      // Wykluczony z posiedzenia albo wyłączony z tego głosowania - poza liczeniem; znacznik „wykl.".
+      if (vp.category === "EXCLUDED_MEETING" || vp.category === "EXCLUDED_VOTE") {
         person.mark = "wykl.";
         excluded.push(person);
         continue;
@@ -143,8 +121,9 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
       }
 
       if (isQuorum || isSecret) {
-        // Kworum i głosowania tajne: pokazujemy tylko obecność (bez treści głosu).
-        person.mark = "ob."; participated++;
+        // Kworum i głosowania tajne: tylko udział (bez treści głosu).
+        if (vp.category === "VOTED") { person.mark = "ob."; participated++; }
+        else { person.mark = "ng."; notVoted++; }
       } else if (vote.type === "PACKAGE") {
         // Pakiet: dla każdej pozycji zapisujemy głos (za/pr./ws./ng.) danej osoby.
         if (!ballot) { person.mark = "ng."; person.perPosition = vote.options.map(() => "ng."); notVoted++; }
@@ -230,22 +209,18 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
   // Globalna lista wykluczonych z posiedzenia (osobna sekcja w raporcie).
   const excludedList: { lastName: string; firstName: string; groupShort?: string | null }[] = [];
   for (const g of Array.from(groupMap.values())) {
-    for (const mp of g.members) {
-      if ((mp as { excludedFromMeeting?: boolean }).excludedFromMeeting) {
-        excludedList.push({ lastName: mp.user.lastName, firstName: mp.user.firstName, groupShort: g.shortName });
-      }
+    for (const { p } of g.members) {
+      if (p.category === "EXCLUDED_MEETING") excludedList.push({ lastName: p.lastName, firstName: p.firstName, groupShort: g.shortName });
     }
   }
   excludedList.sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "pl"));
 
   const totals = isSecret
-    ? { participated: vote.resultCastCount ?? 0, notVoted: (vote.resultPresentCount ?? 0) - (vote.resultCastCount ?? 0), yes: vote.resultYes ?? 0, no: vote.resultNo ?? 0, abstain: vote.resultAbstain ?? 0 }
+    ? { participated: vote.resultCastCount ?? 0, notVoted: groups.reduce((n, g) => n + g.notVoted, 0), yes: vote.resultYes ?? 0, no: vote.resultNo ?? 0, abstain: vote.resultAbstain ?? 0 }
     : groups.reduce((a, g) => ({ participated: a.participated + g.participated, notVoted: a.notVoted + g.notVoted, yes: a.yes + (g.yes ?? 0), no: a.no + (g.no ?? 0), abstain: a.abstain + (g.abstain ?? 0) }), { participated: 0, notVoted: 0, yes: 0, no: 0, abstain: 0 });
 
-  let absoluteMajority: number | undefined;
-  if (vote.majorityKind === "ABSOLUTE") absoluteMajority = Math.floor(totals.participated / 2) + 1;
-  else if (vote.majorityKind === "QUALIFIED_TWO_THIRDS") absoluteMajority = Math.ceil((2 * totals.participated) / 3);
-  else if (vote.majorityKind === "QUALIFIED_THREE_FIFTHS") absoluteMajority = Math.ceil((3 * totals.participated) / 5);
+  // Próg według podstawy głosowania (głosujący, obecni albo pełny skład z migawki).
+  const absoluteMajority = majorityThreshold(vote.majorityKind, vote.majorityBase, voteBases(vote), totals.participated) ?? undefined;
 
   const candidatesSummary = isList
     ? vote.options.map((o) => ({

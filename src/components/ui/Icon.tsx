@@ -76,9 +76,6 @@ export const IconChevronDown = (p: Props) => (
 export const IconChevronRight = (p: Props) => (
   <Svg {...p}><path d="M9 6l6 6-6 6" /></Svg>
 );
-export const IconDisplay = (p: Props) => (
-  <Svg {...p}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></Svg>
-);
 export const IconDocument = (p: Props) => (
   <Svg {...p}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
@@ -94,20 +91,11 @@ export const IconList = (p: Props) => (
 export const IconMic = (p: Props) => (
   <Svg {...p}><rect x="9" y="3" width="6" height="10" rx="3" /><path d="M6 11a6 6 0 0 0 12 0" /><path d="M12 17v4" /></Svg>
 );
-export const IconClock = (p: Props) => (
-  <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Svg>
-);
-export const IconWarning = (p: Props) => (
-  <Svg {...p}><path d="M12 4.5 21 19.5H3z" /><path d="M12 10v4M12 17h.01" /></Svg>
-);
 export const IconArrowTop = (p: Props) => (
   <Svg {...p}><path d="M5 4h14" /><path d="M12 20V8" /><path d="M7 13l5-5 5 5" /></Svg>
 );
 export const IconChevronUp = (p: Props) => (
   <Svg {...p}><path d="M6 15l6-6 6 6" /></Svg>
-);
-export const IconPaperclip = (p: Props) => (
-  <Svg {...p}><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.1-8.1a3.3 3.3 0 0 1 4.7 4.7l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4" /></Svg>
 );
 export const IconDownload = (p: Props) => (
   <Svg {...p}><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></Svg>
@@ -129,12 +117,6 @@ export const IconSubItem = (p: Props) => (
 );
 export const IconBackspace = (p: Props) => (
   <Svg {...p}><path d="M21 6H9l-6 6 6 6h12z" /><path d="M12.5 9.5l5 5M17.5 9.5l-5 5" /></Svg>
-);
-export const IconDot = ({ size = 10, className, style }: Props) => (
-  <svg width={size} height={size} viewBox="0 0 10 10" className={className}
-    style={{ flexShrink: 0, display: "inline-block", verticalAlign: "0.05em", ...style }} aria-hidden="true">
-    <circle cx="5" cy="5" r="5" fill="currentColor" />
-  </svg>
 );
 
 export const IconExternal = (p: Props) => (
@@ -159,10 +141,6 @@ export const IconEdit = (p: Props) => (
 
 export const IconBell = (p: Props) => (
   <Svg {...p}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20a2 2 0 0 0 4 0" /></Svg>
-);
-
-export const IconInfo = (p: Props) => (
-  <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><path d="M12 8h.01" /></Svg>
 );
 
 export const IconPin = (p: Props) => (

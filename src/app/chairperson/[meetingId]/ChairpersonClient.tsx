@@ -264,7 +264,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function ItemBanner({ item }: { item: ChairData["currentItem"] }) {
   return (
-    <div style={{ background: C.hlAccent, borderLeft: `5px solid ${C.accent}`, padding: "16px 22px" }}>
+    <div style={{ background: C.hlAccent, border: `1px solid ${C.accent}`, padding: "16px 22px" }}>
       <div className="small" style={{ color: C.accent, fontWeight: 600 }}>Punkt porządku obrad</div>
       <div style={{ fontSize: "clamp(1.5rem, 3.2vw, 2.5rem)", fontWeight: 700, marginTop: 4, lineHeight: 1.15, overflowWrap: "anywhere" }}>
         {item ? (item.unnumbered || !item.number ? item.title : `Pkt ${item.number}. ${item.title}`) : "Brak aktywnego punktu"}

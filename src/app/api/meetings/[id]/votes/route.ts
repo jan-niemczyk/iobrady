@@ -36,6 +36,7 @@ const schema = z.object({
   // Pakiet: czy wymagane oddanie głosu na wszystkie pozycje
   requireAllPositions: z.boolean().optional().default(true),
   firstVoteFinal: z.boolean().nullable().optional(),
+  exclusionsReduceBase: z.boolean().optional(),
   // Tryb kotarkowy (tylko tajne, bez kworum) - operator udostępnia kartę pojedynczo.
   boothMode: z.boolean().optional().default(false),
 });
@@ -113,6 +114,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       // Pakiet: wymóg oddania na wszystkie pozycje
       requireAllPositions: d.type === VoteType.PACKAGE ? (d.requireAllPositions ?? true) : true,
       firstVoteFinal: d.firstVoteFinal ?? null,
+      exclusionsReduceBase: d.exclusionsReduceBase === true,
       boothMode: d.boothMode ?? false,
       status: VoteStatus.READY,
       options: (d.type === VoteType.LIST || d.type === VoteType.PACKAGE)

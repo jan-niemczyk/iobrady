@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
 import { formatPlDate } from "@/lib/meetingName";
 import { formatDateTime, formatTime } from "@/lib/labels";
+import { classifyVotePeople } from "@/lib/votePeople";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -22,6 +23,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
           include: {
             roster: true,
             ballots: { include: { selections: true } },
+            secretMarkers: { select: { userId: true } },
             options: { orderBy: { order: "asc" } },
           },
         },
@@ -50,80 +52,101 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     .map((p) => ({ name: `${p.user.lastName} ${p.user.firstName}`, club: groupsEnabled ? (p.user.group?.shortName ?? p.user.group?.name ?? null) : null }))
     .sort((a, b) => comparePl(a.name, b.name));
 
-  // ─── Wyniki imienne głosowań ────────────────────────────────────────────
-  function namedResult(vote: typeof mtg.votes[number]) {
-    const rosterPresent = new Map<string, boolean>();
-    for (const r of vote.roster) if (r.userId) rosterPresent.set(r.userId, r.present);
+  // ─── Wyniki głosowań: liczby z wyniku zapisanego przy zamknięciu, osoby z migawki głosowania ──
+  type MtgVote = typeof mtg.votes[number];
+  const fullName = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`;
+
+  function peopleOf(vote: MtgVote) {
+    const secret = vote.visibility === "SECRET";
+    const votedUserIds = new Set<string>(
+      (secret && vote.type !== "QUORUM" ? vote.secretMarkers.map((m) => m.userId) : vote.ballots.map((b) => b.userId))
+        .filter((x): x is string => !!x),
+    );
+    return classifyVotePeople({ voteId: vote.id, isQuorum: vote.type === "QUORUM", roster: vote.roster, participants: mtg.participants, votedUserIds });
+  }
+
+  function namedResult(vote: MtgVote) {
+    const secret = vote.visibility === "SECRET";
+    const people = peopleOf(vote);
     const choiceByUser = new Map<string, string>();
-    for (const b of vote.ballots) if (b.userId && b.choice) choiceByUser.set(b.userId, b.choice);
-
-    const za: string[] = [], przeciw: string[] = [], wstrzym: string[] = [], brak: string[] = [], nieob: string[] = [];
-    for (const p of mtg.participants) {
-      if (!p.hasVotingRight || p.excludedFromMeeting) continue;
-      const name = `${p.user.firstName} ${p.user.lastName}`;
-      const present = vote.roster.length > 0 ? (rosterPresent.get(p.userId) ?? false) : choiceByUser.has(p.userId);
-      if (!present) { nieob.push(name); continue; }
-      const c = choiceByUser.get(p.userId);
-      if (c === "YES") za.push(name);
-      else if (c === "NO") przeciw.push(name);
-      else if (c === "ABSTAIN") wstrzym.push(name);
-      else brak.push(name);
+    if (!secret) for (const b of vote.ballots) if (b.userId && b.choice) choiceByUser.set(b.userId, b.choice);
+    const za: string[] = [], przeciw: string[] = [], wstrzym: string[] = [], glosowalo: string[] = [];
+    const brak: string[] = [], nieob: string[] = [], wylaczeni: string[] = [];
+    for (const p of people) {
+      const name = fullName(p);
+      if (p.category === "EXCLUDED_VOTE") wylaczeni.push(name);
+      else if (p.category === "ABSENT") nieob.push(name);
+      else if (p.category === "NOT_VOTED") brak.push(name);
+      else if (p.category === "VOTED") {
+        // Tajne oraz lista i pakiet (wybory na pozycjach, nie jeden wybór): tylko udział.
+        if (secret || vote.type !== "STANDARD") { glosowalo.push(name); continue; }
+        const c = p.userId ? choiceByUser.get(p.userId) : undefined;
+        if (c === "YES") za.push(name); else if (c === "NO") przeciw.push(name); else if (c === "ABSTAIN") wstrzym.push(name); else brak.push(name);
+      }
     }
-    return { za: bn(za), przeciw: bn(przeciw), wstrzym: bn(wstrzym), brak: bn(brak), nieob: bn(nieob) };
+    const counts = {
+      za: vote.resultYes ?? za.length,
+      przeciw: vote.resultNo ?? przeciw.length,
+      wstrzym: vote.resultAbstain ?? wstrzym.length,
+      niewazne: secret ? (vote.resultInvalid ?? 0) : 0,
+      brak: brak.length, nieob: nieob.length, wylaczeni: wylaczeni.length,
+      glosowalo: people.filter((p) => p.category === "VOTED").length,
+    };
+    return secret
+      ? { secret, counts, glosowalo: bn(glosowalo), brak: bn(brak), nieob: bn(nieob), wylaczeni: bn(wylaczeni) }
+      : { secret, counts, za: bn(za), przeciw: bn(przeciw), wstrzym: bn(wstrzym), brak: bn(brak), nieob: bn(nieob), wylaczeni: bn(wylaczeni) };
   }
 
-  // Lista: dla każdej pozycji - kto był za (zaznaczył kandydata), kto przeciw (oddał głos, ale
-  // nie zaznaczył tej pozycji). Osoby, które w ogóle nie oddały głosu, nie pojawiają się.
-  function listResultNamed(vote: typeof mtg.votes[number]) {
+  // Lista: liczba głosów na kandydaturę z wyniku zamknięcia. Jawna: dodatkowo kto wskazał kandydaturę.
+  function listResultNamed(vote: MtgVote) {
+    const secret = vote.visibility === "SECRET";
     return vote.options.map((o) => {
-      const za: string[] = [], przeciw: string[] = [];
-      for (const b of vote.ballots) {
-        if (!b.userId) continue;
-        const name = nameByUser.get(b.userId);
-        if (!name) continue;
-        (b.selections.some((s) => s.optionId === o.id) ? za : przeciw).push(name);
+      const za: string[] = [];
+      if (!secret) for (const b of vote.ballots) {
+        const name = b.userId ? nameByUser.get(b.userId) : undefined;
+        if (name && b.selections.some((s) => s.optionId === o.id)) za.push(name);
       }
-      return { label: o.label, za: bn(za), przeciw: bn(przeciw) };
-    }).sort((a, b) => a.label.localeCompare(b.label, "pl"));
-  }
-
-  // Pakiet: dla każdej pozycji - kto był za/przeciw/wstrzymał się (wg oddanego głosu na tę pozycję).
-  function packageResultNamed(vote: typeof mtg.votes[number]) {
-    return vote.options.map((o) => {
-      const za: string[] = [], przeciw: string[] = [], wstrzym: string[] = [];
-      for (const b of vote.ballots) {
-        if (!b.userId) continue;
-        const name = nameByUser.get(b.userId);
-        if (!name) continue;
-        const sel = b.selections.find((s) => s.optionId === o.id);
-        if (!sel || !sel.choice) continue;
-        if (sel.choice === "YES") za.push(name);
-        else if (sel.choice === "NO") przeciw.push(name);
-        else wstrzym.push(name);
-      }
-      return { label: o.label, za: bn(za), przeciw: bn(przeciw), wstrzym: bn(wstrzym) };
+      return { label: o.label, count: o.resultCount ?? za.length, za: secret ? undefined : bn(za) };
     });
   }
 
-  function quorumResult(vote: typeof mtg.votes[number]) {
+  // Pakiet: liczby pozycji z wyniku zamknięcia (tajny: liczniki anonimowe). Jawny: także nazwiska.
+  function packageResultNamed(vote: MtgVote) {
+    const secret = vote.visibility === "SECRET";
+    return vote.options.map((o) => {
+      const za: string[] = [], przeciw: string[] = [], wstrzym: string[] = [];
+      if (!secret) for (const b of vote.ballots) {
+        const name = b.userId ? nameByUser.get(b.userId) : undefined;
+        const sel = b.selections.find((s) => s.optionId === o.id);
+        if (!name || !sel?.choice) continue;
+        if (sel.choice === "YES") za.push(name); else if (sel.choice === "NO") przeciw.push(name); else wstrzym.push(name);
+      }
+      const yes = secret ? o.secretYes : (o.resultYes ?? za.length);
+      const no = secret ? o.secretNo : (o.resultNo ?? przeciw.length);
+      const abstain = secret ? o.secretAbstain : (o.resultAbstain ?? wstrzym.length);
+      return secret
+        ? { label: o.label, yes, no, abstain }
+        : { label: o.label, yes, no, abstain, za: bn(za), przeciw: bn(przeciw), wstrzym: bn(wstrzym) };
+    });
+  }
+
+  function quorumResult(vote: MtgVote) {
     const present: string[] = [], absent: string[] = [];
-    const voted = new Set(vote.ballots.map((b) => b.userId).filter(Boolean) as string[]);
-    for (const p of mtg.participants) {
-      if (!p.hasVotingRight || p.excludedFromMeeting) continue;
-      const name = `${p.user.firstName} ${p.user.lastName}`;
-      (voted.has(p.userId) ? present : absent).push(name);
+    for (const p of peopleOf(vote)) {
+      if (p.category === "VOTED") present.push(fullName(p));
+      else if (p.category === "ABSENT" || p.category === "NOT_VOTED") absent.push(fullName(p));
     }
     return { present: bn(present), absent: bn(absent) };
   }
 
   function voteBlockFactory(vote: typeof mtg.votes[number]) {
     const closeTime = vote.closedAt ? formatDateTime(vote.closedAt) : null;
-    const base = { voteId: vote.id, number: vote.number, title: vote.title, type: vote.type as string, closeTime };
-    if (vote.type === "LIST") return { ...base, list: listResultNamed(vote) };
-    if (vote.type === "PACKAGE") return { ...base, pkg: packageResultNamed(vote) };
+    const base = { voteId: vote.id, number: vote.number, title: vote.title, type: vote.type as string, closeTime, secret: vote.visibility === "SECRET" };
     if (vote.type === "QUORUM") return { ...base, quorum: quorumResult(vote) };
     const r = namedResult(vote);
-    return { ...base, za: r.za, przeciw: r.przeciw, wstrzym: r.wstrzym, brak: r.brak, nieob: r.nieob };
+    if (vote.type === "LIST") return { ...base, ...r, counts: { ...r.counts, za: 0, przeciw: 0, wstrzym: 0 }, list: listResultNamed(vote) };
+    if (vote.type === "PACKAGE") return { ...base, ...r, pkg: packageResultNamed(vote) };
+    return { ...base, ...r };
   }
   const voteBlock = voteBlockFactory;
   type PointEntry =

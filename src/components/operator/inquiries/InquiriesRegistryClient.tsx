@@ -190,7 +190,7 @@ function ExternalForm({ enabled, units, users }: { enabled: boolean; units: { id
   );
 }
 
-export function AddresseesEditor({ value, onChange }: { value: { name: string; institution: string }[]; onChange: (v: { name: string; institution: string }[]) => void }) {
+function AddresseesEditor({ value, onChange }: { value: { name: string; institution: string }[]; onChange: (v: { name: string; institution: string }[]) => void }) {
   return (
     <fieldset><legend className="form-label fs-6">Adresaci</legend>
       {value.map((a, i) => (

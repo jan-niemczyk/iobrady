@@ -4,17 +4,17 @@ import { IconDownload, IconExternal, IconFile } from "@/components/ui/Icon";
 
 export type FileItem = { id: string; fileName: string; sizeBytes: number; mimeType: string };
 
-export function fileFormat(name: string, mime: string): string {
+function fileFormat(name: string, mime: string): string {
   const m = /\.([a-z0-9]{2,5})$/i.exec(name);
   if (m) return m[1].toUpperCase();
   return mime === "application/pdf" ? "PDF" : "plik";
 }
-export function fileSize(b: number): string {
+function fileSize(b: number): string {
   if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
   return `${(b / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
 }
 /** Czytelna etykieta pliku: nazwa bez rozszerzenia, podkreślenia zamienione na spacje. */
-export function fileLabel(name: string): string {
+function fileLabel(name: string): string {
   return name.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_]+/g, " ").trim() || name;
 }
 const canOpenInline = (mime: string) => mime === "application/pdf" || mime.startsWith("image/");

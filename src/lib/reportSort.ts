@@ -9,7 +9,7 @@ import type { ReportMark, ReportPerson } from "@/lib/reportTypes";
  * Kategorie: za, przeciw, wstrzymało się, brak głosu (ng.), nieobecność (nb.); osoby wyłączone
  * (wykl.) zawsze na końcu, jako osobna kategoria raportu.
  */
-export const MARK_RANK: Record<string, number> = { "za": 1, "pr.": 2, "ws.": 3, "ng.": 4, "ob.": 4, "nb.": 5, "nieob.": 5, "wykl.": 6 };
+const MARK_RANK: Record<string, number> = { "za": 1, "pr.": 2, "ws.": 3, "ng.": 4, "ob.": 4, "nb.": 5, "nieob.": 5, "wykl.": 6 };
 
 export function compareByName(a: ReportPerson, b: ReportPerson): number {
   return comparePl(a.lastName, b.lastName) || comparePl(a.firstName, b.firstName) || (a.seq ?? 0) - (b.seq ?? 0);

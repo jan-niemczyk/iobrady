@@ -1,4 +1,4 @@
-import type { PublicPerson, PublicPersonStatus, PublicVoteSummary } from "@/lib/publicMeeting";
+import type { PublicVoteSummary } from "@/lib/publicMeeting";
 
 /** Formatowanie publicznego widoku posiedzenia - bez zależności od serwera (także w komponentach klienta). */
 
@@ -20,7 +20,7 @@ export function fmtSize(bytes: number): string {
 }
 
 /** Liczebnik: 1 głos, 2 głosy, 5 głosów. */
-export function plural(n: number, one: string, few: string, many: string): string {
+function plural(n: number, one: string, few: string, many: string): string {
   const d = n % 10, t = n % 100;
   if (n === 1) return one;
   if (d >= 2 && d <= 4 && !(t >= 12 && t <= 14)) return few;
@@ -56,35 +56,6 @@ export function resultShort(v: PublicVoteSummary): string {
   const n = r.options?.length ?? 0;
   return `głosowało ${r.cast}; ${n} ${plural(n, "pozycja", "pozycje", "pozycji")}`;
 }
-
-/**
- * Status osoby w wynikach - etykiety neutralne (bez zgadywania formy gramatycznej z imienia).
- * Sprawdzenie kworum ma własne etykiety obecności (to nie jest głosowanie za/przeciw).
- */
-export function personStatusLabel(p: PublicPerson, quorum = false): string {
-  if (quorum) return p.status === "VOTED" ? "Obecność potwierdzona" : "Brak potwierdzenia";
-  const labels: Record<PublicPersonStatus, string> = {
-    YES: "Za",
-    NO: "Przeciw",
-    ABSTAIN: "Wstrzymał/a się",
-    VOTED: "Głos oddany",
-    NOT_VOTED: "Brak głosu",
-    ABSENT: "Nieobecność",
-  };
-  return labels[p.status];
-}
-
-/** Klasa Bootstrapa statusu - kolor uzupełnia tekst, nigdy go nie zastępuje. */
-export function personStatusClass(s: PublicPersonStatus): string {
-  return s === "YES" ? "text-success-emphasis fw-semibold"
-    : s === "NO" ? "text-danger-emphasis fw-semibold"
-    : s === "ABSTAIN" ? "text-warning-emphasis fw-semibold"
-    : s === "ABSENT" ? "text-body-secondary"
-    : s === "NOT_VOTED" ? "text-body-secondary fst-italic"
-    : "";
-}
-
-export const NO_CLUB = "Bez przynależności";
 
 /** Tekst do wyszukiwania: małe litery, bez polskich znaków diakrytycznych („wygaśnięcia" = „wygasniecia"). */
 export function normSearch(s: string): string {

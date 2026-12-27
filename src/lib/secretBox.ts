@@ -48,7 +48,7 @@ function keyRing(): { primary: Key; all: Key[] } {
   return { primary, all };
 }
 
-export function isEncrypted(value: string | null | undefined): boolean {
+function isEncrypted(value: string | null | undefined): boolean {
   return typeof value === "string" && value.startsWith("enc:v1:");
 }
 

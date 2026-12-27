@@ -31,7 +31,7 @@ export function addresseeAnswered(c: CaseForStatus, addresseeId: string): boolea
   return lastAnswer >= lastFollowup;
 }
 
-export function deriveStatus(c: CaseForStatus): InquiryStatus {
+function deriveStatus(c: CaseForStatus): InquiryStatus {
   if (c.withdrawnAt) return "WITHDRAWN";
   if (c.closedAt) return "CLOSED";
   if (!c.submittedAt && !c.receivedAt) return "DRAFT";

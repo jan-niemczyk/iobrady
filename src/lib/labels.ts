@@ -1,4 +1,4 @@
-import { MeetingStatus, VoteStatus, AttendanceStatus, AgendaItemStatus, SpeakerStatus, Role } from "@prisma/client";
+import { MeetingStatus, VoteStatus, AttendanceStatus, AgendaItemStatus, Role } from "@prisma/client";
 
 export const ROLE_LABEL: Record<Role, string> = {
   OPERATOR: "Operator",
@@ -38,13 +38,6 @@ export const AGENDA_ITEM_STATUS_LABEL: Record<AgendaItemStatus, string> = {
 export const ATTENDANCE_STATUS_LABEL: Record<AttendanceStatus, string> = {
   PRESENT: "Obecny",
   ABSENT: "Nieobecny",
-};
-
-export const SPEAKER_STATUS_LABEL: Record<SpeakerStatus, string> = {
-  WAITING: "Oczekuje",
-  SPEAKING: "Przemawia",
-  FINISHED: "Zakończył wystąpienie",
-  WITHDRAWN: "Wycofany",
 };
 
 export function formatDateTime(d: Date | string | null | undefined): string {

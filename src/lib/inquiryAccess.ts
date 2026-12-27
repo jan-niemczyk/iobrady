@@ -37,13 +37,6 @@ export async function requireSubmitRight(userId: string, orgUnitId?: string | nu
     throw new HttpError(403, "Nie masz uprawnienia „Składanie interpelacji i zapytań”.");
 }
 
-/** Czy radny ma dostęp do sprawy (autor, współautor albo zaproszony współautor). */
-export async function canReadCase(user: { id: string; role: string }, caseId: string): Promise<boolean> {
-  if (user.role === "OPERATOR") return true;
-  const n = await prisma.inquiryAuthor.count({ where: { caseId, userId: user.id } });
-  return n > 0;
-}
-
 /** Czy pokazać radnemu zakładkę modułu: prawo składania przy włączonym module albo własne sprawy. */
 export async function canSeeInquiries(userId: string, settings: { inquiriesEnabled: boolean } | null): Promise<boolean> {
   if (settings?.inquiriesEnabled && (await prisma.inquiryGrant.count({ where: { userId } })) > 0) return true;

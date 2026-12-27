@@ -69,7 +69,7 @@ export const SOURCE_LABEL: Record<string, string> = {
 const minutes = (ms: number) => Math.round(ms / 60_000);
 
 /** Wynik osoby z jej zdarzeń (czysta funkcja - testowalna bez bazy). */
-export function computePerson(opts: {
+function computePerson(opts: {
   events: AttEvent[];
   currentStatus: "PRESENT" | "ABSENT" | null;
   openedAt: Date | null;

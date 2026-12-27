@@ -47,6 +47,19 @@
   white-space: nowrap;
   min-width: 0;
 }
+/* Telefon: nazwa organizacji pod nazwą systemu, przyciski konta bez zawijania etykiet. */
+.pt-brand-text { display: flex; flex-direction: column; min-width: 0; }
+@media (max-width: 600px) {
+  .pt-topbar-inner { padding: 6px 10px; gap: 6px; }
+  .pt-brand { gap: 8px; flex: 1 1 auto; }
+  .pt-brand-logo { height: 28px; }
+  .pt-brand-name { font-size: 14px; }
+  .pt-brand-org { font-size: 12px; }
+  .pt-topbar-actions { gap: 4px; flex-shrink: 0; }
+  .pt-topbar-actions .pt-btn-sm { padding-left: 7px; padding-right: 7px; font-size: 13px; white-space: nowrap; }
+}
+.pt-theme-short { display: none; }
+@media (max-width: 600px) { .pt-theme-long { display: none; } .pt-theme-short { display: inline; } }
 .pt-user {
   font-size: 14px;
   font-weight: 500;
@@ -155,7 +168,7 @@
 }
 .pt-panel-body { padding: 16px; }
 .pt-panel-body > :last-child { margin-bottom: 0; }
-.pt-panel-accent { border-left: 4px solid var(--color-seal); }
+.pt-panel-accent { border-color: var(--color-seal); }
 .pt-panel-warn { border-color: var(--color-abstain); }
 .pt-panel-warn .pt-panel-title { color: var(--color-abstain); }
 .pt-panel-alert { border-color: var(--color-seal); }
@@ -606,14 +619,14 @@
 .pt-mtg-toc a:hover { background: var(--color-paper-2); color: var(--color-ink); }
 .pt-mtg-toc a:focus-visible { outline: 2px solid var(--color-ink); outline-offset: -2px; }
 .pt-mtg-toc a[aria-current="location"] { background: var(--color-paper-2); color: var(--color-ink); font-weight: 600; }
-.pt-mtg-toc a.is-current { box-shadow: inset 3px 0 0 var(--color-live); color: var(--color-ink); }
+.pt-mtg-toc a.is-current { color: var(--color-live); font-weight: 700; }
 .pt-mtg-toc a.is-done .pt-mtg-toc-title { color: var(--color-ink-3); }
 .pt-mtg-toc .num { flex-shrink: 0; min-width: 2.2em; color: var(--color-ink-3); font-variant-numeric: tabular-nums; }
 .pt-mtg-toc-sub a { padding-left: 24px; }
 .pt-mtg-items { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .pt-mtg-item { scroll-margin-top: 130px; }
 .pt-mtg-item.is-sub { margin-left: 20px; }
-.pt-mtg-item.is-current { border-color: var(--color-live); box-shadow: inset 4px 0 0 var(--color-live); }
+.pt-mtg-item.is-current { border: 2px solid var(--color-live); }
 .pt-mtg-item-head { display: flex; gap: 10px; align-items: baseline; }
 .pt-mtg-item-num { font-size: 17px; font-weight: 600; color: var(--color-ink-3); flex-shrink: 0; }
 .pt-mtg-item-title { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 600; color: var(--color-ink); overflow-wrap: anywhere; }
@@ -622,16 +635,22 @@
 @media (min-width: 768px) { .pt-mtg-item-title { font-size: 19px; } }
 .pt-mtg-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; font-size: 14px; color: var(--color-ink-3); }
 .pt-mtg-files { margin-top: 12px; }
+/* Ikona w stałej kolumnie: nazwa obok niej, przyciski pod nazwą na wąskim ekranie. */
 .pt-mtg-file {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px;
+  display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; gap: 8px 12px; padding: 8px 12px;
   border: 1px solid var(--color-rule-soft); border-radius: 8px; background: var(--color-paper);
 }
 .pt-mtg-file .pt-file-name { font-size: 15px; }
 .pt-mtg-file .pt-file-meta { margin-left: 6px; }
-.pt-mtg-file .pt-btn-group { margin-left: auto; }
+.pt-mtg-file .pt-btn-group { grid-column: 2; }
+@media (min-width: 600px) {
+  .pt-mtg-file { grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .pt-mtg-file .pt-btn-group { grid-column: 3; }
+}
 @media (min-width: 960px) { .pt-mtg-files { grid-template-columns: minmax(0, 1fr); } }
 .pt-mtg-votes { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
-.pt-mtg-votes > li { border-left: 3px solid var(--color-rule-soft); padding: 2px 0 2px 12px; }
+.pt-mtg-votes > li { padding: 2px 0; }
+.pt-mtg-votes > li + li { border-top: 1px solid var(--color-rule-soft); padding-top: 10px; }
 .pt-mtg-vote-subject { font-size: 15px; overflow-wrap: anywhere; }
 .pt-note-state { font-size: 13px; color: var(--color-ink-3); margin-top: 2px; }
 .pt-note-state.is-error { color: var(--color-no); }
@@ -669,7 +688,6 @@ textarea.pt-field-input { min-height: 8rem; line-height: 1.5; resize: vertical; 
 .pt-info-search { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 14rem; max-width: 24rem; }
 .pt-info-search .pt-field-input { flex: 1; min-width: 0; }
 .pt-info-row.is-unread .pt-row-title { font-weight: 700; }
-.pt-info-row.is-unread { border-left: 3px solid var(--color-ink); }
 .pt-info-excerpt { font-size: 14px; color: var(--color-ink-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .pt-info-page .pt-facts { margin-bottom: 16px; }
 .pt-info-body { max-width: 72ch; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -699,7 +717,6 @@ textarea.pt-field-input { min-height: 8rem; line-height: 1.5; resize: vertical; 
 .pt-inq-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .pt-inq-row .pt-field-input { flex: 1 1 12rem; min-width: 0; }
 .pt-inq-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.pt-inq-letter { border-left: 3px solid var(--color-rule-soft); }
 .pt-inq-letter-title { font-size: 16px; font-weight: 600; margin: 2px 0 4px; }
 .pt-inq-people { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow-y: auto; border: 1px solid var(--color-rule-soft); border-radius: 8px; }
 .pt-inq-people li + li { border-top: 1px solid var(--color-rule-soft); }
@@ -711,3 +728,27 @@ textarea.pt-field-input { min-height: 8rem; line-height: 1.5; resize: vertical; 
 :root { --pt-page-bg: #F5F7FA; }
 [data-theme="dark"] { --pt-page-bg: #000000; }
 .pt-shell { background: var(--pt-page-bg); }
+
+/* Szczegóły posiedzenia: trwa głosowanie, w którym radny nie oddał jeszcze głosu. */
+.pt-vote-alert {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--color-live); color: #fff; box-shadow: 0 -4px 16px rgba(0,0,0,.18);
+}
+.pt-vote-alert-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 14rem; }
+.pt-vote-alert-kicker { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.pt-vote-alert-title { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.pt-vote-alert .pt-vote-alert-btn { background: #fff; color: var(--color-live); border-color: #fff; font-weight: 700; min-height: 44px; }
+.pt-mtg.has-vote-alert { padding-bottom: 120px; }
+
+/* Komunikaty panelu obrad: nad paskiem zwiniętego głosowania; na telefonie u góry, żeby nie
+   zasłaniały przycisków karty do głosowania. */
+.pt-toast-host {
+  position: fixed; left: 0; right: 0; bottom: 80px; z-index: 200;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  pointer-events: none; padding: 0 16px;
+}
+@media (max-width: 600px) {
+  .pt-toast-host { bottom: auto; top: calc(8px + env(safe-area-inset-top)); }
+}

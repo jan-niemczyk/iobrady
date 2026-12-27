@@ -58,7 +58,7 @@ function BootstrapToast({ t }: { t: ToastMessage }) {
   const tone = BS_TONE[t.tone];
   return (
     <div
-      className={`toast show border-0 border-start border-4 ${tone.border} shadow`}
+      className={`toast show border ${tone.border} shadow`}
       role={t.tone === "error" ? "alert" : "status"}
       aria-live={t.tone === "error" ? "assertive" : "polite"}
       aria-atomic="true"
@@ -158,7 +158,7 @@ function AppToast({ t }: { t: ToastMessage }) {
       aria-live={t.tone === "error" ? "assertive" : "polite"}
       style={{
         pointerEvents: "auto", width: "100%", maxWidth: 460, background: c.bg, color: "var(--color-ink)",
-        borderLeft: `5px solid ${c.bar}`, borderRadius: 10, padding: "12px 12px 12px 16px",
+        border: `1px solid ${c.bar}`, borderRadius: 10, padding: "12px 12px 12px 16px",
         boxShadow: "0 6px 24px rgba(0,0,0,0.18)", display: "flex", gap: 12, alignItems: "flex-start",
       }}
     >

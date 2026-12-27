@@ -12,7 +12,7 @@ const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("pl
 const date = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: TZ });
 const stamp = () => new Date().toLocaleString("pl-PL", { timeZone: TZ });
 
-export const STATUS_LABEL: Record<string, string> = { PRESENT: "obecny", ABSENT: "nieobecny", NO_DATA: "brak danych" };
+const STATUS_LABEL: Record<string, string> = { PRESENT: "obecny", ABSENT: "nieobecny", NO_DATA: "brak danych" };
 const QUALITY_LABEL: Record<string, string> = { FULL: "", PARTIAL: "dane częściowe", NONE: "brak danych" };
 
 function statusText(p: PersonResult): string {
@@ -25,7 +25,7 @@ function intervalsText(p: PersonResult): string {
 const yesNo = (v: boolean | null, min: number | null) => (v === null ? "nie ustalono" : v ? `tak (${min} min)` : "nie");
 const pct = (v: number | null) => (v === null ? "-" : `${(v * 100).toFixed(1).replace(".", ",")}%`);
 
-export const LEGEND = [
+const LEGEND = [
   "Status formalny wynika z zapisanych czynności: potwierdzenia przez radnego, decyzji operatora, sprawdzenia obecności, głosowania kworum lub udokumentowanej korekty. Rozłączenie lub wylogowanie nie jest nieobecnością.",
   "Spóźnienie i wcześniejsze wyjście liczone są względem faktycznego otwarcia i zamknięcia posiedzenia z tolerancją; są niezależne od statusu obecności (osoba może być obecna, spóźnić się i wyjść wcześniej).",
   "„Brak danych” i „dane częściowe” nie są nieobecnością. Frekwencja = obecności / (obecności + stwierdzone nieobecności); gdy mianownik wynosi 0 - „-”.",

@@ -99,7 +99,7 @@ export function ContactsManagerClient() {
   );
 }
 
-export function ContactFields({ value, onChange, idPrefix = "ct" }: { value: typeof EMPTY; onChange: (v: Partial<typeof EMPTY>) => void; idPrefix?: string }) {
+function ContactFields({ value, onChange, idPrefix = "ct" }: { value: typeof EMPTY; onChange: (v: Partial<typeof EMPTY>) => void; idPrefix?: string }) {
   return (
     <div className="row g-2">
       <div className="col-12 col-sm-4">

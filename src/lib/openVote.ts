@@ -30,6 +30,9 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
     (p) => p.hasVotingRight && !p.excludedFromVoteIds.includes(vote.id) && !p.excludedFromMeeting,
   );
   const present = eligible.filter((p) => p.attendance?.status === "PRESENT");
+  // Pełny skład: z prawem głosu, przed wyłączeniami z tego głosowania (wyłączenie nie zmienia składu).
+  const fullBody = participants.filter((p) => p.hasVotingRight && !p.excludedFromMeeting);
+  const fullBodyPresent = fullBody.filter((p) => p.attendance?.status === "PRESENT");
 
   // Migawka pełnego składu (do tablicy nazwisk na ekranie historycznych głosowań).
   // Sortujemy po polsku już na etapie zapisu, by ekran nie musiał tego robić.
@@ -80,6 +83,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         firstName: p.user.firstName,
         clubShort: p.user.group?.shortName ?? null,
         hasVotingRight: p.hasVotingRight && !p.excludedFromVoteIds.includes(id),
+        excludedFromVote: p.hasVotingRight && p.excludedFromVoteIds.includes(id),
         // Kworum = sprawdzenie obecności OD ZERA: nikt nie jest z góry obecny (obecność wynika z oddania głosu).
         // Pozostałe głosowania: migawka bieżącej obecności w chwili otwarcia.
         present: vote.type === "QUORUM" ? false : (p.attendance?.status === "PRESENT"),
@@ -94,6 +98,8 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         number: assignedNumber,
         resultEligibleCount: eligible.length,
         resultPresentCount: present.length,
+        resultFullBodyCount: fullBody.length,
+        resultFullBodyPresent: fullBodyPresent.length,
         secretYes: 0, secretNo: 0, secretAbstain: 0, secretInvalid: 0,
         boothUserId: null, boothGrantedAt: null,
       },

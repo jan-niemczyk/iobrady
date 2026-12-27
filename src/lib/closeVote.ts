@@ -5,6 +5,7 @@ import { VoteStatus, VoteType, VoteVisibility } from "@prisma/client";
 import { evaluateMajority } from "@/lib/majority";
 import { computeListVoteResult } from "@/lib/listVote";
 import { evaluateQuorum } from "@/lib/quorum";
+import { voteBases } from "@/lib/voteBases";
 import { HttpError, lockVoteRow } from "@/lib/booth";
 import { purgeSecretResetPayloads } from "@/lib/secretReset";
 import { applyAttendance } from "@/lib/attendanceEvents";
@@ -37,6 +38,17 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
     throw new HttpError(400, `Nie można zamknąć - głosowanie w statusie ${vote.status}`);
 
   const isSecret = vote.visibility === VoteVisibility.SECRET;
+  // Podstawy większości i kworum z migawki otwarcia (pełny skład bez pomniejszania o wyłączenia).
+  const bases = voteBases(vote);
+  const thresholdFor = (castBase: number) => {
+    const n = vote.majorityBase === "OF_FULL_BODY" ? bases.fullBody
+      : vote.majorityBase === "OF_PRESENT" ? bases.present
+      : castBase;
+    return vote.majorityKind === "ABSOLUTE" ? Math.floor(n / 2) + 1
+      : vote.majorityKind === "QUALIFIED_TWO_THIRDS" ? Math.ceil((2 * n) / 3)
+      : vote.majorityKind === "QUALIFIED_THREE_FIFTHS" ? Math.ceil((3 * n) / 5)
+      : 0;
+  };
 
   // policz sumy w zależności od typu
   let resultYes = 0, resultNo = 0, resultAbstain = 0, resultInvalid = 0;
@@ -60,8 +72,8 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
     }
     const m = evaluateMajority(vote.majorityKind, vote.majorityBase, {
       yes: resultYes, no: resultNo, abstain: resultAbstain,
-      presentCount: vote.resultPresentCount ?? 0,
-      eligibleCount: vote.resultEligibleCount ?? 0,
+      presentCount: bases.present,
+      eligibleCount: bases.fullBody,
     });
     resultPassed = m.passed;
   } else if (vote.type === VoteType.LIST) {
@@ -72,13 +84,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
         optionSnapshots.push({ id: o.id, count: o.secretCount });
       }
       // "passed" dla listy: czy którykolwiek kandydat przekroczył próg większości
-      const base = vote.majorityBase === "OF_FULL_BODY" ? (vote.resultEligibleCount ?? 0)
-        : vote.majorityBase === "OF_PRESENT" ? (vote.resultPresentCount ?? 0)
-        : vote._count.secretMarkers; // OF_VOTERS
-      const threshold = vote.majorityKind === "ABSOLUTE" ? Math.floor(base / 2) + 1
-        : vote.majorityKind === "QUALIFIED_TWO_THIRDS" ? Math.ceil((2 * base) / 3)
-        : vote.majorityKind === "QUALIFIED_THREE_FIFTHS" ? Math.ceil((3 * base) / 5)
-        : 0;
+      const threshold = thresholdFor(vote._count.secretMarkers);
       resultPassed = vote.options.some((o) => o.secretCount >= threshold && threshold > 0);
     } else {
       const r = computeListVoteResult({
@@ -89,21 +95,15 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
         })),
         majorityKind: vote.majorityKind,
         majorityBase: vote.majorityBase,
-        eligibleCount: vote.resultEligibleCount ?? 0,
-        presentCount: vote.resultPresentCount ?? 0,
+        eligibleCount: bases.fullBody,
+        presentCount: bases.present,
       });
       for (const opt of r.options) optionSnapshots.push({ id: opt.optionId, count: opt.yesCount });
       resultPassed = r.options.some((o) => o.passed);
     }
   } else if (vote.type === VoteType.PACKAGE) {
     // Pakiet: każda pozycja liczona niezależnie (za/przeciw/wstrzym), własna większość.
-    const base = vote.majorityBase === "OF_FULL_BODY" ? (vote.resultEligibleCount ?? 0)
-      : vote.majorityBase === "OF_PRESENT" ? (vote.resultPresentCount ?? 0)
-      : (isSecret ? vote._count.secretMarkers : vote.ballots.length); // OF_VOTERS
-    const threshold = vote.majorityKind === "ABSOLUTE" ? Math.floor(base / 2) + 1
-      : vote.majorityKind === "QUALIFIED_TWO_THIRDS" ? Math.ceil((2 * base) / 3)
-      : vote.majorityKind === "QUALIFIED_THREE_FIFTHS" ? Math.ceil((3 * base) / 5)
-      : 0; // SIMPLE liczymy poniżej (yes>no)
+    const threshold = thresholdFor(isSecret ? vote._count.secretMarkers : vote.ballots.length); // SIMPLE liczymy poniżej (yes>no)
 
     let anyPassed = false;
     for (const o of vote.options) {
@@ -133,7 +133,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
   // pozostałe - kworum według obecności z migawki otwarcia (ta sama funkcja i reguła posiedzenia).
   const quorumMet = vote.type === VoteType.QUORUM
     ? resultPassed === true
-    : evaluateQuorum(vote.meeting, vote.resultEligibleCount ?? 0, vote.resultPresentCount ?? 0).met;
+    : evaluateQuorum(vote.meeting, bases.fullBody, bases.present).met;
 
   // liczba GŁOSUJĄCYCH (do wyniku): tajne standardowe → tylko ważne głosy (bez nieważnych);
   // tajna lista → liczba markerów (oddane karty); jawne/lista → liczba ballotów; kworum → ballots.
@@ -144,10 +144,6 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
     : isSecret && (vote.type === VoteType.LIST || vote.type === VoteType.PACKAGE)
     ? vote._count.secretMarkers
     : vote.ballots.length;
-  // Frekwencja tajnego (kto oddał kartę) = liczba markerów.
-  const secretTurnout = isSecret && vote.type !== VoteType.QUORUM
-    ? vote._count.secretMarkers
-    : null;
 
   {
     await tx.vote.update({
@@ -160,7 +156,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
         resultCastCount: castCount,
         resultPresentCount: vote.type === VoteType.QUORUM
           ? castCount
-          : (secretTurnout ?? vote.resultPresentCount),
+          : vote.resultPresentCount, // obecni z chwili otwarcia; frekwencję tajnego dają markery
         resultYes: vote.type === VoteType.LIST || vote.type === VoteType.QUORUM ? null : resultYes,
         resultNo: vote.type === VoteType.LIST || vote.type === VoteType.QUORUM ? null : resultNo,
         resultAbstain: vote.type === VoteType.LIST || vote.type === VoteType.QUORUM ? null : resultAbstain,

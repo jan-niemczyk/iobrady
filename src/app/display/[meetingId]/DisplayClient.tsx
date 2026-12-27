@@ -59,6 +59,8 @@ interface VoteView {
   resultNo: number;
   resultAbstain: number;
   resultCastCount: number;
+  /** Serwer nie podał liczby oddanych głosów (licznik wyłączony w trakcie głosowania). */
+  castHidden?: boolean;
   majorityKind: string;
   majorityBase: string;
   majorityThreshold: number | null;
@@ -693,6 +695,7 @@ function VoteInProgress({
       present={vote.presentCount}
       cast={vote.resultCastCount}
       castLabel={isQuorum ? "Potwierdziło" : "Oddało głos"}
+      hideCast={!isQuorum && (!display.showCastCount || !!vote.castHidden)}
     />
   );
 
@@ -760,13 +763,11 @@ function VoteInProgress({
           // dla całego pakietu - pokazujemy ją jako osobny kafelek „GŁOSOWAŁO" (równej wielkości).
           { label: "Uprawnionych", value: vote.eligibleCount },
           { label: "Obecnych", value: vote.presentCount, color: C.yes },
-          { label: "Głosowało", value: vote.resultCastCount, color: C.accent },
+          ...(display.showCastCount && !vote.castHidden ? [{ label: "Głosowało", value: vote.resultCastCount, color: C.accent }] : []),
         ] : [
           { label: "Uprawnionych", value: vote.eligibleCount },
           { label: "Obecnych", value: vote.presentCount, color: C.yes },
-          { label: display.showCastCount || vote.visibility === "SECRET"
-              ? "Oddało głos"
-              : null,
+          { label: display.showCastCount && !vote.castHidden ? "Oddało głos" : null,
             value: vote.resultCastCount,
             color: C.accent },
         ]}
@@ -819,10 +820,10 @@ function PackagePositionsView({ positions, secret, page }: {
 
 // Trzy kafelki podsumy w jednym rzędzie (jak na liście obecności)
 function SummaryRowAttendance({
-  eligible, present, cast, castLabel = "Oddało głos", majorityLabelText, majorityValue, hideEligible,
-}: { eligible: number; present: number; cast: number; castLabel?: string; majorityLabelText?: string | null; majorityValue?: number | null; hideEligible?: boolean }) {
+  eligible, present, cast, castLabel = "Oddało głos", majorityLabelText, majorityValue, hideEligible, hideCast,
+}: { eligible: number; present: number; cast: number; castLabel?: string; majorityLabelText?: string | null; majorityValue?: number | null; hideEligible?: boolean; hideCast?: boolean }) {
   const showMajority = !!majorityLabelText && majorityValue != null;
-  const cols = 2 + (hideEligible ? 0 : 1) + (showMajority ? 1 : 0);
+  const cols = 1 + (hideCast ? 0 : 1) + (hideEligible ? 0 : 1) + (showMajority ? 1 : 0);
   return (
     <div style={{
       display: "grid",
@@ -833,7 +834,7 @@ function SummaryRowAttendance({
     }}>
       {!hideEligible && <StatTile label="Uprawnionych" value={eligible} />}
       <StatTile label="Obecnych" value={present} color={C.yes} />
-      <StatTile label={castLabel} value={cast} color={C.accent} />
+      {!hideCast && <StatTile label={castLabel} value={cast} color={C.accent} />}
       {showMajority && <StatTile label={majorityLabelText!} value={majorityValue!} color={C.ink2} />}
     </div>
   );

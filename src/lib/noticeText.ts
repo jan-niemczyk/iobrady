@@ -16,7 +16,7 @@ export interface Block { type: "p" | "ul" | "ol"; align: Align; runs: Run[]; num
 
 const ALIGN_PREFIX: [string, Align][] = [["[do-srodka]", "center"], ["[do-prawej]", "right"], ["[wyjustuj]", "justify"]];
 
-export function parseInline(line: string): Run[] {
+function parseInline(line: string): Run[] {
   const runs: Run[] = [];
   // Tokeny **...** i _..._ (bez zagnieżdżania - ograniczony edytor).
   const re = /\*\*([^*]+)\*\*|_([^_]+)_/g;
@@ -111,7 +111,7 @@ export interface NoticeContent {
   meetingNumberFormat: "asis" | "roman" | "arabic";
 }
 
-export const DEFAULT_UNIT_DETAILS = "{{nazwa_posiedzenia}}\n{{data_posiedzenia}}, godz. {{godzina}}";
+const DEFAULT_UNIT_DETAILS = "{{nazwa_posiedzenia}}\n{{data_posiedzenia}}, godz. {{godzina}}";
 
 export const EMPTY_CONTENT: NoticeContent = {
   unitName: "{{organ}}", unitDetails: DEFAULT_UNIT_DETAILS, showUnitName: true, showUnitDetails: true, useLogo: false, place: "", letterDate: "", caseRef: "",

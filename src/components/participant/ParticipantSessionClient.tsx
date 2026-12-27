@@ -153,13 +153,13 @@ function toneColors(tone: ToastTone): { bg: string; fg: string; bar: string } {
 
 function ToastHost({ toasts }: { toasts: ToastItem[] }) {
   return (
-    <div style={{ position: "fixed", left: 0, right: 0, bottom: 80 /* nad paskiem zwiniętego głosowania (64 px) */, zIndex: 200, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, pointerEvents: "none", padding: "0 16px" }}>
+    <div className="pt-toast-host">
       {toasts.map((t) => {
         const c = toneColors(t.tone);
         return (
           <div key={t.id} style={{
             pointerEvents: "auto", width: "100%", maxWidth: 460, background: c.bg, color: c.fg,
-            borderLeft: `5px solid ${c.bar}`, borderRadius: 10, padding: "12px 16px",
+            border: `1px solid ${c.bar}`, borderRadius: 10, padding: "12px 16px",
             boxShadow: "0 6px 24px rgba(0,0,0,0.18)", animation: "esog-toast-in 180ms ease-out",
           }}>
             <div style={{ fontWeight: 700, fontSize: 15 }}>{t.title}</div>
@@ -747,7 +747,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
           <div className={`text-center border border-2 border-dark rounded-1 px-3 py-3 mt-4 ${vote.myChoice === "YES" ? "bg-success-subtle" : vote.myChoice === "NO" ? "bg-danger-subtle" : "bg-warning-subtle"}`}>
             <div className="small text-body-secondary">Twój głos</div>
             <div className={`fs-5 fw-medium ${vote.myChoice === "YES" ? "text-success" : vote.myChoice === "NO" ? "text-danger" : "text-warning-emphasis"}`}>
-              {vote.myChoice === "YES" ? "ZA" : vote.myChoice === "NO" ? "PRZECIW" : "WSTRZYMAŁEŚ SIĘ"}
+              {vote.myChoice === "YES" ? "ZA" : vote.myChoice === "NO" ? "PRZECIW" : "WSTRZYMUJĘ SIĘ"}
             </div>
             <p className="small text-body-secondary mt-1 mb-0">
               {vote.voteIsFinal ? "Głos jest ostateczny - nie można go zmienić." : "Możesz zmienić swój głos do czasu zamknięcia głosowania."}

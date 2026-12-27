@@ -113,7 +113,7 @@ export function settleConfirm(ok: boolean) {
 
 // ─── Błędy: użytkowe vs techniczne ───────────────────────────────────────────
 
-export const TECHNICAL_ERROR = "Nie udało się wykonać operacji. Spróbuj ponownie.";
+const TECHNICAL_ERROR = "Nie udało się wykonać operacji. Spróbuj ponownie.";
 
 const GENERIC_BY_STATUS: Record<number, string> = {
   400: "Nie można wykonać tej operacji - sprawdź wprowadzone dane.",
@@ -133,7 +133,7 @@ const TECHNICAL_TEXT = /^(bad request|unauthori[sz]ed|forbidden|not found|bad:|i
  * Treść z serwera pokazujemy tylko wtedy, gdy jest zwykłym zdaniem dla użytkownika (po polsku,
  * bez technicznych szczegółów); w przeciwnym razie ogólny komunikat wg statusu.
  */
-export function userErrorMessage(status: number, text: string | null | undefined): string {
+function userErrorMessage(status: number, text: string | null | undefined): string {
   if (status >= 500 || status === 0) return TECHNICAL_ERROR;
   const t = (text ?? "").trim();
   const generic = GENERIC_BY_STATUS[status] ?? TECHNICAL_ERROR;

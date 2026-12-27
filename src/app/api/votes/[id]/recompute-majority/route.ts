@@ -4,6 +4,7 @@ import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
 import { evaluateMajority } from "@/lib/majority";
+import { voteBases } from "@/lib/voteBases";
 import { z } from "zod";
 
 const schema = z.object({
@@ -36,14 +37,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const majorityKind = parsed.data.majorityKind;
   const majorityBase = parsed.data.majorityBase ?? vote.majorityBase;
 
-  const eligible = vote.resultEligibleCount ?? 0;
-  const present = vote.resultPresentCount ?? 0;
+  const bases = voteBases(vote);
   const yes = vote.resultYes ?? 0;
   const no = vote.resultNo ?? 0;
   const abstain = vote.resultAbstain ?? 0;
 
   const m = evaluateMajority(majorityKind, majorityBase, {
-    yes, no, abstain, presentCount: present, eligibleCount: eligible,
+    yes, no, abstain, presentCount: bases.present, eligibleCount: bases.fullBody,
   });
 
   await prisma.vote.update({

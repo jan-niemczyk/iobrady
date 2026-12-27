@@ -28,12 +28,12 @@ export default async function ParticipantLayout({ children }: { children: React.
               /* eslint-disable-next-line @next/next/no-img-element */
               <img src={settings.presentationLogoUrl} alt="" className="pt-brand-logo" />
             )}
-            <span className="pt-brand-name">iOBRADY</span>
-            {settings?.organizationName && (
-              <span className="pt-brand-org hidden sm:inline">{settings.organizationName}</span>
-            )}
+            <span className="pt-brand-text">
+              <span className="pt-brand-name">iOBRADY</span>
+              {settings?.organizationName && <span className="pt-brand-org">{settings.organizationName}</span>}
+            </span>
           </div>
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="pt-topbar-actions flex items-center gap-2 min-w-0">
             <span className="pt-user hidden md:inline">
               {session.user.firstName} {session.user.lastName}
             </span>

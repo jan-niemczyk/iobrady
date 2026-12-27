@@ -13,8 +13,8 @@ import { audit } from "@/lib/audit";
  * czy konto istnieje. Wygasa sama po upływie okna od najstarszej liczonej próby. Próby
  * odrzucone w trakcie blokady nie są zapisywane (H-06), więc nie przedłużają blokady.
  */
-export const WINDOW_MS = 15 * 60_000;
-export const LIMITS = { emailIp: 8, email: 30, ip: 150 } as const;
+const WINDOW_MS = 15 * 60_000;
+const LIMITS = { emailIp: 8, email: 30, ip: 150 } as const;
 
 export async function isLoginBlocked(email: string, ip: string): Promise<boolean> {
   const since = new Date(Date.now() - WINDOW_MS);

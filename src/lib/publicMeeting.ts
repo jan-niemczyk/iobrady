@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/db";
 import { formatMajority } from "@/lib/majority";
-import { comparePl } from "@/lib/sortPl";
 import type { MajorityBase, MajorityKind, VoteStatus } from "@prisma/client";
 
 /**
@@ -10,27 +9,9 @@ import type { MajorityBase, MajorityKind, VoteStatus } from "@prisma/client";
  *
  * Zasady:
  * - wyniki i rozstrzygnięcie z wartości zapisanych przy zamknięciu (logika większości i kworum systemu),
- * - obecność, prawo głosu i klub z MIGAWKI składu z chwili otwarcia głosowania (VoteRoster),
- * - głosowanie tajne: tylko „oddał / nie oddał głosu” (SecretBallotMarker), bez treści głosu
- *   i bez wyników według klubów,
+ * - wykaz imienny tylko w raporcie PDF (ten sam generator co w panelu),
  * - do przeglądarki nie trafiają identyfikatory kont ani dane operatora.
  */
-
-export type PublicPersonStatus = "YES" | "NO" | "ABSTAIN" | "VOTED" | "NOT_VOTED" | "ABSENT";
-
-export interface PublicPerson {
-  lastName: string;
-  firstName: string;
-  /** Skrót klubu / koła z migawki głosowania; null = bez przynależności. */
-  club: string | null;
-  status: PublicPersonStatus;
-  /** Formy żeńskie określeń (ustawienie osoby). */
-  female?: boolean;
-  /** Głosowanie na listę (jawne): wskazane kandydatury. */
-  selected?: string[];
-  /** Pakiet (jawny): głos przy kolejnych pozycjach (YES/NO/ABSTAIN/null). */
-  positions?: (("YES" | "NO" | "ABSTAIN") | null)[];
-}
 
 export interface PublicOptionResult {
   label: string;
@@ -78,23 +59,8 @@ export interface PublicVoteSummary {
 }
 
 export interface PublicVoteDetail extends PublicVoteSummary {
-  people: PublicPerson[];
-  /** Uczestnictwo: obecni uprawnieni w chwili OTWARCIA głosowania (migawka) i ich udział. */
-  participation: {
-    presentAtOpen: number | null;
-    votedPresentAtOpen: number;
-    notVotedPresentAtOpen: number;
-    /** Głosy osób, które w chwili otwarcia nie były oznaczone jako obecne (obecność potwierdzona później). */
-    votedJoinedLater: number;
-  } | null;
   prev: { id: string; number: number | null } | null;
   next: { id: string; number: number | null } | null;
-  /** Obecność z chwili głosowania jest zapisana (migawka składu z obecnymi). */
-  presenceKnown: boolean;
-  /** Przynależność pochodzi z migawki głosowania (a nie z bieżących danych). */
-  clubsFromSnapshot: boolean;
-  groupsEnabled: boolean;
-  clubNames: Record<string, string>;
 }
 
 export interface PublicAgendaItem {
@@ -264,97 +230,5 @@ export async function loadPublicVote(meetingId: string, voteId: string): Promise
     next: idx < all.length - 1 ? { id: all[idx + 1].id, number: all[idx + 1].number } : null,
   };
 
-  const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { groupsEnabled: true } });
-  const groupsEnabled = settings?.groupsEnabled === true;
-  const groups = groupsEnabled ? await prisma.group.findMany({ select: { name: true, shortName: true } }) : [];
-  const clubNames: Record<string, string> = {};
-  for (const g of groups) clubNames[g.shortName ?? g.name] = g.name;
-
-  // Lista osób - tylko dla zakończonych (w trakcie nie ujawniamy, kto już głosował w widoku publicznym).
-  if (v.status !== "CLOSED") {
-    return { ...summary, ...nav, people: [], participation: null, presenceKnown: false, clubsFromSnapshot: false, groupsEnabled, clubNames };
-  }
-
-  const roster = await prisma.voteRoster.findMany({ where: { voteId: v.id, hasVotingRight: true }, orderBy: { order: "asc" } });
-  const presenceKnown = v.type === "QUORUM" || roster.some((r) => r.present);
-  const secret = v.visibility === "SECRET";
-
-  // Kto oddał głos: jawne - karty z wyborem; tajne - anonimowe znaczniki (bez treści głosu).
-  const ballots = secret || v.type === "QUORUM"
-    ? []
-    : await prisma.ballot.findMany({ where: { voteId: v.id }, select: { userId: true, choice: true, selections: { select: { optionId: true, choice: true } } } });
-  const ballotByUser = new Map(ballots.filter((b) => b.userId).map((b) => [b.userId as string, b]));
-  const votedIds = new Set<string>(
-    secret
-      ? (await prisma.secretBallotMarker.findMany({ where: { voteId: v.id }, select: { userId: true } })).map((m) => m.userId)
-      : v.type === "QUORUM"
-        ? (await prisma.ballot.findMany({ where: { voteId: v.id }, select: { userId: true } })).map((b) => b.userId).filter((x): x is string => !!x)
-        : ballots.map((b) => b.userId).filter((x): x is string => !!x),
-  );
-  const optionLabel = new Map(v.options.map((o) => [o.id, o.label]));
-
-  let clubsFromSnapshot = true;
-  let base: { userId: string | null; lastName: string; firstName: string; club: string | null; present: boolean | null }[];
-  if (roster.length > 0) {
-    base = roster.map((r) => ({ userId: r.userId, lastName: r.lastName, firstName: r.firstName, club: r.clubShort ?? null, present: presenceKnown ? r.present : null }));
-  } else {
-    // Starsze głosowania bez migawki: skład bieżący, przynależność bieżąca (oznaczona w widoku).
-    clubsFromSnapshot = false;
-    const parts = await prisma.meetingParticipant.findMany({
-      where: { meetingId, hasVotingRight: true },
-      include: { user: { select: { firstName: true, lastName: true, group: { select: { name: true, shortName: true } } } } },
-    });
-    base = parts.map((p) => ({ userId: p.userId, lastName: p.user.lastName, firstName: p.user.firstName, club: p.user.group ? (p.user.group.shortName ?? p.user.group.name) : null, present: null }));
-  }
-
-  const femaleIds = new Set((await prisma.user.findMany({
-    where: { id: { in: base.map((p) => p.userId).filter((x): x is string => !!x) }, femaleForms: true },
-    select: { id: true },
-  })).map((u) => u.id));
-
-  const people: PublicPerson[] = base.map((p) => {
-    const voted = !!p.userId && votedIds.has(p.userId);
-    const person: PublicPerson = { lastName: p.lastName, firstName: p.firstName, club: groupsEnabled ? p.club : null, status: "NOT_VOTED", female: !!p.userId && femaleIds.has(p.userId) };
-    if (v.type === "QUORUM") {
-      person.status = voted ? "VOTED" : "NOT_VOTED";
-    } else if (!voted) {
-      person.status = p.present === false ? "ABSENT" : "NOT_VOTED";
-    } else if (secret) {
-      person.status = "VOTED";
-    } else {
-      const b = ballotByUser.get(p.userId as string);
-      if (v.type === "STANDARD") {
-        person.status = b?.choice === "YES" ? "YES" : b?.choice === "NO" ? "NO" : b?.choice === "ABSTAIN" ? "ABSTAIN" : "VOTED";
-      } else if (v.type === "LIST") {
-        person.status = "VOTED";
-        person.selected = (b?.selections ?? []).map((s) => optionLabel.get(s.optionId) ?? "").filter(Boolean);
-      } else {
-        person.status = "VOTED";
-        person.positions = v.options.map((o) => {
-          const c = b?.selections.find((s) => s.optionId === o.id)?.choice;
-          return c === "YES" || c === "NO" || c === "ABSTAIN" ? c : null;
-        });
-      }
-    }
-    return person;
-  });
-  people.sort((a, b) => comparePl(a.lastName, b.lastName) || comparePl(a.firstName, b.firstName));
-
-  // Uczestnictwo względem migawki z chwili otwarcia (bez mieszania z bieżącą obecnością).
-  // Liczba „obecnych uprawnionych" zapisana przy otwarciu nie obejmuje osób, które potwierdziły
-  // obecność później - ich głosy liczymy osobno, żeby podsumowanie zgadzało się z listą imienną.
-  let participation: PublicVoteDetail["participation"] = null;
-  if (v.type !== "QUORUM" && presenceKnown) {
-    let votedPresentAtOpen = 0, notVotedPresentAtOpen = 0, votedJoinedLater = 0;
-    for (const p of base) {
-      const voted = !!p.userId && votedIds.has(p.userId);
-      if (p.present) { if (voted) votedPresentAtOpen++; else notVotedPresentAtOpen++; }
-      else if (voted) votedJoinedLater++;
-    }
-    participation = { presentAtOpen: v.resultPresentCount ?? null, votedPresentAtOpen, notVotedPresentAtOpen, votedJoinedLater };
-  }
-
-  // Bez rzeczywiście skonfigurowanych klubów w danych głosowania - bez kolumn i zestawień klubowych.
-  const hasClubs = groupsEnabled && people.some((p) => !!p.club);
-  return { ...summary, ...nav, people, participation, presenceKnown, clubsFromSnapshot, groupsEnabled: hasClubs, clubNames };
+  return { ...summary, ...nav };
 }

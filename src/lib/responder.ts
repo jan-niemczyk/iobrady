@@ -17,7 +17,7 @@ export async function requireResponder(user: { id: string; role: string }) {
 }
 
 /** Adresaci sprawy przypisani temu kontu i już przekazani; pusta lista = brak dostępu. */
-export async function myAddressees(userId: string, caseId: string) {
+async function myAddressees(userId: string, caseId: string) {
   return prisma.inquiryAddressee.findMany({ where: { caseId, responderUserId: userId, forwardedAt: { not: null }, case: { status: { not: "DRAFT" } } } });
 }
 

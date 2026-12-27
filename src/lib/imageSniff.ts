@@ -28,4 +28,3 @@ export function sniffImage(buf: Buffer, allowSvg: boolean): ImageKind | null {
   return null;
 }
 
-export const IMAGE_MIME: Record<ImageKind, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", svg: "image/svg+xml" };

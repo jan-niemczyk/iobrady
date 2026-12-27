@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/db";
-import { EMPTY_CONTENT, meetingNumberValue, normalizeContent, plDate, plTime, toRoman, type NoticeAgendaItem, type NoticeContent } from "@/lib/noticeText";
+import { meetingNumberValue, normalizeContent, plDate, plTime, toRoman, type NoticeAgendaItem, type NoticeContent } from "@/lib/noticeText";
 
 /** Zawiadomienia - funkcje serwera wspólne dla API i stron. */
 
-export function agendaFromMeeting(items: { id: string; number: string; title: string; isSubItem: boolean; unnumbered: boolean }[]): NoticeAgendaItem[] {
+function agendaFromMeeting(items: { id: string; number: string; title: string; isSubItem: boolean; unnumbered: boolean }[]): NoticeAgendaItem[] {
   return items.map((a) => ({ key: a.id, number: a.unnumbered ? "" : a.number, title: a.title, level: a.isSubItem ? 1 : 0, unnumbered: a.unnumbered }));
 }
 
@@ -64,4 +64,3 @@ export function contentFromTemplate(raw: unknown): NoticeContent {
   return { ...c, letterDate: today };
 }
 
-export { EMPTY_CONTENT };

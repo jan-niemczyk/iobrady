@@ -94,14 +94,6 @@ export function markOnlineGlobal(userId: string): void {
   globalPresence.set(userId, Date.now());
 }
 
-export function isOnlineGlobal(userId: string): boolean {
-  const ts = globalPresence.get(userId);
-  if (ts == null) return false;
-  if (Date.now() - ts < PRESENCE_TTL) return true;
-  globalPresence.delete(userId);
-  return false;
-}
-
 export function getOnlineGlobalIds(): string[] {
   const now = Date.now();
   const ids: string[] = [];

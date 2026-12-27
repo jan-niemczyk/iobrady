@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ParticipantMeeting } from "@/lib/participantMeeting";
 import { MyAgendaItemNote } from "@/components/participant/MyAgendaItemNote";
 import { VoteResultsView } from "@/components/participant/VoteResultsView";
@@ -58,7 +59,58 @@ function ItemStatus({ it, current }: { it: Item; current: boolean }) {
  * z materiałami, głosowaniami i prywatną notatką po prawej. Telefon: jedna kolumna. Bieżący punkt
  * jest oznaczony, ale strona nie przewija się do niego sama - służy do tego przycisk.
  */
+/**
+ * Stan posiedzenia na żywo: przy zdarzeniu z serwera odświeża dane strony (bieżący punkt, statusy,
+ * wyniki) bez przewijania i bez ruszania fokusu, a także sprawdza, czy trwa głosowanie, w którym
+ * radny może jeszcze oddać głos.
+ */
+function useLiveMeeting(meetingId: string, live: boolean) {
+  const router = useRouter();
+  const [openVotes, setOpenVotes] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!live) { setOpenVotes([]); return; }
+    let stopped = false;
+    let es: EventSource | null = null;
+    let reconnect: ReturnType<typeof setTimeout> | null = null;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const checkVotes = async () => {
+      try {
+        const r = await fetch("/api/me/active-votes", { cache: "no-store" });
+        if (!r.ok || stopped) return;
+        const j = await r.json() as { votes: { meetingId: string; vote: { id: string; title: string; alreadyVoted: boolean } }[] };
+        setOpenVotes(j.votes.filter((x) => x.meetingId === meetingId && !x.vote.alreadyVoted).map((x) => ({ id: x.vote.id, title: x.vote.title })));
+      } catch { /* brak sieci - kolejna próba przy następnym sprawdzeniu */ }
+    };
+    // Kilka zdarzeń naraz (np. napływające głosy) daje jedno odświeżenie.
+    const onEvent = () => {
+      checkVotes();
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => { refreshTimer = null; if (!stopped) router.refresh(); }, 1500);
+    };
+    const connect = () => {
+      es = new EventSource(`/api/meetings/${meetingId}/stream`);
+      es.onmessage = onEvent;
+      es.onerror = () => { es?.close(); if (!stopped) reconnect = setTimeout(connect, 3000); };
+    };
+    connect();
+    checkVotes();
+    const poll = setInterval(onEvent, 10000);
+    const onVis = () => { if (document.visibilityState === "visible") onEvent(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stopped = true;
+      es?.close();
+      if (reconnect) clearTimeout(reconnect);
+      if (refreshTimer) clearTimeout(refreshTimer);
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [meetingId, live, router]);
+  return openVotes;
+}
+
 export function MeetingPageClient({ m, publicOrigin }: { m: ParticipantMeeting; publicOrigin: string | null }) {
+  const openVotes = useLiveMeeting(m.id, m.live);
   const [results, setResults] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -84,7 +136,17 @@ export function MeetingPageClient({ m, publicOrigin }: { m: ParticipantMeeting; 
   };
 
   return (
-    <div className="pt-page pt-mtg">
+    <div className={`pt-page pt-mtg${openVotes.length ? " has-vote-alert" : ""}`}>
+      <div role="status" aria-live="assertive" className="sr-only">{openVotes.length ? `Trwa głosowanie: ${openVotes[0].title}` : ""}</div>
+      {openVotes.length > 0 && (
+        <div className="pt-vote-alert">
+          <div className="pt-vote-alert-text">
+            <span className="pt-vote-alert-kicker">Trwa głosowanie</span>
+            <span className="pt-vote-alert-title">{openVotes[0].title}</span>
+          </div>
+          <a className="pt-btn pt-vote-alert-btn" href={`/session?m=${m.id}`}>Przejdź do głosowania</a>
+        </div>
+      )}
       <header className="pt-mtg-header">
         {m.organization && <div className="pt-kicker pt-mtg-org">{m.organization}</div>}
         <h1 className="pt-h1">{m.name}</h1>

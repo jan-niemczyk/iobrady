@@ -544,22 +544,22 @@ model Meeting {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  participants     MeetingParticipant[]
-  agenda           AgendaItem[]         @relation("MeetingAgenda")
-  votes            Vote[]
-  messages         Message[]            @relation("MeetingMessages")
-  speakerLists     SpeakerList[]
-  attendanceChecks AttendanceCheck[]
-  auditLogs        AuditLog[]
-  attachments      Attachment[]
-  emailLogs        EmailLog[]
-  orgUnits         MeetingOrgUnit[]
-  attendanceEvents AttendanceEvent[]
-  attendanceNotes  AttendanceNote[]
-  notices          Notice[]
-  inquiries        InquiryCase[]
+  participants      MeetingParticipant[]
+  agenda            AgendaItem[]         @relation("MeetingAgenda")
+  votes             Vote[]
+  messages          Message[]            @relation("MeetingMessages")
+  speakerLists      SpeakerList[]
+  attendanceChecks  AttendanceCheck[]
+  auditLogs         AuditLog[]
+  attachments       Attachment[]
+  emailLogs         EmailLog[]
+  orgUnits          MeetingOrgUnit[]
+  attendanceEvents  AttendanceEvent[]
+  attendanceNotes   AttendanceNote[]
+  notices           Notice[]
+  inquiries         InquiryCase[]
   /// Miejsce posiedzenia (zawiadomienia, nagłówek strony radnego).
-  location         String?
+  location          String?
   /// Formy odmienione do pism (zawiadomienia): nazwa w bierniku („zwołuję XX Sesję...”), miejsce w miejscowniku („w Sali obrad”).
   nameInflected     String?
   locationInflected String?
@@ -838,15 +838,21 @@ model Vote {
   resultPublishedAt DateTime? // [deprecated] BR-1 - nieużywane, dane historyczne
 
   // zliczone wyniki (snapshot po zamknięciu) - dla szybkiego dostępu/raportów
-  resultEligibleCount Int? // liczba uprawnionych
-  resultPresentCount  Int? // liczba obecnych uprawnionych
-  resultCastCount     Int? // liczba oddanych głosów
-  resultYes           Int?
-  resultNo            Int?
-  resultAbstain       Int?
-  resultInvalid       Int? // głosy nieważne (tajne: przycisk OBECNY)
-  resultPassed        Boolean?
-  resultQuorumMet     Boolean?
+  resultEligibleCount   Int? // liczba uprawnionych
+  /// Pełny skład z chwili otwarcia: uczestnicy z prawem głosu przed wyłączeniami z tego głosowania.
+  resultFullBodyCount   Int?
+  /// Obecni z pełnego składu w chwili otwarcia (także osoby wyłączone z tego głosowania).
+  resultFullBodyPresent Int?
+  /// Czy wyłączenia z tego głosowania pomniejszają pełny skład, liczbę obecnych i podstawę kworum.
+  exclusionsReduceBase  Boolean  @default(false)
+  resultPresentCount    Int? // liczba obecnych uprawnionych
+  resultCastCount       Int? // liczba oddanych głosów
+  resultYes             Int?
+  resultNo              Int?
+  resultAbstain         Int?
+  resultInvalid         Int? // głosy nieważne (tajne: przycisk OBECNY)
+  resultPassed          Boolean?
+  resultQuorumMet       Boolean?
 
   // ── GŁOSOWANIE TAJNE ──────────────────────────────────────────────
   // Dla tajnych NIE zapisujemy pojedynczych ballotów z wyborem.
@@ -895,16 +901,18 @@ model SecretBallotMarker {
 // Dzięki temu ekrany historycznych głosowań pokazują skład z tamtej chwili,
 // nawet jeśli później dodano/usunięto uczestników posiedzenia.
 model VoteRoster {
-  id             String  @id @default(cuid())
-  voteId         String
-  vote           Vote    @relation(fields: [voteId], references: [id], onDelete: Cascade)
-  userId         String? // referencja pomocnicza (może być null po usunięciu konta)
-  lastName       String
-  firstName      String
-  clubShort      String?
-  hasVotingRight Boolean @default(true)
-  present        Boolean @default(false) // czy obecny w chwili otwarcia
-  order          Int // kolejność (posortowana po polsku przy zapisie)
+  id               String  @id @default(cuid())
+  voteId           String
+  vote             Vote    @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  userId           String? // referencja pomocnicza (może być null po usunięciu konta)
+  lastName         String
+  firstName        String
+  clubShort        String?
+  hasVotingRight   Boolean @default(true)
+  present          Boolean @default(false) // czy obecny w chwili otwarcia
+  /// Wyłączony z tego głosowania (hasVotingRight = false z powodu wyłączenia, a nie braku prawa głosu).
+  excludedFromVote Boolean @default(false)
+  order            Int // kolejność (posortowana po polsku przy zapisie)
 
   @@index([voteId])
 }

@@ -51,7 +51,7 @@ export default async function DashboardPage() {
         ) : (
           <div className="d-flex flex-column gap-2">
             {active.map((m) => (
-              <Link key={m.id} href={`/meetings/${m.id}`} className="card text-decoration-none text-body" style={{ borderLeft: "4px solid var(--bs-danger)" }}>
+              <Link key={m.id} href={`/meetings/${m.id}`} className="card text-decoration-none text-body" style={{ borderColor: "var(--bs-danger)" }}>
                 <div className="card-body d-flex align-items-center justify-content-between flex-wrap gap-3">
                   <div className="min-w-0">
                     <span className="badge badge-live mb-1">{MEETING_STATUS_LABEL[m.status]}</span>

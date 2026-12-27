@@ -5,7 +5,7 @@ import { safeErrorText } from "@/lib/logSafe";
  * Odpowiedzi błędów bez szczegółów technicznych (SA-10): klient dostaje krótki komunikat
  * po polsku, szczegóły (walidacja, wyjątki bazy) trafiają wyłącznie do logu serwera.
  */
-export function badRequest(message = "Nieprawidłowe dane żądania.", detail?: unknown) {
+function badRequest(message = "Nieprawidłowe dane żądania.", detail?: unknown) {
   if (detail !== undefined) console.warn("[400]", message, detail instanceof Error ? detail.message : JSON.stringify(detail).slice(0, 2000));
   return new NextResponse(message, { status: 400 });
 }

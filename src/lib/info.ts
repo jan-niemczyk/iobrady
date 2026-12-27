@@ -11,8 +11,6 @@ import type { Prisma } from "@prisma/client";
  * Odczyt dotyczy konkretnej wersji treści i zapisuje się wyłącznie przy otwarciu treści.
  */
 
-export { INFO_KIND_LABEL, INFO_STATUS_LABEL, INFO_CATEGORIES } from "@/lib/infoLabels";
-
 export type InfoLink = { label: string; url: string };
 
 export function normalizeLinks(raw: unknown): InfoLink[] {
@@ -28,7 +26,7 @@ export function normalizeLinks(raw: unknown): InfoLink[] {
 }
 
 /** Aktywne członkostwa w grupach organizacyjnych w danej chwili. */
-export async function activeOrgUnitIds(userId: string, at = new Date()): Promise<string[]> {
+async function activeOrgUnitIds(userId: string, at = new Date()): Promise<string[]> {
   const rows = await prisma.orgUnitMember.findMany({
     where: {
       userId, orgUnit: { active: true },

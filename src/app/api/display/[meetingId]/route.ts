@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
 import { resolveBoardLogo } from "@/lib/board";
 import { secretTallyHidden } from "@/lib/secretTally";
+import { majorityThreshold, voteBases } from "@/lib/voteBases";
 import { canViewDisplay, presentedDisplayToken } from "@/lib/displayAccess";
 import { getDisplayCache, setDisplayCache } from "@/lib/displayCache";
 import { appVersion } from "@/lib/appVersion";
@@ -188,20 +189,6 @@ async function buildDisplayPayload(meetingId: string) {
     ? m.speakerLists.find((sl) => sl.agendaItemId === m.currentAgendaItemId)
     : null;
 
-  const computeThreshold = (kind: string, base: string, eligible: number, present: number, cast: number): number | null => {
-    // Baza
-    const N = base === "OF_FULL_BODY" ? eligible
-      : base === "OF_PRESENT" ? present
-      : cast; // OF_VOTERS (głosujący)
-    if (N <= 0) return null;
-    switch (kind) {
-      case "SIMPLE": return null; // zwykła: ZA > PRZECIW; nie ma stałego progu liczbowego
-      case "ABSOLUTE": return Math.floor(N / 2) + 1; // pierwsza liczba całkowita >= N/2 + 1
-      case "QUALIFIED_TWO_THIRDS": return Math.ceil((2 * N) / 3);
-      case "QUALIFIED_THREE_FIFTHS": return Math.ceil((3 * N) / 5);
-      default: return null;
-    }
-  };
 
   // Wyniki pakietu per pozycja. Jawne w trakcie - z bieżących ballotów (głosowanie jawne jest jawne),
   // po zamknięciu - snapshoty result*. Tajne: rozkład dopiero po ZAMKNIĘCIU (SA-01) - wcześniej
@@ -250,7 +237,10 @@ async function buildDisplayPayload(meetingId: string) {
     const counts = (v as { _count?: { ballots: number; secretMarkers: number } })._count;
     // Liczba oddanych na żywo: tajne → markery, jawne → ballots. Po zamknięciu → snapshot.
     const liveCast = isSecret ? (counts?.secretMarkers ?? 0) : (counts?.ballots ?? 0);
-    const cast = v.status === "OPEN" ? liveCast : (v.resultCastCount ?? 0);
+    // Licznik „Oddało głos” wyłączony: w trakcie głosowania ekran nie dostaje liczby oddanych głosów
+    // (także w tajnym), żeby nie dało się jej odtworzyć z odpowiedzi.
+    const castHidden = v.status === "OPEN" && !m.displayShowCastCount;
+    const cast = v.status === "OPEN" ? (castHidden ? 0 : liveCast) : (v.resultCastCount ?? 0);
     // Wyniki ZA/PRZECIW/WSTRZ: snapshot result* (ustawiany przy zamknięciu). Jawne w trakcie
     // pokazują wyniki z ballotów po stronie klienta. Tajne: rozkład dopiero po zamknięciu (SA-01).
     const hidden = secretTallyHidden(v);
@@ -268,10 +258,12 @@ async function buildDisplayPayload(meetingId: string) {
       resultNo: hidden ? 0 : (v.resultNo ?? 0),
       resultAbstain: hidden ? 0 : (v.resultAbstain ?? 0),
       resultCastCount: cast,
+      castHidden,
       resultPassed: hidden ? null : ((v as { resultPassed: boolean | null }).resultPassed ?? null),
       majorityKind: v.majorityKind,
       majorityBase: v.majorityBase,
-      majorityThreshold: computeThreshold(v.majorityKind, v.majorityBase, eligible, present, cast),
+      majorityThreshold: majorityThreshold(v.majorityKind, v.majorityBase,
+        voteBases({ ...v, resultEligibleCount: eligible, resultPresentCount: present }), cast),
       options: "options" in v
         ? (v.options as { label: string; resultCount: number | null }[]).map((o) => ({
             label: o.label, count: hidden ? 0 : (o.resultCount ?? 0),

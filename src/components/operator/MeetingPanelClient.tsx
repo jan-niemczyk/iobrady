@@ -1982,6 +1982,7 @@ function VoteComposerModal({
   // Tryb planowania domyślnie NIE otwiera od razu - operator uruchamia ręcznie
   const [openImmediately, setOpenImmediately] = useState(mode !== "plan" && !isEdit);
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
+  const [exclusionsReduceBase, setExclusionsReduceBase] = useState(false);
   const [showExclusions, setShowExclusions] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2020,6 +2021,7 @@ function VoteComposerModal({
           contextLabel: itemId === "" ? (contextLabel.trim() || null) : null,
           agendaItemId: itemId || null,
           openImmediately: excludedIds.length > 0 ? false : openImmediately,
+          exclusionsReduceBase: excludedIds.length > 0 && exclusionsReduceBase,
         };
     if (type === "LIST") {
       const opts = options.map((o) => o.trim()).filter(Boolean);
@@ -2324,6 +2326,12 @@ function VoteComposerModal({
                           </label>
                         );
                       })}
+                    </div>
+                  )}
+                  {excludedIds.length > 0 && (
+                    <div className="form-check mt-2">
+                      <input className="form-check-input" type="checkbox" id="vc-excl-base" checked={exclusionsReduceBase} onChange={(e) => setExclusionsReduceBase(e.target.checked)} />
+                      <label className="form-check-label" htmlFor="vc-excl-base">Wyłączeni pomniejszają pełny skład, liczbę obecnych i podstawę kworum</label>
                     </div>
                   )}
                 </div>

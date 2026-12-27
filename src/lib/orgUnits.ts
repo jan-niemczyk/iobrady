@@ -3,18 +3,10 @@ import { prisma } from "@/lib/db";
 
 /** Grupy organizacyjne (organy, komisje, zespoły) - wspólne funkcje serwera. */
 
-export const ORG_UNIT_KIND_LABEL: Record<string, string> = {
-  UNCLASSIFIED: "Bez klasyfikacji",
-  BODY: "Organ",
-  COMMITTEE: "Komisja",
-  TEAM: "Zespół",
-  OTHER: "Inna grupa",
-};
-
 type Tx = Prisma.TransactionClient | typeof prisma;
 
 /** Czy członkostwo obejmuje dzień `at` (puste granice okresu - bez ograniczenia z tej strony). */
-export function memberActiveAt(m: { validFrom: Date | null; validTo: Date | null }, at: Date): boolean {
+function memberActiveAt(m: { validFrom: Date | null; validTo: Date | null }, at: Date): boolean {
   if (m.validFrom && m.validFrom.getTime() > at.getTime()) return false;
   if (m.validTo && endOfDay(m.validTo).getTime() < at.getTime()) return false;
   return true;

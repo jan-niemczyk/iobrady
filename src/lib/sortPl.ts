@@ -10,10 +10,3 @@ export function comparePl(a: string, b: string): number {
   return collator.compare(a ?? "", b ?? "");
 }
 
-/** Sortuje po nazwisku, potem imieniu (po polsku). */
-export function sortByName<T extends { lastName?: string; firstName?: string }>(arr: T[]): T[] {
-  return [...arr].sort((a, b) => {
-    const byLast = comparePl(a.lastName ?? "", b.lastName ?? "");
-    return byLast !== 0 ? byLast : comparePl(a.firstName ?? "", b.firstName ?? "");
-  });
-}
