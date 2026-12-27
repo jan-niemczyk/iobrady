@@ -21,6 +21,8 @@ interface Point {
   presenter: string | null; committee: string | null;
   openTime: string | null; closeTime: string | null;
   discussion: string[]; entries: PointEntry[];
+  /** Dyskusja łączna: oznaczenie punktów; przy punktach niebędących prowadzącym - odesłanie. */
+  joint?: { label: string; isLead: boolean; leadRef: string } | null;
 }
 type Block =
   | { kind: "point"; point: Point }
@@ -160,7 +162,11 @@ function pdfContent(data: ProtocolData, withVotes: boolean): Record<string, unkn
     if (block.kind === "point") {
       const p = block.point;
       c.push(pdfPointHeader(p));
-      if (p.discussion.length > 0)
+      if (p.joint && !p.joint.isLead)
+        c.push({ text: `Dyskusja łączna (${p.joint.label}) - opis przy ${p.joint.leadRef}.`, fontSize: FS - 1, margin: [30, 2, 0, 2] });
+      else if (p.joint && p.joint.isLead)
+        c.push({ text: [{ text: `Dyskusja łączna (${p.joint.label}). `, bold: true }, ...(p.discussion.length > 0 ? [{ text: "Głos zabrali: ", bold: true }, { text: p.discussion.join(", ") }] : [])], fontSize: FS - 1, margin: [30, 2, 0, 2] });
+      else if (p.discussion.length > 0)
         c.push({ text: [{ text: "W dyskusji głos zabrali: ", bold: true }, { text: p.discussion.join(", ") }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
       for (const e of p.entries) c.push(pdfEntry(e));
     } else {
@@ -255,7 +261,11 @@ async function buildDocx(data: ProtocolData, withVotes: boolean) {
     if (block.kind === "point") {
       const p = block.point;
       pointHeading(p);
-      if (p.discussion.length > 0)
+      if (p.joint && !p.joint.isLead)
+        children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Dyskusja łączna (${p.joint.label}) - opis przy ${p.joint.leadRef}.`)] }));
+      else if (p.joint && p.joint.isLead)
+        children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Dyskusja łączna (${p.joint.label}). `, { bold: true }), ...(p.discussion.length > 0 ? [run("Głos zabrali: ", { bold: true }), run(p.discussion.join(", "))] : [])] }));
+      else if (p.discussion.length > 0)
         children.push(new Paragraph({ indent: { left: 720 }, children: [run("W dyskusji głos zabrali: ", { bold: true }), run(p.discussion.join(", "))] }));
       for (const e of p.entries) docxEntry(children, e, docx, run);
     } else {

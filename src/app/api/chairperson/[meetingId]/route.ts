@@ -3,6 +3,7 @@ import { canManageMeeting } from "@/lib/canManage";
 import { prisma } from "@/lib/db";
 import { evaluateQuorum } from "@/lib/quorum";
 import { comparePl } from "@/lib/sortPl";
+import { discussionItemId } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -66,8 +67,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
   const lastClosedVote = m.votes.find((v) => v.status === "CLOSED") ?? null;
 
   // Lista mówców dla aktualnego punktu
-  const activeSpeakerList = m.currentAgendaItemId
-    ? m.speakerLists.find((sl) => sl.agendaItemId === m.currentAgendaItemId)
+  // Dyskusja łączna: lista mówców punktu prowadzącego.
+  const curItem = m.currentAgendaItemId ? await prisma.agendaItem.findUnique({ where: { id: m.currentAgendaItemId }, select: { id: true, discussionLeadId: true } }) : null;
+  const activeSpeakerList = curItem
+    ? m.speakerLists.find((sl) => sl.agendaItemId === discussionItemId(curItem))
     : null;
 
   // Wszystkie głosowania przypisane do aktualnego punktu

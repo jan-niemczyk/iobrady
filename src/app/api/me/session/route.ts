@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { groupOfItem, jointGroups } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
 import { MeetingStatus } from "@prisma/client";
 import { meetingNameWithDate } from "@/lib/meetingName";
@@ -45,6 +46,17 @@ export async function GET(req: Request) {
   if (!active) return NextResponse.json({ activeVote: null, attendance: null });
 
   const appSettings = await prisma.settings.findUnique({ where: { id: "singleton" } });
+
+  // Dyskusja łączna: bieżący punkt korzysta z listy mówców punktu prowadzącego, a materiały
+  // obejmują wszystkie punkty grupy (rozdz. 8).
+  const cur = active.meeting.currentAgendaItem;
+  const joint = cur ? groupOfItem(await jointGroups(prisma, active.meetingId), cur.id) : null;
+  if (cur && cur.discussionLeadId) {
+    cur.speakerList = await prisma.speakerList.findUnique({
+      where: { agendaItemId: cur.discussionLeadId },
+      include: { entries: { include: { user: true }, orderBy: { order: "asc" } } },
+    });
+  }
 
   // czy bieżący użytkownik już oddał głos w aktywnym głosowaniu
   const open = active.meeting.votes[0] ?? null;
@@ -122,7 +134,7 @@ export async function GET(req: Request) {
   // radny będący uczestnikiem posiedzenia widzi pliki oznaczone jako widoczne dla uczestników.
   const currentItemAttachments = active.meeting.currentAgendaItemId
     ? await prisma.attachment.findMany({
-        where: { agendaItemId: active.meeting.currentAgendaItemId, meetingId: active.meetingId, visibleToParticipants: true },
+        where: { agendaItemId: { in: joint ? joint.items.map((i) => i.id) : [active.meeting.currentAgendaItemId] }, meetingId: active.meetingId, visibleToParticipants: true },
         orderBy: { createdAt: "asc" },
         select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
       })
@@ -197,7 +209,10 @@ export async function GET(req: Request) {
     attendance: active.attendance?.status ?? null,
     attendanceOpen: active.meeting.attendanceOpen,
     currentAgendaItem: active.meeting.currentAgendaItem
-      ? { number: active.meeting.currentAgendaItem.number, title: active.meeting.currentAgendaItem.title, attachments: currentItemAttachments }
+      ? {
+          number: active.meeting.currentAgendaItem.number, title: active.meeting.currentAgendaItem.title, attachments: currentItemAttachments,
+          joint: joint ? { label: joint.label, items: joint.items.map((i) => ({ number: i.unnumbered ? null : i.number, title: i.title })) } : null,
+        }
       : null,
     speakerList: active.meeting.currentAgendaItem?.speakerList
       ? {

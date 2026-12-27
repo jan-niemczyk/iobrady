@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { groupOfItem, groupsOf } from "@/lib/jointLabel";
 import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
 import { formatPlDate } from "@/lib/meetingName";
@@ -238,6 +239,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     return entries.map(({ t: _t, ...rest }) => rest);
   }
 
+  // Dyskusja łączna: opis raz przy punkcie prowadzącym (z oznaczeniem punktów), przy pozostałych
+  // punktach grupy odesłanie; głosowania zostają przy właściwych punktach.
+  const jointGs = groupsOf(mtg.agenda.map((a) => ({ id: a.id, number: a.number, title: a.title, order: a.order, unnumbered: a.unnumbered, discussionLeadId: a.discussionLeadId })));
   const points = visibleAgenda.map((a) => ({
     number: a.number,
     title: a.title,
@@ -247,6 +251,12 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     openTime: a.startedAt ? formatTime(a.startedAt) : null,
     closeTime: a.completedAt ? formatTime(a.completedAt) : null,
     discussion: discussionByItem.get(a.id) ?? [],
+    joint: (() => {
+      const g = groupOfItem(jointGs, a.id);
+      if (!g) return null;
+      const lead = g.items[0];
+      return { label: g.label, isLead: lead.id === a.id, leadRef: lead.unnumbered ? lead.title : `pkt ${lead.number}` };
+    })(),
     entries: entriesFor(a.id),
   }));
 

@@ -54,7 +54,11 @@ interface InitialState {
   isInvitedGuest: boolean;
   attendance: AttendanceStatus | null;
   attendanceOpen: boolean;
-  currentAgendaItem: { number: string; title: string; attachments?: AgendaAttachment[] } | null;
+  currentAgendaItem: {
+    number: string; title: string; attachments?: AgendaAttachment[];
+    /** Dyskusja łączna: oznaczenie i punkty grupy (tytuły osobno). */
+    joint?: { label: string; items: { number: string | null; title: string }[] } | null;
+  } | null;
   openMeetings?: { meetingId: string; name: string; number: string; hasVotingRight: boolean }[];
 }
 
@@ -386,11 +390,25 @@ export function ParticipantSessionClient({ initial }: { initial: InitialState })
       {state.currentAgendaItem && (
         <section className="pt-panel">
           <div className="pt-panel-body">
-            <div className="pt-label mb-1">Rozpatrywany punkt</div>
-            <div className="flex items-baseline gap-3">
-              <span className="num pt-muted" style={{ fontSize: 15 }}>{state.currentAgendaItem.number}</span>
-              <span style={{ fontSize: 19, lineHeight: 1.3, fontWeight: 500 }}>{state.currentAgendaItem.title}</span>
-            </div>
+            {state.currentAgendaItem.joint ? (
+              <>
+                <div className="pt-label mb-1">Dyskusja łączna: {state.currentAgendaItem.joint.label}</div>
+                {state.currentAgendaItem.joint.items.map((it, i) => (
+                  <div key={i} className="flex items-baseline gap-3">
+                    <span className="num pt-muted" style={{ fontSize: 15 }}>{it.number ?? "-"}</span>
+                    <span style={{ fontSize: 17, lineHeight: 1.3, fontWeight: 500 }}>{it.title}</span>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <>
+                <div className="pt-label mb-1">Rozpatrywany punkt</div>
+                <div className="flex items-baseline gap-3">
+                  <span className="num pt-muted" style={{ fontSize: 15 }}>{state.currentAgendaItem.number}</span>
+                  <span style={{ fontSize: 19, lineHeight: 1.3, fontWeight: 500 }}>{state.currentAgendaItem.title}</span>
+                </div>
+              </>
+            )}
             {(state.currentAgendaItem.attachments?.length ?? 0) > 0 && (
               <ItemAttachments attachments={state.currentAgendaItem.attachments!} />
             )}

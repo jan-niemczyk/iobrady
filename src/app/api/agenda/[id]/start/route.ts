@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
+import { discussionItemId } from "@/lib/jointDiscussion";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -38,7 +39,12 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
 
     // Zegar dyskusji w trybie "na punkt" (PER_AGENDA_ITEM, domyślny) zeruje się przy zmianie punktu
     // - łączny czas i pule klubów liczone są od nowa. Tryb "całe posiedzenie" sumuje dalej.
-    if (item.meeting.currentAgendaItemId !== item.id && item.meeting.discussionClockScope === "PER_AGENDA_ITEM") {
+    // Dyskusja łączna: przejście między punktami jednej grupy nie zeruje wspólnego licznika.
+    const prev = item.meeting.currentAgendaItemId
+      ? await tx.agendaItem.findUnique({ where: { id: item.meeting.currentAgendaItemId }, select: { id: true, discussionLeadId: true } })
+      : null;
+    const sameDiscussion = !!prev && discussionItemId(prev) === discussionItemId(item);
+    if (item.meeting.currentAgendaItemId !== item.id && !sameDiscussion && item.meeting.discussionClockScope === "PER_AGENDA_ITEM") {
       await tx.meeting.update({
         where: { id: item.meetingId },
         data: { discussionElapsedSec: 0, discussionRunningSince: null },
@@ -48,7 +54,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
 
     // Auto-otwieranie listy mówców dla tego punktu (gdy operator włączył opcję w ustawieniach posiedzenia).
     if (item.meeting.autoOpenSpeakerList) {
-      const existing = await tx.speakerList.findUnique({ where: { agendaItemId: item.id } });
+      const existing = await tx.speakerList.findUnique({ where: { agendaItemId: discussionItemId(item) } });
       if (existing) {
         await tx.speakerList.update({
           where: { id: existing.id },
@@ -58,7 +64,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
         await tx.speakerList.create({
           data: {
             meetingId: item.meetingId,
-            agendaItemId: item.id,
+            agendaItemId: discussionItemId(item),
             defaultTimeLimitSec: item.speechLimitSec ?? null, // planowany limit punktu
             selfSignupEnabled: true,
             visibleToParticipants: true,

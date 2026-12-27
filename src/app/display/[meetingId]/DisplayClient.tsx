@@ -38,6 +38,8 @@ interface DisplayData {
   speakerList: {
     agendaItemNumber: string | null;
     agendaItemTitle: string | null;
+    /** Dyskusja łączna: oznaczenie punktów i ich tytuły (osobno). */
+    joint?: { label: string; titles: string[] } | null;
     entries: SpeakerEntry[];
   } | null;
   messages: { id: string; content: string }[];
@@ -1710,12 +1712,19 @@ function SpeakerListView({ list, speaker, soundEnabled }: { list: NonNullable<Di
       {/* Nagłówek punktu + duży licznik czasu wypowiedzi po prawej stronie */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 32, marginBottom: 18 }}>
         <div style={{ minWidth: 0, flex: 1 }}>
-          {list.agendaItemNumber && (
+          {list.joint ? (
+            <>
+              <div style={{ fontSize: 32, fontWeight: 700, marginBottom: 4, color: C.ink }}>{list.joint.label}</div>
+              {list.joint.titles.map((t, i) => (
+                <div key={i} style={{ fontSize: 22, color: C.ink, lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t}</div>
+              ))}
+            </>
+          ) : list.agendaItemNumber && (
             <div style={{ fontSize: 32, fontWeight: 700, marginBottom: 4, color: C.ink }}>
               Pkt {list.agendaItemNumber}. porz. obrad
             </div>
           )}
-          {list.agendaItemTitle && (
+          {!list.joint && list.agendaItemTitle && (
             <div style={{
               fontSize: 30, color: C.ink, fontWeight: 500, lineHeight: 1.25,
               display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden",

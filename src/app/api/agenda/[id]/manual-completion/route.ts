@@ -49,7 +49,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (speaking) throw new HttpError(409, "Na liście mówców punktu trwa wystąpienie - zakończ je najpierw.");
         await tx.agendaItem.update({ where: { id }, data: { status: "COMPLETED", manuallyCompleted: true } });
         // Zapisy do dyskusji przy zakończonym punkcie są zamykane (jak przy zwykłym zakończeniu).
-        await tx.speakerList.updateMany({ where: { agendaItemId: id }, data: { selfSignupEnabled: false } });
+        // Dyskusja łączna: lista punktu prowadzącego służy całej grupie - zostaje otwarta, dopóki
+        // są w niej punkty niezakończone.
+        const groupOpen = await tx.agendaItem.count({ where: { discussionLeadId: id, status: { notIn: ["COMPLETED", "SKIPPED"] } } });
+        if (groupOpen === 0) await tx.speakerList.updateMany({ where: { agendaItemId: id }, data: { selfSignupEnabled: false } });
         await audit({
           action: "AGENDA_ITEM_MARKED_COMPLETED",
           description: `Oznaczono ręcznie jako zakończony (bez godzin przebiegu) punkt ${item.unnumbered ? "" : `${item.number}: `}${item.title}`,

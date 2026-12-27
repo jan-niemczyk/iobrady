@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { discussionItemId, groupOfItem, jointGroups } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
 import { resolveBoardLogo } from "@/lib/board";
@@ -185,8 +186,11 @@ async function buildDisplayPayload(meetingId: string) {
   }
 
   // Lista mówców aktywnego punktu
-  const activeSpeakerList = m.currentAgendaItemId
-    ? m.speakerLists.find((sl) => sl.agendaItemId === m.currentAgendaItemId)
+  // Dyskusja łączna: lista punktu prowadzącego i oznaczenie "Pkt 1, 2 i 5 porz. obrad".
+  const joint = groupOfItem(await jointGroups(prisma, meetingId), m.currentAgendaItemId);
+  const listItemId = m.currentAgendaItem ? discussionItemId(m.currentAgendaItem) : null;
+  const activeSpeakerList = listItemId
+    ? m.speakerLists.find((sl) => sl.agendaItemId === listItemId)
     : null;
 
 
@@ -367,7 +371,7 @@ async function buildDisplayPayload(meetingId: string) {
     })).map((a) => ({ id: a.id, number: a.number, title: a.title, status: a.status, isSubItem: a.isSubItem, unnumbered: a.unnumbered, presenter: a.presenter, committee: a.committee ?? null })),
     // Aktualny punkt - używany w AUTO
     currentAgendaItem: m.currentAgendaItem
-      ? { id: m.currentAgendaItem.id, number: m.currentAgendaItem.number, title: m.currentAgendaItem.title, unnumbered: m.currentAgendaItem.unnumbered }
+      ? { id: m.currentAgendaItem.id, number: m.currentAgendaItem.number, title: m.currentAgendaItem.title, unnumbered: m.currentAgendaItem.unnumbered, jointLabel: joint?.label ?? null }
       : null,
     // Wpięty punkt - używany w PINNED_AGENDA
     pinnedAgendaItem: pinnedAgendaItem
@@ -392,6 +396,7 @@ async function buildDisplayPayload(meetingId: string) {
       ? {
           agendaItemNumber: m.currentAgendaItem?.number ?? null,
           agendaItemTitle: m.currentAgendaItem?.title ?? null,
+          joint: joint ? { label: joint.label, titles: joint.items.map((i) => i.title) } : null,
           entries: activeSpeakerList.entries
             .filter((e) => e.status === "SPEAKING" || e.status === "WAITING")
             .map((e) => ({

@@ -23,13 +23,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const item = await prisma.agendaItem.findUnique({ where: { id: agendaItemId } });
   if (!item) return new NextResponse("Not found", { status: 404 });
 
-  const existing = await prisma.speakerList.findUnique({ where: { agendaItemId } });
+  // Dyskusja łączna: lista należy do punktu prowadzącego.
+  const listItemId = item.discussionLeadId ?? agendaItemId;
+  const existing = await prisma.speakerList.findUnique({ where: { agendaItemId: listItemId } });
   if (existing) return new NextResponse("Lista mówców już istnieje dla tego punktu", { status: 400 });
 
   const list = await prisma.speakerList.create({
     data: {
       meetingId: item.meetingId,
-      agendaItemId,
+      agendaItemId: listItemId,
       selfSignupEnabled: parsed.data.selfSignupEnabled ?? false,
       visibleToParticipants: parsed.data.visibleToParticipants ?? true,
       // planowany limit punktu (edytor porządku obrad), o ile nie podano innego

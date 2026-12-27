@@ -24,6 +24,7 @@ import { downloadReportsPdf, downloadReportsZip, downloadSignatureList, download
 import { downloadAgendaPdf, downloadAgendaDocx, downloadProtocolPdf, downloadProtocolDocx, type ProtocolData } from "@/lib/generateProtocol";
 import { downloadSpeechesReportPdf, downloadSpeechesReportDocx, type SpeechesReportData } from "@/lib/generateSpeechesReport";
 import type { ReportData } from "@/lib/reportTypes";
+import { groupOfItem, groupsOf, jointLabel, type JointGroup } from "@/lib/jointLabel";
 import { ask, notify, notifyFailure, type ConfirmOptions, readUserError } from "@/lib/feedback";
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -127,7 +128,7 @@ export interface MeetingClientState {
     candidatePage: number;
     candidateSort: string;
   };
-  agenda: { id: string; order: number; number: string; title: string; status: AgendaItemStatus; isSubItem?: boolean; unnumbered?: boolean; manuallyCompleted?: boolean; hasRun?: boolean }[];
+  agenda: { id: string; order: number; number: string; title: string; status: AgendaItemStatus; isSubItem?: boolean; unnumbered?: boolean; manuallyCompleted?: boolean; hasRun?: boolean; discussionLeadId?: string | null }[];
   counts: { total: number; eligible: number; nonVoting: number; present: number; presentEligible: number; checkPresentEligible?: number | null };
   quorum: QuorumStatus;
   participants: {
@@ -190,6 +191,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [focusVoteId, setFocusVoteId] = useState<string | null>(null);
   // Podgląd uprawnionych i kontrola konfiguracji przed otwarciem (rozdz. 3).
   const [scopeCheckVoteId, setScopeCheckVoteId] = useState<string | null>(null);
+  // Dyskusja łączna: punkt, od którego operator zaczął łączenie (okno wyboru punktów).
+  const [jointFromId, setJointFromId] = useState<string | null>(null);
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
   // Reasumpcja: przechowuje głosowanie, z którego kopiujemy ustawienia do nowego (ad hoc).
   const [reasumpcjaFrom, setReasumpcjaFrom] = useState<VoteState | null>(null);
@@ -426,6 +429,14 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   // głosowań zamiast tego, patrz PreparationView niżej.
   const isPreparation = state.status === "PREPARED" || state.status === "DRAFT";
   const currentItem = state.agenda.find((a) => a.id === state.currentAgendaItemId);
+  // Dyskusja łączna (rozdz. 8): grupy punktów i lista mówców punktu prowadzącego.
+  const jointGroupsList = groupsOf(state.agenda.map((a) => ({ id: a.id, number: a.number, title: a.title, order: a.order, unnumbered: !!a.unnumbered, discussionLeadId: a.discussionLeadId ?? null })));
+  const listForItem = (itemId: string | null | undefined) => {
+    if (!itemId) return undefined;
+    const it = state.agenda.find((x) => x.id === itemId);
+    return state.speakerLists?.find((x) => x.agendaItemId === (it?.discussionLeadId ?? itemId));
+  };
+  const currentJoint = groupOfItem(jointGroupsList, currentItem?.id);
   // Kolejny punkt: pierwszy oczekujący po bieżącym w kolejności porządku; gdy po nim nie ma,
   // pierwszy oczekujący w ogóle (np. punkt wcześniej pominięty). Rozpoczęcie zamyka bieżący.
   const nextItem = (() => {
@@ -865,7 +876,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             <div className="card-body">
               {currentItem ? (
                 <>
-                  {!currentItem.unnumbered && <div className="eyebrow mb-1">Punkt <span className="mono">{currentItem.number}</span></div>}
+                  {currentJoint
+                    ? <div className="eyebrow mb-1">Dyskusja łączna: {currentJoint.label}</div>
+                    : !currentItem.unnumbered && <div className="eyebrow mb-1">Punkt <span className="mono">{currentItem.number}</span></div>}
                   <p className="fs-5 fw-medium mb-3" style={{ overflowWrap: "anywhere" }}>{currentItem.title}</p>
                   <div className="item-actions">
                     {state.status !== "CLOSED" && (
@@ -923,12 +936,16 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                     <span className="row-num mono small pt-1">{a.unnumbered ? "-" : a.number}</span>
                     <div className="min-w-0 flex-grow-1">
                       <div className="d-flex align-items-start gap-2">
-                        <div className="flex-grow-1 min-w-0" style={{ overflowWrap: "anywhere" }}>{a.title}</div>
+                        <div className="flex-grow-1 min-w-0" style={{ overflowWrap: "anywhere" }}>
+                          {a.title}
+                          {(() => { const g = groupOfItem(jointGroupsList, a.id); return g ? <div className="small fw-semibold mt-1">Dyskusja łączna: {g.label}</div> : null; })()}
+                        </div>
                         <AgendaStatusPill status={a.status} manual={a.manuallyCompleted} />
                       </div>
                       {/* Jedna czynność główna na wierzchu; pozostałe (zapisy, planowanie głosowania, oznaczenie zakończenia, usunięcie) w menu „Więcej”. */}
                       {state.status !== "CLOSED" && (() => {
-                        const sl = state.speakerLists?.find((x) => x.agendaItemId === a.id);
+                        const sl = listForItem(a.id);
+                        const joint = groupOfItem(jointGroupsList, a.id);
                         const signupOn = sl?.selfSignupEnabled ?? false;
                         const waiting = a.status === "PENDING" && a.id !== state.currentAgendaItemId && sl ? sl.entries.filter((e) => e.status === "WAITING").length : 0;
                         const label = a.unnumbered ? a.title : a.number;
@@ -974,6 +991,20 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                 )}
                                 {a.status !== "COMPLETED" && (
                                   <li><button type="button" className="dropdown-item" onClick={() => { setPlanningItem({ id: a.id, title: a.title }); setComposerMode("plan"); }}>Zaplanuj głosowanie</button></li>
+                                )}
+                                {a.status !== "COMPLETED" && a.status !== "SKIPPED" && (
+                                  <li><button type="button" className="dropdown-item" onClick={() => setJointFromId(a.id)}>{joint ? "Zmień dyskusję łączną" : "Dyskusja łączna"}</button></li>
+                                )}
+                                {joint && (
+                                  <li>
+                                    <button type="button" className="dropdown-item" onClick={() => act(`/api/meetings/${state.id}/joint-discussion`, { leadId: joint.leadId }, {
+                                      title: "Rozłączyć dyskusję łączną?",
+                                      message: `${joint.label}. Zgłoszenia zostaną na liście punktu ${joint.items[0].unnumbered ? joint.items[0].title : joint.items[0].number}.`,
+                                      confirmLabel: "Rozłącz",
+                                    }, "DELETE", "Dyskusję łączną rozłączono.")}>
+                                      Rozłącz dyskusję łączną
+                                    </button>
+                                  </li>
                                 )}
                                 {canMark && (
                                   <li>
@@ -1139,7 +1170,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
           <SpeakersPanel
             agendaItemId={currentItem?.id ?? null}
             meetingId={state.id}
-            list={state.speakerLists?.find((sl) => sl.agendaItemId === currentItem?.id) ?? null}
+            list={listForItem(currentItem?.id) ?? null}
             participants={state.participants.map((p) => ({
               id: p.id, userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight,
             }))}
@@ -1334,6 +1365,17 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         />
       )}
 
+      {jointFromId && (
+        <JointDiscussionModal
+          meetingId={state.id}
+          fromId={jointFromId}
+          agenda={state.agenda}
+          groups={jointGroupsList}
+          speakerLists={state.speakerLists ?? []}
+          onClose={() => setJointFromId(null)}
+          onDone={() => { setJointFromId(null); refetch(); }}
+        />
+      )}
       {scopeCheckVoteId && <ScopeCheckModal voteId={scopeCheckVoteId} onClose={() => setScopeCheckVoteId(null)} />}
 
       {composerMode && (
@@ -1387,7 +1429,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
 
       {signupsItemId && (() => {
         const item = state.agenda.find((x) => x.id === signupsItemId);
-        const sl = state.speakerLists?.find((x) => x.agendaItemId === signupsItemId);
+        const sl = listForItem(signupsItemId);
         if (!item || !sl) return null;
         return (
           <Modal
@@ -2000,6 +2042,108 @@ function VoteItemDialog({ vote, agenda, onClose, onSaved }: {
               </button>
             </div>
           </form>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// Dyskusja łączna (rozdz. 8): wybór punktów i podgląd zgłoszeń po połączeniu. Zgłoszenia nie są
+// usuwane ani zmieniane; powtórne zgłoszenia tej samej osoby są oznaczone do uporządkowania.
+function JointDiscussionModal({ meetingId, fromId, agenda, groups, speakerLists, onClose, onDone }: {
+  meetingId: string;
+  fromId: string;
+  agenda: MeetingClientState["agenda"];
+  groups: JointGroup[];
+  speakerLists: NonNullable<MeetingClientState["speakerLists"]>;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const start = groupOfItem(groups, fromId);
+  const [selected, setSelected] = useState<string[]>(start ? start.items.map((i) => i.id) : [fromId]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selectable = agenda.filter((a) => a.status !== "COMPLETED" && a.status !== "SKIPPED");
+  const chosen = agenda.filter((a) => selected.includes(a.id)).sort((x, y) => x.order - y.order);
+  const label = jointLabel(chosen.filter((a) => !a.unnumbered).map((a) => a.number));
+  // Kolejność po połączeniu: lista punktu prowadzącego, potem kolejne punkty (każda w swojej kolejności).
+  const seenLists = new Set<string>();
+  const preview: { itemLabel: string; entry: NonNullable<MeetingClientState["speakerLists"]>[number]["entries"][number] }[] = [];
+  for (const a of chosen) {
+    const l = speakerLists.find((x) => x.agendaItemId === (a.discussionLeadId ?? a.id));
+    if (!l || seenLists.has(l.id)) continue;
+    seenLists.add(l.id);
+    for (const e of [...l.entries].sort((x, y) => x.order - y.order)) {
+      if (e.status === "WAITING" || e.status === "SPEAKING") preview.push({ itemLabel: a.unnumbered ? a.title : `Pkt ${a.number}`, entry: e });
+    }
+  }
+  // Rodzaje zgłoszeń zachowują swoje miejsce na liście (wnioski formalne, ad vocem, zwykłe).
+  const band = (t: string) => t === "FORMAL_MOTION" ? 0 : t === "AD_VOCEM" ? 1 : 2;
+  preview.sort((x, y) => band(x.entry.entryType) - band(y.entry.entryType));
+  const countByPerson = new Map<string, number>();
+  for (const p of preview) if (p.entry.entryType === "REGULAR") {
+    const k = p.entry.userId ?? p.entry.userName;
+    countByPerson.set(k, (countByPerson.get(k) ?? 0) + 1);
+  }
+  const typeLabel = (t: string) => t === "AD_VOCEM" ? "ad vocem" : t === "FORMAL_MOTION" ? "wniosek formalny" : "zgłoszenie";
+
+  async function submit() {
+    setBusy(true); setError(null);
+    const r = await fetch(`/api/meetings/${meetingId}/joint-discussion`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemIds: chosen.map((a) => a.id) }) });
+    setBusy(false);
+    if (!r.ok) { setError(await readUserError(r)); return; }
+    notify.success("Utworzono dyskusję łączną", label);
+    onDone();
+  }
+
+  return (
+    <>
+      <div className="modal-backdrop show" />
+      <div className="modal d-block" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="joint-title" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="modal-dialog modal-dialog-scrollable modal-lg">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h2 id="joint-title" className="modal-title fs-5">Dyskusja łączna</h2>
+              <button type="button" className="btn-close" aria-label="Zamknij" onClick={onClose} />
+            </div>
+            <div className="modal-body d-flex flex-column gap-3">
+              <fieldset>
+                <legend className="form-label fs-6">Punkty</legend>
+                <div className="d-flex flex-column gap-1">
+                  {selectable.map((a) => (
+                    <label key={a.id} className="form-check">
+                      <input className="form-check-input" type="checkbox" checked={selected.includes(a.id)}
+                        onChange={(e) => setSelected((cur) => e.target.checked ? [...cur, a.id] : cur.filter((x) => x !== a.id))} />
+                      <span className="form-check-label"><span className="mono me-2">{a.unnumbered ? "-" : a.number}</span>{a.title}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              {chosen.length >= 2 && <div className="fw-semibold">{label}</div>}
+              {preview.length > 0 && (
+                <div>
+                  <div className="form-label fs-6">Zgłoszenia po połączeniu ({preview.length})</div>
+                  <ol className="list-group list-group-numbered">
+                    {preview.map((p) => {
+                      const dup = p.entry.entryType === "REGULAR" && (countByPerson.get(p.entry.userId ?? p.entry.userName) ?? 0) > 1;
+                      return (
+                        <li key={p.entry.id} className="list-group-item d-flex gap-2 align-items-baseline">
+                          <span className="flex-grow-1">{p.entry.userName}</span>
+                          <span className="small text-body-secondary">{typeLabel(p.entry.entryType)} - {p.itemLabel}</span>
+                          {dup && <span className="badge text-bg-warning">powtórne</span>}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+              {error && <div className="alert alert-danger mb-0">{error}</div>}
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={onClose}>Anuluj</button>
+              <button className="btn btn-primary" disabled={busy || chosen.length < 2} onClick={submit}>Połącz</button>
+            </div>
+          </div>
         </div>
       </div>
     </>

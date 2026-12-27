@@ -159,6 +159,8 @@ enum DiscussionClockScope {
 }
 
 enum AuditAction {
+  JOINT_DISCUSSION_CREATED
+  JOINT_DISCUSSION_REMOVED
   MEETING_CREATED
   MEETING_UPDATED
   MEETING_OPENED
@@ -616,6 +618,12 @@ model AgendaItem {
   presenter         String? // osoba referująca
   committee         String? // opinia/komisja (np. "Komisja ds. Finansów")
   notes             String? // uwagi operatora
+  /**
+   * Dyskusja łączna (rozdz. 8): punkt prowadzący wspólną dyskusję. Punkty grupy korzystają z jednej
+   * listy mówców i jednego licznika (punktu prowadzącego); punkty, materiały i głosowania są odrębne.
+   * Null: punkt bez dyskusji łącznej albo sam punkt prowadzący.
+   */
+  discussionLeadId  String?
   status            AgendaItemStatus @default(PENDING)
   /**
    * Podpunkt - wyświetlany z wcięciem ("tabem"). Poza tym identyczny jak zwykły punkt.

@@ -26,10 +26,14 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     });
 
     // K14: zamknięcie punktu zamyka zapisy do dyskusji na jego liście mówców.
-    await tx.speakerList.updateMany({
-      where: { agendaItemId: item.id },
-      data: { selfSignupEnabled: false },
-    });
+    // Dyskusja łączna: lista punktu prowadzącego zostaje otwarta, dopóki trwają inne punkty grupy.
+    const groupOpen = await tx.agendaItem.count({ where: { discussionLeadId: item.id, status: { notIn: ["COMPLETED", "SKIPPED"] } } });
+    if (groupOpen === 0) {
+      await tx.speakerList.updateMany({
+        where: { agendaItemId: item.id },
+        data: { selfSignupEnabled: false },
+      });
+    }
 
     // Jeśli zamknięto podpunkt (np. 1.2), sprawdź czy wszystkie podpunkty tego samego
     // punktu nadrzędnego (np. 1) są już zamknięte - jeśli tak, zamknij też punkt nadrzędny.
