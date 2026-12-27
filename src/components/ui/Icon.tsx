@@ -76,6 +76,9 @@ export const IconChevronDown = (p: Props) => (
 export const IconChevronRight = (p: Props) => (
   <Svg {...p}><path d="M9 6l6 6-6 6" /></Svg>
 );
+export const IconChevronsRight = (p: Props) => (
+  <Svg {...p}><path d="M6 6l6 6-6 6" /><path d="M13 6l6 6-6 6" /></Svg>
+);
 export const IconDocument = (p: Props) => (
   <Svg {...p}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />

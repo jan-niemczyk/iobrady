@@ -236,6 +236,20 @@
   .row.panel-grid > .pg-right { grid-column: 2; grid-row: 2; }
 }
 
+/* Karta „Aktualny punkt”: głosowanie na całą szerokość, pod nim Zawieś i Zakończ w równych
+   kolumnach; pod spodem przejście do kolejnego punktu z jego numerem i tytułem. */
+.item-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; }
+.item-actions > .btn { min-height: 44px; }
+.item-actions-wide { grid-column: 1 / -1; }
+.btn.next-item-btn {
+  display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 56px;
+  margin-top: 1rem; padding: .6rem .9rem; text-align: left;
+}
+.next-item-btn svg { flex-shrink: 0; }
+.next-item-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.next-item-label { font-weight: 600; }
+.next-item-title { font-size: .85em; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Pole wyboru w tabeli: klikalna cała komórka (min. 44 px), większy kwadrat. */
 .cell-hit { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0 auto; cursor: pointer; }
 .cell-hit .form-check-input { width: 1.25em; height: 1.25em; cursor: pointer; }

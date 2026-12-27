@@ -18,7 +18,7 @@ import { DisplayControlPanel } from "@/components/operator/DisplayControlPanel";
 import { MeetingSettingsPanel } from "@/components/operator/MeetingSettingsPanel";
 import { MeetingParticipantsLoader } from "@/components/operator/MeetingParticipantsClient";
 import { AttachmentsManager } from "@/components/operator/AttachmentsManager";
-import { IconArrowLeft, IconArrowRight, IconChevronDown, IconChevronRight, IconChevronUp, IconClose, IconDownload, IconTrash, IconUsers } from "@/components/ui/Icon";
+import { IconArrowLeft, IconArrowRight, IconChevronDown, IconChevronRight, IconChevronsRight, IconChevronUp, IconClose, IconDownload, IconTrash, IconUsers } from "@/components/ui/Icon";
 import { PublicViewActions } from "@/components/PublicViewActions";
 import { downloadReportsPdf, downloadReportsZip, downloadSignatureList, downloadAttendanceMergedList, downloadAttendanceLog, downloadCheckReportPdf } from "@/lib/generatePdf";
 import { downloadAgendaPdf, downloadAgendaDocx, downloadProtocolPdf, downloadProtocolDocx, type ProtocolData } from "@/lib/generateProtocol";
@@ -412,6 +412,13 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   // głosowań zamiast tego, patrz PreparationView niżej.
   const isPreparation = state.status === "PREPARED" || state.status === "DRAFT";
   const currentItem = state.agenda.find((a) => a.id === state.currentAgendaItemId);
+  // Kolejny punkt: pierwszy oczekujący po bieżącym w kolejności porządku; gdy po nim nie ma,
+  // pierwszy oczekujący w ogóle (np. punkt wcześniej pominięty). Rozpoczęcie zamyka bieżący.
+  const nextItem = (() => {
+    const pendingItems = state.agenda.filter((a) => a.status === "PENDING" && a.id !== state.currentAgendaItemId);
+    return (currentItem ? pendingItems.find((a) => a.order > currentItem.order) : undefined) ?? pendingItems[0];
+  })();
+  const meetingLive = state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED";
   const activeVote = state.votes.find((v) => v.status === "OPEN");
   // Auto-zamknięcie głosowania: ustawienie na całe posiedzenie, zmienialne także w trakcie głosowania.
   const autoCloseSwitch = state.status !== "CLOSED" ? (
@@ -466,12 +473,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
       enabled: !pending && !activeVote,
       description: "Otwórz następny punkt porządku",
       action: () => {
-        // Następny = pierwszy oczekujący (PENDING) w kolejności, inny niż bieżący.
-        const next = state.agenda.find((a) => a.status === "PENDING" && a.id !== state.currentAgendaItemId);
-        if (next) act(`/api/agenda/${next.id}/start`, undefined, undefined, "POST", "Punkt został rozpoczęty.");
+        if (nextItem) act(`/api/agenda/${nextItem.id}/start`, undefined, undefined, "POST", "Punkt został rozpoczęty.");
       },
     },
-  ], [pending, activeVote?.id, resultsModal, currentItem?.id, state.id, state.agenda, state.currentAgendaItemId]);
+  ], [pending, activeVote?.id, resultsModal, currentItem?.id, state.id, nextItem?.id]);
   // wszystkie głosowania oprócz aktualnie otwartego (które jest pokazane w sekcji 'Aktywne głosowanie')
   const allVotes = state.votes.filter((v) => v.status !== "OPEN").sort((a, b) => (b.number ?? 0) - (a.number ?? 0));
   const orderOfItem = (itemId: string | null) => {
@@ -832,22 +837,38 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                 <>
                   {!currentItem.unnumbered && <div className="eyebrow mb-1">Punkt <span className="mono">{currentItem.number}</span></div>}
                   <p className="fs-5 fw-medium mb-3" style={{ overflowWrap: "anywhere" }}>{currentItem.title}</p>
-                  <div className="d-flex gap-2 flex-wrap">
-                    <button className="btn" onClick={() => act(`/api/agenda/${currentItem.id}/complete`, undefined, undefined, "POST", "Punkt został zakończony.")}>Zakończ punkt</button>
-                    <button className="btn" onClick={() => act(`/api/agenda/${currentItem.id}/pause`, undefined, { title: "Zawiesić punkt?", message: "Będzie można do niego wrócić.", confirmLabel: "Zawieś punkt" }, "POST", "Punkt został zawieszony.")}>
-                      Zawieś
-                    </button>
+                  <div className="item-actions">
                     {state.status !== "CLOSED" && (
-                      <button className="btn btn-primary" onClick={() => setComposerMode("item")} disabled={!!activeVote}>
+                      <button className="btn btn-outline-primary item-actions-wide" onClick={() => setComposerMode("item")} disabled={!!activeVote || pending}>
                         + Głosowanie do tego punktu
                       </button>
                     )}
+                    <button className="btn" disabled={pending} onClick={() => act(`/api/agenda/${currentItem.id}/pause`, undefined, { title: "Zawiesić punkt?", message: "Będzie można do niego wrócić.", confirmLabel: "Zawieś punkt" }, "POST", "Punkt został zawieszony.")}>
+                      Zawieś
+                    </button>
+                    <button className="btn" disabled={pending || !!activeVote} onClick={() => act(`/api/agenda/${currentItem.id}/complete`, undefined, undefined, "POST", "Punkt został zakończony.")}>
+                      Zakończ
+                    </button>
                   </div>
                 </>
               ) : (
                 <div className="text-sm text-body-secondary">
                   Żaden punkt nie jest rozpatrywany.
                 </div>
+              )}
+              {meetingLive && nextItem && (
+                <button
+                  type="button"
+                  className="btn btn-primary next-item-btn"
+                  disabled={pending || !!activeVote}
+                  onClick={() => act(`/api/agenda/${nextItem.id}/start`, undefined, undefined, "POST", "Punkt został rozpoczęty.")}
+                >
+                  <IconChevronsRight size={22} />
+                  <span className="next-item-text">
+                    <span className="next-item-label">{currentItem ? "Kolejny punkt" : "Rozpocznij punkt"}</span>
+                    <span className="next-item-title">{nextItem.unnumbered || !nextItem.number ? "" : `${nextItem.number}. `}{nextItem.title}</span>
+                  </span>
+                </button>
               )}
             </div>
           </div>
