@@ -4,7 +4,9 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { guarded } from "@/lib/routeGuard";
 import { HttpError } from "@/lib/booth";
-import { DRAFT_STATUS_LABEL, opinionView, requireOperator, requireRegistersEnabled } from "@/lib/registers";
+import { DRAFT_STATUS_LABEL, renumber, requireOperator, requireRegistersEnabled } from "@/lib/registers";
+import { loadDraftView } from "@/lib/registerDraft";
+import { deleteAttachmentFile } from "@/lib/attachments";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -13,53 +15,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   return guarded("draft GET", async () => {
     await requireOperator();
     const { id } = await ctx.params;
-    const d = await prisma.resolutionDraft.findUnique({
-      where: { id },
-      include: {
-        orgUnit: { select: { id: true, name: true } },
-        versions: { orderBy: { version: "desc" }, select: { id: true, version: true, title: true, createdAt: true } },
-        referrals: { include: { orgUnit: { select: { id: true, name: true } } }, orderBy: { referredAt: "asc" } },
-        files: { orderBy: { createdAt: "asc" } },
-        agendaItems: { include: { meeting: { select: { id: true, name: true, number: true, scheduledAt: true } } } },
-        opinions: { orderBy: { createdAt: "asc" } },
-        resolution: { select: { id: true, number: true, adoptedAt: true } },
-        numberLog: { orderBy: { createdAt: "asc" } },
-      },
-    });
-    if (!d) throw new HttpError(404, "Nie znaleziono projektu.");
-    const votes = await prisma.vote.findMany({
-      where: { OR: [{ agendaItemId: { in: d.agendaItems.map((a) => a.id) } }, { draftVersion: { draftId: id } }] },
-      orderBy: [{ closedAt: "asc" }, { createdAt: "asc" }],
-      select: {
-        id: true, number: true, title: true, status: true, closedAt: true, visibility: true, scopeLabel: true,
-        resultYes: true, resultNo: true, resultAbstain: true, resultPassed: true,
-        draftVersion: { select: { version: true } },
-        meeting: { select: { id: true, name: true, number: true } },
-        agendaItem: { select: { number: true, unnumbered: true, title: true } },
-      },
-    });
-    const users = await prisma.user.findMany({ where: { id: { in: d.numberLog.map((n) => n.userId).filter((x): x is string => !!x) } }, select: { id: true, firstName: true, lastName: true } });
-    return NextResponse.json({
-      id: d.id, number: d.number, title: d.title, proposer: d.proposer, presenter: d.presenter,
-      submittedAt: d.submittedAt.toISOString(), status: d.status, statusLabel: DRAFT_STATUS_LABEL[d.status],
-      orgUnit: d.orgUnit, content: d.content, justification: d.justification, version: d.version, finalVoteId: d.finalVoteId,
-      versions: d.versions.map((v) => ({ ...v, createdAt: v.createdAt.toISOString() })),
-      referrals: d.referrals.map((r) => ({ id: r.orgUnit.id, name: r.orgUnit.name, referredAt: r.referredAt.toISOString() })),
-      files: d.files.map((f) => ({ id: f.id, fileName: f.fileName, sizeBytes: f.sizeBytes, draftVersion: f.draftVersion, createdAt: f.createdAt.toISOString() })),
-      agendaItems: d.agendaItems.map((a) => ({ id: a.id, label: a.unnumbered ? a.title : `pkt ${a.number}`, title: a.title, meeting: { ...a.meeting, scheduledAt: a.meeting.scheduledAt.toISOString() } }))
-        .sort((x, y) => x.meeting.scheduledAt.localeCompare(y.meeting.scheduledAt)),
-      votes: votes.map((v) => ({
-        id: v.id, number: v.number, title: v.title, status: v.status, closedAt: v.closedAt?.toISOString() ?? null, scopeLabel: v.scopeLabel,
-        yes: v.resultYes, no: v.resultNo, abstain: v.resultAbstain, passed: v.resultPassed, version: v.draftVersion?.version ?? null,
-        meeting: v.meeting, item: v.agendaItem ? (v.agendaItem.unnumbered ? v.agendaItem.title : `pkt ${v.agendaItem.number}`) : null,
-      })),
-      opinions: await Promise.all(d.opinions.map((o) => opinionView(prisma, o))),
-      resolution: d.resolution ? { ...d.resolution, adoptedAt: d.resolution.adoptedAt.toISOString() } : null,
-      numberLog: d.numberLog.map((n) => {
-        const u = users.find((x) => x.id === n.userId);
-        return { oldNumber: n.oldNumber, newNumber: n.newNumber, reason: n.reason, user: u ? `${u.firstName} ${u.lastName}` : null, createdAt: n.createdAt.toISOString() };
-      }),
-    });
+    return NextResponse.json(await loadDraftView(id));
   });
 }
 
@@ -76,7 +32,7 @@ const schema = z.object({
   referTo: z.array(z.string().max(64)).max(30).optional(),
   status: z.enum(["REGISTERED", "REFERRED", "PENDING", "WITHDRAWN"]).optional(),
   finalVoteId: z.string().max(64).nullable().optional(),
-  number: z.object({ value: z.string().trim().min(1).max(60), reason: z.string().trim().min(3, "Podaj uzasadnienie zmiany numeru.").max(500) }).optional(),
+  number: z.object({ seq: z.number().int().min(1).max(1_000_000), reason: z.string().trim().min(3, "Podaj uzasadnienie zmiany numeru.").max(500) }).optional(),
 });
 
 export async function PATCH(req: Request, ctx: Ctx) {
@@ -136,14 +92,36 @@ export async function PATCH(req: Request, ctx: Ctx) {
           await log(`głosowanie końcowe nr ${v.number}: ${v.resultPassed ? "przyjęty" : "odrzucony"}`);
         }
       }
-      if (p.number && p.number.value !== d.number) {
-        const taken = await tx.resolutionDraft.findFirst({ where: { period: d.period, number: p.number.value, id: { not: id } } });
-        if (taken) throw new HttpError(409, "Ten numer jest już zajęty w rejestrze.");
-        await tx.resolutionDraft.update({ where: { id }, data: { number: p.number.value } });
-        await tx.registerNumberChange.create({ data: { draftId: id, oldNumber: d.number, newNumber: p.number.value, reason: p.number.reason, userId: session.user.id } });
-        await log(`zmiana numeru na ${p.number.value} (${p.number.reason})`);
+      if (p.number && p.number.seq !== d.seq) {
+        const number = await renumber(tx, "DRAFT", d, p.number.seq);
+        await tx.resolutionDraft.update({ where: { id }, data: { seq: p.number.seq, number } });
+        await tx.registerNumberChange.create({ data: { draftId: id, oldNumber: d.number, newNumber: number, reason: p.number.reason, userId: session.user.id } });
+        await log(`zmiana numeru na ${number} (${p.number.reason})`);
       }
     });
+    return NextResponse.json({ ok: true });
+  });
+}
+
+/**
+ * DELETE - trwałe usunięcie projektu z rejestrem zmian, plikami, odnotowaniami i opiniami.
+ * Niedostępne, gdy do projektu utworzono uchwałę. Punkty porządku i głosowania pozostają (bez powiązania).
+ * Numer zwalnia się w rejestrze; licznik nie cofa się samoczynnie.
+ */
+export async function DELETE(_req: Request, ctx: Ctx) {
+  return guarded("draft DELETE", async () => {
+    const session = await requireOperator();
+    await requireRegistersEnabled();
+    const { id } = await ctx.params;
+    const files = await prisma.$transaction(async (tx) => {
+      const d = await tx.resolutionDraft.findUnique({ where: { id }, include: { resolution: { select: { number: true } }, files: { select: { storedName: true } } } });
+      if (!d) throw new HttpError(404, "Nie znaleziono projektu.");
+      if (d.resolution) throw new HttpError(409, `Do projektu utworzono uchwałę nr ${d.resolution.number} - projektu nie można usunąć.`);
+      await tx.resolutionDraft.delete({ where: { id } });
+      await audit({ action: "RESOLUTION_REGISTER", description: `Usunięto trwale projekt nr ${d.number} „${d.title.slice(0, 200)}”`, userId: session.user.id, metadata: { draftId: id, number: d.number } }, tx);
+      return d.files;
+    });
+    for (const f of files) await deleteAttachmentFile(f.storedName).catch(() => {});
     return NextResponse.json({ ok: true });
   });
 }

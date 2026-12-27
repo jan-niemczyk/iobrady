@@ -7,6 +7,7 @@ import { PageContainer, PageHeader } from "../ui";
 import { notify, notifyFailure } from "@/lib/feedback";
 import { RichEditor } from "@/components/RichEditor";
 import { IconDownload } from "@/components/ui/Icon";
+import { uploadDraftFile } from "./DraftDetailClient";
 
 type Unit = { id: string; name: string };
 type DraftRow = { id: string; number: string; title: string; proposer: string; presenter: string | null; submittedAt: string; status: string; organ: string | null; committees: string[]; opinions: number; resolution: { id: string; number: string } | null };
@@ -132,6 +133,8 @@ function NewDraft({ organs, committees }: { organs: Unit[]; committees: Unit[] }
   const [v, setV] = useState({ title: "", proposer: "", submittedAt: new Date().toISOString().slice(0, 10), presenter: "", orgUnitId: "main", content: "", justification: "" });
   const [refer, setRefer] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [print, setPrint] = useState<File | null>(null);
+  const [withText, setWithText] = useState(false);
   const set = (k: keyof typeof v, x: string) => setV((p) => ({ ...p, [k]: x }));
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
@@ -139,6 +142,7 @@ function NewDraft({ organs, committees }: { organs: Unit[]; committees: Unit[] }
     setBusy(false);
     if (!r.ok) { await notifyFailure(r); return; }
     const j = await r.json();
+    if (print) await uploadDraftFile(j.id, print, "PRINT", "");
     notify.success(`Zarejestrowano projekt nr ${j.number}.`);
     router.push(`/resolutions/drafts/${j.id}`);
   }
@@ -161,8 +165,16 @@ function NewDraft({ organs, committees }: { organs: Unit[]; committees: Unit[] }
             </div>
           </fieldset>
         )}
-        <div className="col-12"><RichEditor id="nd-content" label="Treść" value={v.content} onChange={(x) => set("content", x)} minHeight={160} /></div>
-        <div className="col-12"><RichEditor id="nd-just" label="Uzasadnienie" value={v.justification} onChange={(x) => set("justification", x)} minHeight={120} /></div>
+        <div className="col-12 col-md-6">
+          <label className="form-label" htmlFor="nd-print">Druk (skan)</label>
+          <input id="nd-print" type="file" className="form-control" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" onChange={(e) => setPrint(e.target.files?.[0] ?? null)} />
+        </div>
+        <div className="col-12">
+          {!withText ? <button type="button" className="btn btn-sm" onClick={() => setWithText(true)}>Dodaj treść tekstową</button> : <>
+            <RichEditor id="nd-content" label="Treść" value={v.content} onChange={(x) => set("content", x)} minHeight={160} />
+            <div className="mt-3"><RichEditor id="nd-just" label="Uzasadnienie" value={v.justification} onChange={(x) => set("justification", x)} minHeight={120} /></div>
+          </>}
+        </div>
         <div className="col-12"><button className="btn btn-primary" disabled={busy}>Zarejestruj i nadaj numer</button></div>
       </div>
     </form>

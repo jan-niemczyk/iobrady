@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { formatRegisterNumber } from "@/lib/registerNumber";
+import { useEffect, useState, useTransition } from "react";
 import type React from "react";
 import { CardHeader } from "./ui";
 import { RepresentationBoard } from "@/components/presentation/RepresentationBoard";
@@ -94,11 +95,21 @@ const QUORUM_LABELS: Record<QuorumRule, string> = {
   CUSTOM: "Reguła własna",
 };
 
-export function SettingsForm({ initial }: { initial: Settings }) {
+const SETTINGS_TABS = [["general", "Ogólne"], ["screen", "Ekran sali i transmisja"], ["session", "Obrady"], ["modules", "Moduły"], ["mail", "Poczta"], ["security", "Bezpieczeństwo"]] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number][0];
+
+export function SettingsForm({ initial, securityExtra }: { initial: Settings; securityExtra?: React.ReactNode }) {
   // Tekst planszy: dopóki nie ustawiony - nazwa organizacji jako punkt wyjścia.
   const [s, setS] = useState({ ...initial, boardText: initial.boardText ?? initial.organizationName });
   const [pending, startTransition] = useTransition();
   const [saved, setSaved] = useState(false);
+  // Karta wybrana w adresie (#ekran itd.), żeby odświeżenie strony nie wracało do pierwszej.
+  const [tab, setTab] = useState<SettingsTab>("general");
+  useEffect(() => {
+    const h = window.location.hash.slice(1);
+    if (SETTINGS_TABS.some(([k]) => k === h)) setTab(h as SettingsTab);
+  }, []);
+  function selectTab(k: SettingsTab) { setTab(k); history.replaceState(null, "", `#${k}`); }
 
   function update<K extends keyof Settings>(k: K, v: Settings[K]) {
     setS((prev) => ({ ...prev, [k]: v }));
@@ -126,12 +137,25 @@ export function SettingsForm({ initial }: { initial: Settings }) {
   }
 
   return (
+    <>
     <form onSubmit={(e) => { e.preventDefault(); save(); }} className="d-flex flex-column gap-4">
+      <ul className="nav nav-tabs" role="tablist">
+        {SETTINGS_TABS.map(([k, l]) => (
+          <li key={k} className="nav-item" role="presentation">
+            <button type="button" role="tab" aria-selected={tab === k} className={`nav-link${tab === k ? " active" : ""}`} onClick={() => selectTab(k)}>{l}</button>
+          </li>
+        ))}
+      </ul>
+      <div className={tab === "general" ? "d-flex flex-column gap-4" : "d-none"}>
       <Section title="Organizacja">
         <div className="row g-3">
           <div className="col-12">
             <label className="form-label" htmlFor="set-org">Nazwa organizacji</label>
             <input id="set-org" className="form-control" value={s.organizationName} onChange={(e) => update("organizationName", e.target.value)} />
+          </div>
+          <div className="col-12 col-sm-6">
+            <label className="form-label" htmlFor="set-term">Oznaczenie bieżącej kadencji</label>
+            <input id="set-term" className="form-control" maxLength={40} value={s.currentTermLabel ?? ""} placeholder="np. IX" onChange={(e) => update("currentTermLabel", e.target.value || null)} />
           </div>
           <div className="col-12">
             <Check id="set-groups" checked={s.groupsEnabled} onChange={(v) => update("groupsEnabled", v)}
@@ -201,6 +225,8 @@ export function SettingsForm({ initial }: { initial: Settings }) {
       </Section>
 
       {/* ─── PREZENTACJA ─────────────────────────────────────────── */}
+      </div>
+      <div className={tab === "screen" ? "d-flex flex-column gap-4" : "d-none"}>
       <Section title="Prezentacja (ekran sali)">
         <p className="small text-body-secondary mb-2">
           Domyślne dla nowych posiedzeń (można zmienić per posiedzenie w panelu prezentacji):
@@ -374,6 +400,8 @@ export function SettingsForm({ initial }: { initial: Settings }) {
       </Section>
 
       {/* ─── ZACHOWANIE GŁOSOWAŃ ─────────────────────────────────── */}
+      </div>
+      <div className={tab === "session" ? "d-flex flex-column gap-4" : "d-none"}>
       <Section title="Zachowanie głosowań">
         <div className="d-flex flex-column gap-3">
           <Check id="set-firstfinal" checked={s.firstVoteFinalOpen} onChange={(v) => update("firstVoteFinalOpen", v)}
@@ -432,12 +460,17 @@ export function SettingsForm({ initial }: { initial: Settings }) {
         </div>
       </Section>
 
-      <InquiriesSection s={s} update={update} />
-      <ResolutionsSection s={s} update={update} />
-
-      <SmtpSection s={s} update={update} />
-
-      <SecuritySection s={s} update={update} />
+      </div>
+      <div className={tab === "modules" ? "d-flex flex-column gap-4" : "d-none"}>
+        <ResolutionsSection s={s} update={update} />
+        <InquiriesSection s={s} update={update} />
+      </div>
+      <div className={tab === "mail" ? "d-flex flex-column gap-4" : "d-none"}>
+        <SmtpSection s={s} update={update} />
+      </div>
+      <div className={tab === "security" ? "d-flex flex-column gap-4" : "d-none"}>
+        <SecuritySection s={s} update={update} />
+      </div>
 
       <div className="card position-sticky bottom-0 z-1">
         <div className="card-body py-2 d-flex align-items-center justify-content-end gap-3">
@@ -448,6 +481,8 @@ export function SettingsForm({ initial }: { initial: Settings }) {
         </div>
       </div>
     </form>
+    {tab === "security" && securityExtra && <div className="mt-4">{securityExtra}</div>}
+    </>
   );
 }
 
@@ -798,8 +833,10 @@ function ResolutionsSection({ s, update }: {
           <select className="form-select" style={{ maxWidth: "11rem" }} aria-label={`${label}: zakres numeracji`} value={s[scopeKey]} onChange={(e) => update(scopeKey, e.target.value)}>
             <option value="YEAR">od 1 w roku</option>
             <option value="TERM">od 1 w kadencji</option>
+            <option value="CONTINUOUS">ciągła</option>
           </select>
         </div>
+        <div className="form-text">Przykład: {formatRegisterNumber(s[patKey] || "{nr}", { nr: 12, rok: new Date().getFullYear(), kadencja: s.currentTermLabel || "IX", organ: "RM", posiedzenie: patKey === "resolutionNumberPattern" ? "XII" : null })}</div>
       </fieldset>
     </div>
   );
@@ -842,10 +879,6 @@ function InquiriesSection({ s, update }: {
             <option value="YEAR">Od 1 w każdym roku (np. 12/2026)</option>
             <option value="TERM">Od 1 w kadencji (np. 12/IX)</option>
           </select>
-        </div>
-        <div className="col-12 col-sm-6">
-          <label className="form-label" htmlFor="set-inq-term">Oznaczenie bieżącej kadencji</label>
-          <input id="set-inq-term" className="form-control" maxLength={40} value={s.currentTermLabel ?? ""} placeholder="np. IX" onChange={(e) => update("currentTermLabel", e.target.value || null)} />
         </div>
         {DUE_KINDS.map(([k, label]) => {
           const r = rules[k] ?? null;

@@ -73,9 +73,9 @@ const schema = z.object({
   inquiryDueRules: dueRules.nullable().optional(),
   resolutionsEnabled: z.boolean().optional(),
   draftNumberPattern: z.string().trim().min(1).max(80).regex(/\{nr\}/, "Schemat numeru musi zawierać {nr}.").optional(),
-  draftNumberScope: z.enum(["YEAR", "TERM"]).optional(),
+  draftNumberScope: z.enum(["YEAR", "TERM", "CONTINUOUS"]).optional(),
   resolutionNumberPattern: z.string().trim().min(1).max(80).regex(/\{nr\}/, "Schemat numeru musi zawierać {nr}.").optional(),
-  resolutionNumberScope: z.enum(["YEAR", "TERM"]).optional(),
+  resolutionNumberScope: z.enum(["YEAR", "TERM", "CONTINUOUS"]).optional(),
 });
 
 export async function PATCH(req: Request) {

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { guarded } from "@/lib/routeGuard";
 import { HttpError } from "@/lib/booth";
-import { PUBLICATION_LABEL, organName, requireOperator, requireRegistersEnabled } from "@/lib/registers";
+import { PUBLICATION_LABEL, organName, renumber, requireOperator, requireRegistersEnabled } from "@/lib/registers";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -23,7 +23,7 @@ export async function GET(_req: Request, ctx: Ctx) {
       organName(prisma, r.orgUnitId),
     ]);
     return NextResponse.json({
-      id: r.id, number: r.number, title: r.title, adoptedAt: r.adoptedAt.toISOString(), organ: organ.name,
+      id: r.id, number: r.number, seq: r.seq, title: r.title, adoptedAt: r.adoptedAt.toISOString(), organ: organ.name,
       publication: r.publication, publicationLabel: PUBLICATION_LABEL[r.publication] ?? r.publication,
       publishedAt: r.publishedAt?.toISOString() ?? null, publicationRef: r.publicationRef,
       draft: r.draft, meeting,
@@ -39,7 +39,7 @@ const schema = z.object({
   publication: z.enum(["UNPUBLISHED", "SUBMITTED", "PUBLISHED"]).optional(),
   publicationRef: z.string().trim().max(300).nullable().optional(),
   publishedAt: z.string().max(40).nullable().optional(),
-  number: z.object({ value: z.string().trim().min(1).max(60), reason: z.string().trim().min(3, "Podaj uzasadnienie zmiany numeru.").max(500) }).optional(),
+  number: z.object({ seq: z.number().int().min(1).max(1_000_000), reason: z.string().trim().min(3, "Podaj uzasadnienie zmiany numeru.").max(500) }).optional(),
 });
 
 export async function PATCH(req: Request, ctx: Ctx) {
@@ -62,11 +62,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
         await tx.resolution.update({ where: { id }, data: { publication: p.publication, publishedAt, ...(p.publicationRef !== undefined && { publicationRef: p.publicationRef || null }) } });
         await log(`publikacja: ${PUBLICATION_LABEL[p.publication]}`);
       } else if (p.publicationRef !== undefined) await tx.resolution.update({ where: { id }, data: { publicationRef: p.publicationRef || null } });
-      if (p.number && p.number.value !== r.number) {
-        if (await tx.resolution.findFirst({ where: { period: r.period, number: p.number.value, id: { not: id } } })) throw new HttpError(409, "Ten numer jest już zajęty w rejestrze.");
-        await tx.resolution.update({ where: { id }, data: { number: p.number.value } });
-        await tx.registerNumberChange.create({ data: { resolutionId: id, oldNumber: r.number, newNumber: p.number.value, reason: p.number.reason, userId: session.user.id } });
-        await log(`zmiana numeru na ${p.number.value} (${p.number.reason})`);
+      if (p.number && p.number.seq !== r.seq) {
+        const number = await renumber(tx, "RESOLUTION", r, p.number.seq);
+        await tx.resolution.update({ where: { id }, data: { seq: p.number.seq, number } });
+        await tx.registerNumberChange.create({ data: { resolutionId: id, oldNumber: r.number, newNumber: number, reason: p.number.reason, userId: session.user.id } });
+        await log(`zmiana numeru na ${number} (${p.number.reason})`);
       }
     });
     return NextResponse.json({ ok: true });

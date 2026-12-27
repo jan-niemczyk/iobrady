@@ -81,14 +81,14 @@ export default async function SettingsPage() {
         smtpUser: s.smtpUser,
         smtpPasswordSet: !!s.smtpPassword,
         smtpFrom: s.smtpFrom,
-      }} />
-
-      <section className="card mt-4">
-        <div className="card-header"><h2 className="card-title-text">Zmiana hasła</h2></div>
-        <div className="card-body">
-          <ChangePasswordForm />
-        </div>
-      </section>
+      }} securityExtra={
+        <section className="card">
+          <div className="card-header"><h2 className="card-title-text">Zmiana hasła</h2></div>
+          <div className="card-body">
+            <ChangePasswordForm />
+          </div>
+        </section>
+      } />
     </PageContainer>
   );
 }

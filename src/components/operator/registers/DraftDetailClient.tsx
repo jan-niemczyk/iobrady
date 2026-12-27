@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CardHeader, PageContainer, PageHeader } from "../ui";
 import { ask, notify, notifyFailure } from "@/lib/feedback";
 import { RichEditor } from "@/components/RichEditor";
@@ -17,10 +18,11 @@ type Opinion = {
 };
 type Draft = {
   id: string; number: string; title: string; proposer: string; presenter: string | null; submittedAt: string; status: string;
-  orgUnit: Unit | null; content: string; justification: string; version: number; finalVoteId: string | null;
+  orgUnit: Unit | null; content: string; justification: string; version: number; finalVoteId: string | null; seq: number;
+  endorsements: { id: string; kind: string; kindLabel: string; person: string; date: string; note: string | null }[];
   versions: { id: string; version: number; title: string; createdAt: string }[];
   referrals: { id: string; name: string; referredAt: string }[];
-  files: { id: string; fileName: string; sizeBytes: number; draftVersion: number | null; createdAt: string }[];
+  files: { id: string; role: string; roleLabel: string; description: string | null; fileName: string; sizeBytes: number; draftVersion: number | null; createdAt: string }[];
   agendaItems: { id: string; label: string; title: string; meeting: { id: string; name: string; number: string | null; scheduledAt: string } }[];
   votes: { id: string; number: number | null; title: string; status: string; closedAt: string | null; scopeLabel: string | null; yes: number | null; no: number | null; abstain: number | null; passed: boolean | null; version: number | null; meeting: { id: string; name: string; number: string | null }; item: string | null }[];
   opinions: Opinion[];
@@ -33,6 +35,7 @@ const DECISION: Record<string, string> = { POSITIVE: "pozytywna", NEGATIVE: "neg
 const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export function DraftDetailClient({ id, enabled, committees }: { id: string; enabled: boolean; committees: Unit[] }) {
+  const router = useRouter();
   const [d, setD] = useState<Draft | null>(null);
   const [editing, setEditing] = useState(false);
   const load = useCallback(async () => {
@@ -56,14 +59,26 @@ export function DraftDetailClient({ id, enabled, committees }: { id: string; ena
       <PageHeader
         kicker={<><Link href="/resolutions">Projekty uchwał</Link> - projekt nr {d.number}</>}
         title={d.title}
-        actions={enabled && (
+        actions={(
           <>
+            <a className="btn" href={`/api/resolutions/drafts/${id}/metryczka`}>Metryczka (PDF)</a>
+            {enabled && <>
             {!editing && <button className="btn" onClick={() => setEditing(true)}>Edytuj</button>}
             {!decided && d.status !== "WITHDRAWN" && d.status !== "PENDING" && <button className="btn" onClick={() => patch({ status: "PENDING" }, "Projekt oczekuje na rozpatrzenie.")}>Oczekuje na rozpatrzenie</button>}
             {!decided && d.status !== "WITHDRAWN" && (
               <button className="btn btn-outline-danger" onClick={async () => { if (await ask({ title: "Wycofać projekt?", message: `Projekt nr ${d.number}. Numer pozostaje zajęty.`, confirmLabel: "Wycofaj", danger: true })) patch({ status: "WITHDRAWN" }, "Projekt wycofano."); }}>Wycofaj</button>
             )}
             {d.status === "WITHDRAWN" && <button className="btn" onClick={() => patch({ status: d.referrals.length ? "REFERRED" : "REGISTERED" }, "Przywrócono projekt.")}>Przywróć</button>}
+            {!d.resolution && (
+              <button className="btn btn-outline-danger" onClick={async () => {
+                if (!(await ask({ title: "Usunąć projekt trwale?", message: `Projekt nr ${d.number} zostanie usunięty z rejestru razem z plikami, opiniami i odnotowaniami. Tej operacji nie można cofnąć.`, confirmLabel: "Usuń trwale", danger: true }))) return;
+                const r = await fetch(`/api/resolutions/drafts/${id}`, { method: "DELETE" });
+                if (!r.ok) { await notifyFailure(r); return; }
+                notify.success(`Usunięto projekt nr ${d.number}.`);
+                router.push("/resolutions");
+              }}>Usuń trwale</button>
+            )}
+            </>}
           </>
         )}
       />
@@ -71,7 +86,7 @@ export function DraftDetailClient({ id, enabled, committees }: { id: string; ena
         <div className="col-12 col-xl-8 d-flex flex-column gap-3">
           {editing ? <EditForm d={d} onCancel={() => setEditing(false)} onSave={async (b) => { if (await patch({ fields: b }, "Zapisano.")) setEditing(false); }} /> : (
             <div className="card">
-              <CardHeader title={`Treść - wersja ${d.version}`} />
+              <CardHeader title={`Projekt - wersja ${d.version}`} />
               <div className="card-body">
                 <dl className="row mb-3 small">
                   <dt className="col-sm-3">Stan</dt><dd className="col-sm-9 fw-semibold">{DRAFT_STATUS[d.status]}</dd>
@@ -80,13 +95,14 @@ export function DraftDetailClient({ id, enabled, committees }: { id: string; ena
                   <dt className="col-sm-3">Referent</dt><dd className="col-sm-9">{d.presenter || "-"}</dd>
                   <dt className="col-sm-3">Organ</dt><dd className="col-sm-9">{d.orgUnit?.name ?? "organ główny"}</dd>
                 </dl>
-                {d.content.trim() ? <div style={{ maxWidth: "80ch" }}><RichTextView text={d.content} /></div> : <p className="text-body-secondary small mb-0">Bez treści - w załączniku.</p>}
+                {d.content.trim() && <div style={{ maxWidth: "80ch" }}><RichTextView text={d.content} /></div>}
                 {d.justification.trim() && <><h3 className="fs-6 fw-semibold mt-3">Uzasadnienie</h3><div style={{ maxWidth: "80ch" }}><RichTextView text={d.justification} /></div></>}
                 {d.versions.length > 1 && <div className="small text-body-secondary mt-3">Wersje: {d.versions.map((v) => `${v.version} (${fmt(v.createdAt)})`).join(", ")}</div>}
               </div>
             </div>
           )}
 
+          <Files d={d} enabled={enabled} reload={load} />
           <Votes d={d} enabled={enabled} closedVotes={closedVotes} patch={patch} />
           <Opinions d={d} enabled={enabled} committees={committees} reload={load} />
         </div>
@@ -116,8 +132,8 @@ export function DraftDetailClient({ id, enabled, committees }: { id: string; ena
               ))}
             </ul>
           </div>
-          <Files d={d} enabled={enabled} reload={load} />
-          <NumberCard number={d.number} log={d.numberLog} enabled={enabled} onChange={(value, reason) => patch({ number: { value, reason } }, "Zmieniono numer.")} />
+          <Endorsements d={d} enabled={enabled} reload={load} />
+          <NumberCard number={d.number} seq={d.seq} log={d.numberLog} enabled={enabled} onChange={(seq, reason) => patch({ number: { seq, reason } }, "Zmieniono numer.")} />
         </div>
       </div>
     </PageContainer>
@@ -283,33 +299,54 @@ function Referrals({ d, enabled, committees, patch }: { d: Draft; enabled: boole
   );
 }
 
+export const FILE_ROLES: [string, string][] = [["PRINT", "Druk"], ["AMENDMENT", "Poprawka"], ["SELF_AMENDMENT", "Autopoprawka"], ["OTHER", "Inne materiały"]];
+
+export async function uploadDraftFile(draftId: string, file: File, role: string, description: string): Promise<boolean> {
+  const fd = new FormData(); fd.append("file", file); fd.append("role", role); if (description.trim()) fd.append("description", description.trim());
+  const r = await fetch(`/api/resolutions/drafts/${draftId}/files`, { method: "POST", body: fd });
+  if (!r.ok) { await notifyFailure(r); return false; }
+  return true;
+}
+
 function Files({ d, enabled, reload }: { d: Draft; enabled: boolean; reload: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [role, setRole] = useState("PRINT");
+  const [desc, setDesc] = useState("");
   async function upload(file: File) {
     setBusy(true);
-    const fd = new FormData(); fd.append("file", file);
-    const r = await fetch(`/api/resolutions/drafts/${d.id}/files`, { method: "POST", body: fd });
+    const ok = await uploadDraftFile(d.id, file, role, desc);
     setBusy(false);
-    if (!r.ok) { await notifyFailure(r); return; }
-    reload();
+    if (ok) { setDesc(""); reload(); }
   }
   return (
     <div className="card">
-      <CardHeader title="Załączniki" />
-      <ul className="list-group list-group-flush">
-        {d.files.map((f) => (
-          <li key={f.id} className="list-group-item small d-flex gap-2 align-items-center">
-            <a href={`/api/register-files/${f.id}`} className="text-break">{f.fileName}</a>
-            {f.draftVersion && <span className="text-body-secondary">wersja {f.draftVersion}</span>}
-            {enabled && <button className="btn btn-sm ms-auto" onClick={async () => {
-              if (!(await ask({ title: "Usunąć załącznik?", message: f.fileName, confirmLabel: "Usuń", danger: true }))) return;
-              const r = await fetch(`/api/register-files/${f.id}`, { method: "DELETE" }); if (!r.ok) await notifyFailure(r); reload();
-            }}>Usuń</button>}
-          </li>
-        ))}
-      </ul>
+      <CardHeader title="Druk, poprawki i materiały" />
+      <div className="table-responsive">
+        <table className="table table-sm align-middle mb-0">
+          <thead><tr><th scope="col">Rodzaj</th><th scope="col">Plik</th><th scope="col">Wersja</th><th scope="col">Dodano</th>{enabled && <th scope="col"><span className="visually-hidden">Czynności</span></th>}</tr></thead>
+          <tbody>
+            {d.files.length === 0 && <tr><td colSpan={5} className="small text-body-secondary">Brak plików.</td></tr>}
+            {FILE_ROLES.flatMap(([r]) => d.files.filter((f) => f.role === r)).map((f) => (
+              <tr key={f.id}>
+                <td className="text-nowrap">{f.roleLabel}</td>
+                <td className="small" style={{ minWidth: 220 }}><a href={`/api/register-files/${f.id}`} className="text-break">{f.fileName}</a>{f.description && <div className="text-body-secondary">{f.description}</div>}</td>
+                <td>{f.draftVersion ?? "-"}</td>
+                <td className="text-nowrap small">{fmt(f.createdAt)}</td>
+                {enabled && <td className="text-end"><button className="btn btn-sm" aria-label={`Usuń plik ${f.fileName}`} onClick={async () => {
+                  if (!(await ask({ title: "Usunąć plik?", message: f.fileName, confirmLabel: "Usuń", danger: true }))) return;
+                  const r = await fetch(`/api/register-files/${f.id}`, { method: "DELETE" }); if (!r.ok) await notifyFailure(r); reload();
+                }}>Usuń</button></td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {enabled && (
-        <div className="card-body">
+        <div className="card-body border-top d-flex flex-wrap gap-2 align-items-center">
+          <select className="form-select form-select-sm" style={{ maxWidth: 180 }} aria-label="Rodzaj pliku" value={role} onChange={(e) => setRole(e.target.value)}>
+            {FILE_ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <input className="form-control form-control-sm" style={{ maxWidth: 320 }} aria-label="Opis pliku" placeholder="Opis, np. autor poprawki" maxLength={300} value={desc} onChange={(e) => setDesc(e.target.value)} />
           <label className="btn btn-sm mb-0">{busy ? "Wysyłanie…" : "Dodaj plik"}<input type="file" hidden accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.webp" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} /></label>
         </div>
       )}
@@ -317,16 +354,61 @@ function Files({ d, enabled, reload }: { d: Draft; enabled: boolean; reload: () 
   );
 }
 
-export function NumberCard({ number, log, enabled, onChange }: { number: string; log: { oldNumber: string; newNumber: string; reason: string; user?: string | null; createdAt: string }[]; enabled: boolean; onChange: (value: string, reason: string) => void }) {
+const ENDORSE: [string, string][] = [["ACCEPTANCE", "Akceptacja"], ["LEGAL", "Opinia prawna"], ["FINANCIAL", "Kontrasygnata"], ["OTHER", "Inne"]];
+
+function Endorsements({ d, enabled, reload }: { d: Draft; enabled: boolean; reload: () => void }) {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(number);
+  const [v, setV] = useState({ kind: "ACCEPTANCE", person: "", date: new Date().toISOString().slice(0, 10), note: "" });
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    const r = await fetch(`/api/resolutions/drafts/${d.id}/endorsements`, json("POST", { ...v, note: v.note || null }));
+    if (!r.ok) { await notifyFailure(r); return; }
+    setOpen(false); setV({ ...v, person: "", note: "" }); reload();
+  }
+  return (
+    <div className="card">
+      <CardHeader title="Akceptacje i adnotacje" right={enabled ? <button className="btn btn-sm" onClick={() => setOpen((x) => !x)}>{open ? "Anuluj" : "Odnotuj"}</button> : undefined} />
+      <ul className="list-group list-group-flush">
+        {d.endorsements.length === 0 && !open && <li className="list-group-item small text-body-secondary">Brak.</li>}
+        {d.endorsements.map((e) => (
+          <li key={e.id} className="list-group-item small d-flex gap-2 align-items-start">
+            <div className="flex-grow-1">
+              <div><strong>{e.kindLabel}</strong> - {e.person} <span className="text-body-secondary">({fmt(e.date)})</span></div>
+              {e.note && <div className="text-body-secondary" style={{ whiteSpace: "pre-wrap" }}>{e.note}</div>}
+            </div>
+            {enabled && <button className="btn btn-sm" aria-label={`Usuń: ${e.kindLabel}, ${e.person}`} onClick={async () => {
+              if (!(await ask({ title: "Usunąć wpis?", message: `${e.kindLabel} - ${e.person}`, confirmLabel: "Usuń", danger: true }))) return;
+              const r = await fetch(`/api/resolutions/drafts/${d.id}/endorsements?eid=${e.id}`, { method: "DELETE" }); if (!r.ok) await notifyFailure(r); reload();
+            }}>Usuń</button>}
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <form className="card-body border-top d-flex flex-column gap-2" onSubmit={add}>
+          <div className="d-flex gap-2">
+            <select className="form-select form-select-sm" aria-label="Rodzaj" value={v.kind} onChange={(e) => setV({ ...v, kind: e.target.value })}>{ENDORSE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <input type="date" className="form-control form-control-sm" aria-label="Data" required value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} />
+          </div>
+          <input className="form-control form-control-sm" aria-label="Kto" placeholder="Kto, np. Skarbnik Miasta" required maxLength={300} value={v.person} onChange={(e) => setV({ ...v, person: e.target.value })} />
+          <textarea className="form-control form-control-sm" aria-label="Uwagi" placeholder="Uwagi" rows={2} maxLength={2000} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />
+          <div><button className="btn btn-sm btn-primary">Zapisz</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function NumberCard({ number, seq, log, enabled, onChange }: { number: string; seq: number; log: { oldNumber: string; newNumber: string; reason: string; user?: string | null; createdAt: string }[]; enabled: boolean; onChange: (seq: number, reason: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(String(seq));
   const [reason, setReason] = useState("");
   return (
     <div className="card">
-      <CardHeader title={`Numer ${number}`} right={enabled ? <button className="btn btn-sm" onClick={() => setOpen((x) => !x)}>{open ? "Anuluj" : "Zmień numer"}</button> : undefined} />
+      <CardHeader title={`Numer ${number}`} right={enabled ? <button className="btn btn-sm" onClick={() => { setValue(String(seq)); setOpen((x) => !x); }}>{open ? "Anuluj" : "Zmień numer"}</button> : undefined} />
       {open && (
-        <form className="card-body d-flex flex-column gap-2" onSubmit={(e) => { e.preventDefault(); onChange(value.trim(), reason.trim()); setOpen(false); setReason(""); }}>
-          <input className="form-control form-control-sm" aria-label="Nowy numer" required maxLength={60} value={value} onChange={(e) => setValue(e.target.value)} />
+        <form className="card-body d-flex flex-column gap-2" onSubmit={(e) => { e.preventDefault(); onChange(Number(value), reason.trim()); setOpen(false); setReason(""); }}>
+          <label className="small" htmlFor="num-seq">Numer porządkowy (reszta numeru według schematu)</label>
+          <input id="num-seq" className="form-control form-control-sm" type="number" min={1} required style={{ maxWidth: "8rem" }} value={value} onChange={(e) => setValue(e.target.value)} />
           <input className="form-control form-control-sm" aria-label="Uzasadnienie zmiany" placeholder="Uzasadnienie" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           <div><button className="btn btn-sm btn-primary">Zapisz numer</button></div>
         </form>

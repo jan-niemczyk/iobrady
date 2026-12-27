@@ -1768,13 +1768,14 @@ model ResolutionDraft {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  versions    ResolutionDraftVersion[]
-  referrals   ResolutionReferral[]
-  files       RegisterFile[]
-  opinions    CommitteeOpinion[]
-  agendaItems AgendaItem[]
-  resolution  Resolution?
-  numberLog   RegisterNumberChange[]
+  versions     ResolutionDraftVersion[]
+  referrals    ResolutionReferral[]
+  files        RegisterFile[]
+  opinions     CommitteeOpinion[]
+  agendaItems  AgendaItem[]
+  resolution   Resolution?
+  numberLog    RegisterNumberChange[]
+  endorsements DraftEndorsement[]
 
   @@unique([period, seq])
   @@unique([period, number])
@@ -1846,7 +1847,11 @@ model RegisterFile {
   draft        ResolutionDraft? @relation(fields: [draftId], references: [id], onDelete: Cascade)
   resolutionId String?
   resolution   Resolution?      @relation(fields: [resolutionId], references: [id], onDelete: Cascade)
+  /// Projekt: PRINT (druk), AMENDMENT (poprawka), SELF_AMENDMENT (autopoprawka), OTHER/ATTACHMENT (inne materiały).
+  /// Uchwała: FINAL, SIGNED, ATTACHMENT.
   role         String           @default("ATTACHMENT")
+  /// Opis pliku (np. autor poprawki).
+  description  String?
   /// Wersja projektu, do której dodano plik.
   draftVersion Int?
   fileName     String
@@ -1901,4 +1906,20 @@ model CommitteeOpinion {
 
   @@index([draftId])
   @@index([targetAgendaItemId])
+}
+
+/// Odnotowanie akceptacji lub innej czynności przy projekcie (bez obiegu - tylko zapis faktu).
+model DraftEndorsement {
+  id          String          @id @default(cuid())
+  draftId     String
+  draft       ResolutionDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  /// ACCEPTANCE, LEGAL (opinia prawna), FINANCIAL (kontrasygnata), OTHER
+  kind        String
+  person      String
+  date        DateTime
+  note        String?
+  createdById String?
+  createdAt   DateTime        @default(now())
+
+  @@index([draftId])
 }

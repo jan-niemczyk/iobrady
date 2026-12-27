@@ -3,14 +3,7 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { guarded } from "@/lib/routeGuard";
 import { HttpError } from "@/lib/booth";
-import { organName, requireOperator, requireRegistersEnabled, scopeFor, takeNumber } from "@/lib/registers";
-
-/** Numer posiedzenia do numeru uchwały: sam numer (np. "XII" z "XII/2026"), bez roku. */
-function sessionNumber(raw: string | null): string | null {
-  const s = (raw ?? "").trim();
-  if (!s) return null;
-  return s.split(/[/\s]/)[0] || null;
-}
+import { organName, requireOperator, requireRegistersEnabled, scopeFor, sessionNumber, takeNumber } from "@/lib/registers";
 
 /**
  * POST - wpis w rejestrze uchwał z przyjętego projektu: numer nadawany teraz, tytuł, organ,

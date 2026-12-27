@@ -8,7 +8,7 @@ import { NumberCard } from "./DraftDetailClient";
 import { PUBLICATION } from "./RegistersClient";
 
 type Res = {
-  id: string; number: string; title: string; adoptedAt: string; organ: string; publication: string; publishedAt: string | null; publicationRef: string | null;
+  id: string; number: string; seq: number; title: string; adoptedAt: string; organ: string; publication: string; publishedAt: string | null; publicationRef: string | null;
   draft: { id: string; number: string; title: string } | null; meeting: { id: string; name: string; number: string | null } | null;
   vote: { id: string; number: number | null; title: string; yes: number | null; no: number | null; abstain: number | null; passed: boolean | null; item: string | null } | null;
   files: { id: string; role: string; fileName: string; sizeBytes: number; createdAt: string }[];
@@ -94,7 +94,7 @@ export function ResolutionDetailClient({ id, enabled }: { id: string; enabled: b
               </div>
             );
           })}
-          <NumberCard number={r.number} log={r.numberLog} enabled={enabled} onChange={(value, reason) => patch({ number: { value, reason } }, "Zmieniono numer.")} />
+          <NumberCard number={r.number} seq={r.seq} log={r.numberLog} enabled={enabled} onChange={(seq, reason) => patch({ number: { seq, reason } }, "Zmieniono numer.")} />
         </div>
       </div>
     </PageContainer>

@@ -49,28 +49,23 @@ type Db = Prisma.TransactionClient | typeof prisma;
 
 interface Scope { period: string; year: number; term: string | null; counterKey: string }
 
-/** Zakres numeracji: organ i rok albo kadencja (wg ustawień danego rejestru). */
+/** Systemy numeracji rejestru: od 1 co rok, od 1 w każdej kadencji albo ciągła bez zerowania. */
+export const NUMBER_SCOPE_LABEL: Record<string, string> = { YEAR: "roczna", TERM: "kadencyjna", CONTINUOUS: "ciągła" };
+
+/** Zakres numeracji: organ i rok, kadencja albo ciągła (wg ustawień danego rejestru). */
 export async function scopeFor(db: Db, kind: RegisterKind, orgUnitId: string | null, date: Date): Promise<Scope> {
   const s = await db.settings.findUnique({ where: { id: "singleton" }, select: { draftNumberScope: true, resolutionNumberScope: true, currentTermLabel: true } });
   const mode = (kind === "DRAFT" ? s?.draftNumberScope : s?.resolutionNumberScope) ?? "YEAR";
   const year = Number(new Intl.DateTimeFormat("en", { timeZone: "Europe/Warsaw", year: "numeric" }).format(date));
   const term = s?.currentTermLabel?.trim() || null;
   if (mode === "TERM" && !term) throw new HttpError(400, "Numeracja w kadencji wymaga oznaczenia bieżącej kadencji w Ustawieniach.");
-  const periodPart = mode === "TERM" ? `T:${term}` : `Y:${year}`;
+  const periodPart = mode === "TERM" ? `T:${term}` : mode === "CONTINUOUS" ? "C" : `Y:${year}`;
   const period = `${orgUnitId ?? "main"}|${periodPart}`;
   return { period, year, term, counterKey: `${kind}|${period}` };
 }
 
-export function formatRegisterNumber(pattern: string, t: { nr: number; rok: number; kadencja: string | null; organ: string | null; posiedzenie?: string | null }): string {
-  const out = pattern
-    .replace(/\{nr\}/g, String(t.nr))
-    .replace(/\{rok\}/g, String(t.rok))
-    .replace(/\{kadencja\}/g, t.kadencja ?? "")
-    .replace(/\{organ\}/g, t.organ ?? "")
-    .replace(/\{posiedzenie\}/g, t.posiedzenie ?? "");
-  // Puste człony (np. brak numeru posiedzenia) nie zostawiają podwójnych separatorów.
-  return out.replace(/\/{2,}/g, "/").replace(/^[/\s.-]+|[/\s.-]+$/g, "").trim() || String(t.nr);
-}
+export { formatRegisterNumber } from "@/lib/registerNumber";
+import { formatRegisterNumber } from "@/lib/registerNumber";
 
 /**
  * Kolejny numer z licznika. Wywoływać w transakcji: blokada transakcyjna szereguje równoczesne
@@ -104,6 +99,35 @@ export async function organName(db: Db, orgUnitId: string | null): Promise<{ nam
   }
   const s = await db.settings.findUnique({ where: { id: "singleton" }, select: { organizationName: true } });
   return { name: s?.organizationName ?? "", short: null };
+}
+
+/** Numer posiedzenia do numeru uchwały: sam numer (np. "XII" z "XII/2026"), bez roku. */
+export function sessionNumber(raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim();
+  if (!s) return null;
+  return s.split(/[/\s]/)[0] || null;
+}
+
+/**
+ * Zmiana numeru porządkowego: numer składany ze schematu (te same rok, kadencja, organ, posiedzenie),
+ * numer porządkowy musi być wolny w zakresie numeracji. Zwraca nowy numer.
+ */
+export async function renumber(
+  tx: Prisma.TransactionClient, kind: RegisterKind,
+  rec: { id: string; seq: number; period: string; year: number; term: string | null; orgUnitId: string | null; meetingId?: string | null },
+  seq: number,
+): Promise<string> {
+  const key = `${kind}|${rec.period}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`register:${key}`}))`;
+  const s = await tx.settings.findUnique({ where: { id: "singleton" }, select: { draftNumberPattern: true, resolutionNumberPattern: true } });
+  const pattern = (kind === "DRAFT" ? s?.draftNumberPattern : s?.resolutionNumberPattern) ?? "{nr}/{rok}";
+  const organ = await organName(tx, rec.orgUnitId);
+  const meeting = rec.meetingId ? await tx.meeting.findUnique({ where: { id: rec.meetingId }, select: { number: true } }) : null;
+  const number = formatRegisterNumber(pattern, { nr: seq, rok: rec.year, kadencja: rec.term, organ: organ.short ?? organ.name, posiedzenie: sessionNumber(meeting?.number) });
+  const table = (kind === "DRAFT" ? tx.resolutionDraft : tx.resolution) as typeof tx.resolutionDraft;
+  const taken = await table.findFirst({ where: { period: rec.period, id: { not: rec.id }, OR: [{ seq }, { number }] }, select: { number: true } });
+  if (taken) throw new HttpError(409, `Numer ${number} jest już zajęty w rejestrze.`);
+  return number;
 }
 
 /** Opinia komisji z liczbami i rozstrzygnięciem - z głosowania źródłowego (aktualny wynik) albo wpisu ręcznego. */
