@@ -15,6 +15,7 @@ import { CardHeader } from "@/components/operator/ui";
 import { ChairMessagesCard } from "@/components/operator/ChairMessagesCard";
 import { AgendaMemosModal } from "@/components/operator/AgendaMemosModal";
 import { OpinionFromVoteModal } from "@/components/operator/OpinionFromVoteModal";
+import { VotesReportModal } from "@/components/operator/VotesReportModal";
 import { Modal } from "@/components/operator/Modal";
 import { AgendaEditorClient } from "@/components/operator/AgendaEditorClient";
 import { DisplayControlPanel } from "@/components/operator/DisplayControlPanel";
@@ -203,6 +204,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [memosItemId, setMemosItemId] = useState<string | null>(null);
   // Rozdz. 13: wynik głosowania jako opinia komisji o projekcie.
   const [opinionVote, setOpinionVote] = useState<{ id: string; number: number | null; title: string } | null>(null);
+  const [votesReportOpen, setVotesReportOpen] = useState(false);
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
   // Reasumpcja: przechowuje głosowanie, z którego kopiujemy ustawienia do nowego (ad hoc).
   const [reasumpcjaFrom, setReasumpcjaFrom] = useState<VoteState | null>(null);
@@ -781,6 +783,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   {pdfBusy === "signature" ? "Generowanie…" : "Lista obecności do podpisu (PDF)"}
                 </button>
               </li>
+              <li><h6 className="dropdown-header">Głosowania</h6></li>
+              <li><button type="button" className="dropdown-item" onClick={() => setVotesReportOpen(true)}>Raport z głosowań (PDF/DOCX)</button></li>
               <li><h6 className="dropdown-header">Porządek i protokół</h6></li>
               <li>
                 <button type="button" className="dropdown-item" disabled={pdfBusy === "agenda-pdf"} onClick={() => exportProtocol("agenda-pdf")}>
@@ -794,12 +798,12 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               </li>
               <li>
                 <button type="button" className="dropdown-item" disabled={pdfBusy === "protocol-pdf"} onClick={() => exportProtocol("protocol-pdf")}>
-                  {pdfBusy === "protocol-pdf" ? "Generowanie…" : "Protokół - projekt (PDF)"}
+                  {pdfBusy === "protocol-pdf" ? "Generowanie…" : "Protokół z posiedzenia - projekt (PDF)"}
                 </button>
               </li>
               <li>
                 <button type="button" className="dropdown-item" disabled={pdfBusy === "protocol-docx"} onClick={() => exportProtocol("protocol-docx")}>
-                  {pdfBusy === "protocol-docx" ? "Generowanie…" : "Protokół - projekt (DOCX)"}
+                  {pdfBusy === "protocol-docx" ? "Generowanie…" : "Protokół z posiedzenia - projekt (DOCX)"}
                 </button>
               </li>
               <li>
@@ -1403,6 +1407,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
       )}
 
       {opinionVote && <OpinionFromVoteModal vote={opinionVote} onClose={() => setOpinionVote(null)} />}
+      {votesReportOpen && (
+        <VotesReportModal meetingId={state.id} onClose={() => setVotesReportOpen(false)}
+          votes={state.votes.filter((v) => v.status === "CLOSED")} agenda={state.agenda} />
+      )}
       {memosItemId && (() => { const it = state.agenda.find((x) => x.id === memosItemId); return it ? <AgendaMemosModal item={it} onClose={() => setMemosItemId(null)} /> : null; })()}
       {jointFromId && (
         <JointDiscussionModal
