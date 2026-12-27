@@ -69,6 +69,14 @@ interface VoteState {
   resultNo: number | null;
   resultAbstain: number | null;
   options: VoteOptionState[];
+  /** Zakres grup (rozdz. 3). */
+  scopeLabel?: string | null;
+  batchId?: string | null;
+  orgUnitIds?: string[];
+  scopeJoint?: boolean;
+  /** Uprawnieni z migawki (głosowanie z zakresem grup, po otwarciu). */
+  eligibleUserIds?: string[] | null;
+  voteQuorum?: { required: number; present: number; met: boolean } | null;
 }
 
 export interface MeetingClientState {
@@ -93,6 +101,8 @@ export interface MeetingClientState {
   activeAttendanceCheckId?: string | null;
   attendanceSelfCheckEnabled?: boolean;
   currentAgendaItemId: string | null;
+  /** Grupy przypisane do posiedzenia (komisje, organy). */
+  orgUnits?: { id: string; name: string; shortName: string | null }[];
   settings: {
     quorumRule: string;
     quorumValue: number | null;
@@ -176,6 +186,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [importOpen, setImportOpen] = useState(false);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [justClosedId, setJustClosedId] = useState<string | null>(null);
+  // Jednoczesne głosowania komisji: które z trwających jest pokazane w panelu głosowania.
+  const [focusVoteId, setFocusVoteId] = useState<string | null>(null);
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
   // Reasumpcja: przechowuje głosowanie, z którego kopiujemy ustawienia do nowego (ad hoc).
   const [reasumpcjaFrom, setReasumpcjaFrom] = useState<VoteState | null>(null);
@@ -419,7 +431,17 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
     return (currentItem ? pendingItems.find((a) => a.order > currentItem.order) : undefined) ?? pendingItems[0];
   })();
   const meetingLive = state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED";
-  const activeVote = state.votes.find((v) => v.status === "OPEN");
+  const openVotes = state.votes.filter((v) => v.status === "OPEN")
+    .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+  const activeVote = openVotes.find((v) => v.id === focusVoteId) ?? openVotes[0];
+  // Nazwa organu: utrwalona przy otwarciu, a przed otwarciem z grup posiedzenia.
+  const scopeOf = (v: VoteState): string | null => {
+    if (v.scopeLabel) return v.scopeLabel;
+    const ids = v.orgUnitIds ?? [];
+    if (!ids.length) return null;
+    const names = ids.map((id) => state.orgUnits?.find((u) => u.id === id)?.name).filter((x): x is string => !!x);
+    return names.length <= 1 ? (names[0] ?? null) : `${names.slice(0, -1).join(", ")} i ${names[names.length - 1]}`;
+  };
   // Auto-zamknięcie głosowania: ustawienie na całe posiedzenie, zmienialne także w trakcie głosowania.
   const autoCloseSwitch = state.status !== "CLOSED" ? (
     <div className="form-check form-switch mb-0 small text-nowrap"
@@ -505,6 +527,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                           {isCurrentItem && <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-2">Bieżący punkt</span>}
                           {v.title}
                         </div>
+                        {scopeOf(v) && <div className="small fw-semibold mt-1">Głosuje: {scopeOf(v)}</div>}
                         {v.description && (
                           <div className="small text-body-secondary mt-1" style={{ overflowWrap: "anywhere" }}>{v.description}</div>
                         )}
@@ -542,7 +565,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                           onClick={() => act(`/api/votes/${v.id}/open`, undefined, undefined, "POST", "Głosowanie zostało otwarte.")}
                           title={activeVote ? "Inne głosowanie jest w toku" : "Otwórz to głosowanie"}
                         >
-                          Otwórz
+                          {v.batchId && state.votes.filter((x) => x.batchId === v.batchId && x.status === "READY").length > 1
+                            ? `Otwórz razem (${state.votes.filter((x) => x.batchId === v.batchId && x.status === "READY").length})`
+                            : "Otwórz"}
                         </button>
                       )}
                       {(v.status === "CLOSED" || v.status === "INTERRUPTED") && (
@@ -997,9 +1022,35 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
 
         {/* MIDDLE - głosowanie (najszersza kolumna - tu mieści się aktywny ballot/wyniki) */}
         <div className="col-12 col-xl-6 order-first order-xl-0 d-flex flex-column gap-3 pg-main">
+          {openVotes.length > 1 && (
+            <div className="card">
+              <SectionHeader title={`Trwające głosowania (${openVotes.length})`} tone="live" />
+              <ul className="list-group list-group-flush">
+                {openVotes.map((v) => {
+                  const denom = v.resultPresentCount ?? 0;
+                  const cast = v.liveCastCount ?? 0;
+                  const focused = v.id === activeVote?.id;
+                  return (
+                    <li key={v.id} className="list-group-item p-0">
+                      <button type="button" className={`parallel-vote${focused ? " is-focused" : ""}`} aria-pressed={focused} onClick={() => setFocusVoteId(v.id)}>
+                        <span className="parallel-vote-name">{scopeOf(v) ?? v.title}</span>
+                        <span className="parallel-vote-meta small text-body-secondary">
+                          {v.voteQuorum && <span className={v.voteQuorum.met ? "" : "text-danger fw-semibold"}>obecni {v.voteQuorum.present} - kworum {v.voteQuorum.required}</span>}
+                        </span>
+                        <span className="mono fw-semibold">{cast}<span className="text-body-secondary fw-normal"> / {denom}</span></span>
+                        <span className="parallel-vote-bar" aria-hidden><span style={{ width: `${Math.min(100, (cast / Math.max(1, denom)) * 100)}%` }} /></span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           {activeVote ? (
             <ActiveVotePanel
+              key={activeVote.id}
               vote={activeVote}
+              scopeLabel={scopeOf(activeVote)}
               headerRight={autoCloseSwitch}
               onClose={async () => {
                 if (!(await confirmCloseVote(activeVote, false))) return;
@@ -1008,9 +1059,11 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               onInterrupt={() => act(`/api/votes/${activeVote.id}/interrupt`, {}, { title: "Przerwać głosowanie?", confirmLabel: "Przerwij głosowanie", danger: true }, "POST", "Głosowanie zostało przerwane.")}
               onCancel={() => act(`/api/votes/${activeVote.id}/cancel`, {}, { title: "Anulować głosowanie?", message: "Wyniki zostaną odrzucone.", confirmLabel: "Anuluj głosowanie", cancelLabel: "Wróć", danger: true }, "POST", "Głosowanie zostało anulowane.")}
               pending={pending}
-              participants={state.participants.map((p) => ({
-                userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight, attendance: p.attendance,
-              }))}
+              participants={state.participants
+                .filter((p) => !activeVote.eligibleUserIds || activeVote.eligibleUserIds.includes(p.userId))
+                .map((p) => ({
+                  userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight, attendance: p.attendance,
+                }))}
               onCastByOperator={(userId, choice) => {
                 act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, choice });
               }}
@@ -1292,6 +1345,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             : undefined
           }
           agenda={state.agenda}
+          orgUnits={state.orgUnits ?? []}
           participants={state.participants.filter((p) => p.hasVotingRight).map((p) => ({
             id: p.id, name: p.name, groupShort: p.groupShort,
           }))}
@@ -1574,8 +1628,9 @@ function VotePlannerCard({
 // ─────────────────────────────────────────────────────────────────────────
 
 function ActiveVotePanel({
-  vote, headerRight, onClose, onInterrupt, onCancel, pending, participants, onCastByOperator, onCastListByOperator, onCastPackageByOperator, onResetByOperator,
+  vote, headerRight, onClose, onInterrupt, onCancel, pending, participants, onCastByOperator, onCastListByOperator, onCastPackageByOperator, onResetByOperator, scopeLabel,
 }: {
+  scopeLabel?: string | null;
   vote: VoteState;
   headerRight?: React.ReactNode;
   onClose: () => void;
@@ -1624,6 +1679,12 @@ function ActiveVotePanel({
             {vote.visibility === "OPEN" ? "Jawne" : "Tajne"}{vote.boothMode ? " - tryb kotarkowy" : ""} - {labelForType(vote.type)} - {formatMajority(vote.majorityKind, vote.majorityBase)}
           </div>
           <h3 className="fs-5 mb-0 mt-1" style={{ overflowWrap: "anywhere" }}>{vote.title}</h3>
+          {scopeLabel && <div className="fw-semibold mt-1">Głosuje: {scopeLabel}</div>}
+          {vote.voteQuorum && (vote.orgUnitIds?.length ?? 0) > 0 && (
+            <div className={`small mt-1${vote.voteQuorum.met ? " text-body-secondary" : " text-danger fw-semibold"}`}>
+              Kworum: obecnych {vote.voteQuorum.present}, wymagane {vote.voteQuorum.required}{vote.voteQuorum.met ? "" : " - brak kworum"}
+            </div>
+          )}
         </div>
 
         {vote.pinRequired && vote.pinCode && (
@@ -1939,8 +2000,10 @@ function VoteItemDialog({ vote, agenda, onClose, onSaved }: {
 }
 
 function VoteComposerModal({
-  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, prefill, editVote, onClose, onCreated,
+  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, prefill, editVote, onClose, onCreated, orgUnits = [],
 }: {
+  /** Grupy posiedzenia: wybór uprawnionych (rozdz. 3). */
+  orgUnits?: { id: string; name: string; shortName: string | null }[];
   meetingId: string;
   meetingName: string;
   mode: "item" | "adhoc" | "plan";
@@ -1956,6 +2019,10 @@ function VoteComposerModal({
 }) {
   const isEdit = !!editVote;
   const src = editVote ?? prefill ?? null;
+  // Zakres: przy kilku grupach domyślnie osobne rozstrzygnięcia komisji (wspólne posiedzenie).
+  type ScopeMode = "ALL" | "SINGLE" | "SEPARATE" | "JOINT";
+  const [scopeMode, setScopeMode] = useState<ScopeMode>(orgUnits.length >= 2 ? "SEPARATE" : "ALL");
+  const [scopeUnits, setScopeUnits] = useState<string[]>(orgUnits.length >= 2 ? orgUnits.map((u) => u.id) : orgUnits.slice(0, 1).map((u) => u.id));
   // Default title: dla item/plan - tytuł punktu, dla adhoc - nazwa posiedzenia (z możliwością edycji)
   const defaultTitle = (mode === "item" || mode === "plan") ? (agendaItemTitle ?? "") : meetingName;
   const [title, setTitle] = useState(editVote ? editVote.title : (prefill ? `Reasumpcja: ${prefill.title}` : defaultTitle));
@@ -2043,6 +2110,8 @@ function VoteComposerModal({
           agendaItemId: itemId || null,
           openImmediately: excludedIds.length > 0 ? false : openImmediately,
           exclusionsReduceBase: excludedIds.length > 0 && exclusionsReduceBase,
+          scopeMode,
+          orgUnitIds: scopeMode === "ALL" ? [] : scopeMode === "SINGLE" ? scopeUnits.slice(0, 1) : scopeUnits,
         };
     if (type === "LIST") {
       const opts = options.map((o) => o.trim()).filter(Boolean);
@@ -2055,6 +2124,9 @@ function VoteComposerModal({
       if (items.length < 2) { setError("Pakiet wymaga co najmniej 2 pozycji."); setSubmitting(false); return; }
       payload.options = items;
       payload.requireAllPositions = requireAllPositions;
+    }
+    if (!isEdit && (scopeMode === "SEPARATE" || scopeMode === "JOINT") && scopeUnits.length < 2) {
+      setError("Wybierz co najmniej dwie grupy."); setSubmitting(false); return;
     }
     if (pinRequired) {
       if (!isEdit || pinCode) {
@@ -2084,12 +2156,12 @@ function VoteComposerModal({
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
     });
     if (!r.ok) { setError(await readUserError(r)); setSubmitting(false); return; }
-    const { voteId } = await r.json();
+    const { voteId, voteIds } = await r.json() as { voteId: string; voteIds?: string[] };
 
-    // jeśli są wyłączenia - wyślij je przed otwarciem
+    // jeśli są wyłączenia - wyślij je przed otwarciem (w każdym głosowaniu komisji z partii)
     if (excludedIds.length > 0) {
-      for (const participantId of excludedIds) {
-        const er = await fetch(`/api/votes/${voteId}/exclusions`, {
+      for (const vid of voteIds ?? [voteId]) for (const participantId of excludedIds) {
+        const er = await fetch(`/api/votes/${vid}/exclusions`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ participantId, excluded: true }),
@@ -2146,6 +2218,42 @@ function VoteComposerModal({
                   <label className="form-label" htmlFor="vc-context">Kontekst w raporcie (opcjonalnie)</label>
                   <input id="vc-context" className="form-control" placeholder="np. Wniosek zgłoszony w pkt 4" value={contextLabel} onChange={(e) => setContextLabel(e.target.value)} />
                 </div>
+              )}
+
+              {!isEdit && orgUnits.length > 0 && (
+                <div>
+                  <label className="form-label" htmlFor="vc-scope">Głosują</label>
+                  <select id="vc-scope" className="form-select" value={scopeMode} onChange={(e) => {
+                    const m = e.target.value as ScopeMode;
+                    setScopeMode(m);
+                    if (m === "SINGLE") setScopeUnits((u) => u.slice(0, 1).length ? u.slice(0, 1) : orgUnits.slice(0, 1).map((x) => x.id));
+                    if ((m === "SEPARATE" || m === "JOINT") && scopeUnits.length < 2) setScopeUnits(orgUnits.map((x) => x.id));
+                  }}>
+                    <option value="ALL">Wszyscy z prawem głosu w posiedzeniu</option>
+                    <option value="SINGLE">Jedna grupa</option>
+                    {orgUnits.length >= 2 && <option value="SEPARATE">Kilka grup, osobne rozstrzygnięcia</option>}
+                    {orgUnits.length >= 2 && <option value="JOINT">Kilka grup, wspólne rozstrzygnięcie</option>}
+                  </select>
+                  {scopeMode === "SINGLE" && (
+                    <select className="form-select mt-2" aria-label="Grupa" value={scopeUnits[0] ?? ""} onChange={(e) => setScopeUnits([e.target.value])}>
+                      {orgUnits.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                    </select>
+                  )}
+                  {(scopeMode === "SEPARATE" || scopeMode === "JOINT") && (
+                    <div className="d-flex flex-column gap-1 mt-2">
+                      {orgUnits.map((u) => (
+                        <label key={u.id} className="form-check">
+                          <input className="form-check-input" type="checkbox" checked={scopeUnits.includes(u.id)}
+                            onChange={(e) => setScopeUnits((cur) => e.target.checked ? [...cur, u.id] : cur.filter((x) => x !== u.id))} />
+                          <span className="form-check-label">{u.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {isEdit && editVote?.scopeLabel && (
+                <div className="small"><span className="text-body-secondary">Głosują: </span>{editVote.scopeLabel}</div>
               )}
 
               <div className="row g-3">

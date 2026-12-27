@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { configuredOrigin } from "@/lib/http";
 import { evaluateQuorum } from "@/lib/quorum";
+import { voteBases } from "@/lib/voteBases";
 import { getOnlineUserIds, getOnlineGlobalIds } from "@/lib/events";
 import { NextResponse } from "next/server";
 
@@ -19,7 +20,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     include: {
       agenda: { orderBy: { order: "asc" } },
       participants: { include: { user: { include: { group: true } }, attendance: true }, orderBy: { user: { lastName: "asc" } } },
-      votes: { orderBy: { openedAt: "desc" }, include: { options: { orderBy: { order: "asc" } }, _count: { select: { ballots: true, secretMarkers: true } } } },
+      votes: { orderBy: { openedAt: "desc" }, include: { options: { orderBy: { order: "asc" } }, _count: { select: { ballots: true, secretMarkers: true } }, roster: { where: { hasVotingRight: true }, select: { userId: true } } } },
+      orgUnits: { include: { orgUnit: { select: { id: true, name: true, shortName: true } } } },
       speakerLists: {
         include: {
           entries: {
@@ -110,7 +112,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       attendance: p.attendance?.status ?? null,
       online: onlineIds.has(p.userId),
     })),
+    orgUnits: meeting.orgUnits.map((o) => o.orgUnit).sort((a, b) => a.name.localeCompare(b.name, "pl")),
     votes: meeting.votes.map(v => ({
+      // Zakres grup (rozdz. 3): komisja, partia jednoczesnych głosowań, uprawnieni z migawki.
+      scopeLabel: v.scopeLabel, batchId: v.batchId, orgUnitIds: v.orgUnitIds, scopeJoint: v.scopeJoint,
+      eligibleUserIds: v.orgUnitIds.length > 0 && v.status !== "READY" && v.status !== "DRAFT" ? v.roster.map((r) => r.userId).filter((x): x is string => !!x) : null,
+      // Kworum głosowania z migawki (skład właściwego organu), dla trwających i zakończonych.
+      voteQuorum: v.resultFullBodyCount != null || v.resultEligibleCount != null ? (() => {
+        const b = voteBases(v);
+        const q = evaluateQuorum(meeting, b.fullBody, b.present);
+        return { required: q.requiredCount, present: b.present, met: q.met };
+      })() : null,
       id: v.id, title: v.title, description: v.description, createdAt: v.createdAt.toISOString(),
       number: v.number, adHoc: v.adHoc, contextLabel: v.contextLabel, pinRequired: v.pinRequired, pinCode: v.pinCode, firstVoteFinal: v.firstVoteFinal, boothMode: v.boothMode,
       agendaItemId: v.agendaItemId,

@@ -315,3 +315,12 @@
 .rich-editor ul { list-style: disc; padding-left: 1.5em; margin: 0 0 .4em; }
 .rich-editor ol { list-style: decimal; padding-left: 1.8em; margin: 0 0 .4em; }
 .rich-editor:focus { outline: 2px solid currentColor; outline-offset: -1px; }
+
+/* Jednoczesne głosowania komisji: wiersz postępu każdej komisji (przełącza panel głosowania). */
+.parallel-vote { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; width: 100%; padding: 10px 16px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.parallel-vote:hover { background: var(--bs-tertiary-bg); }
+.parallel-vote.is-focused { background: var(--bs-secondary-bg); }
+.parallel-vote:focus-visible { outline: 2px solid var(--bs-primary); outline-offset: -2px; }
+.parallel-vote-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parallel-vote-bar { grid-column: 1 / -1; height: 4px; background: var(--bs-secondary-bg); border-radius: 2px; overflow: hidden; }
+.parallel-vote-bar > span { display: block; height: 100%; background: var(--bs-primary); transition: width 300ms ease; }

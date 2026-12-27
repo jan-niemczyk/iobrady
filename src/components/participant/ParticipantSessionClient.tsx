@@ -1717,7 +1717,8 @@ function ActiveVotesOverlay({ showMeetingNames }: { showMeetingNames: boolean })
   const overlayVotes = items.filter((it) => !it.vote.alreadyVoted || it.vote.voteIsFinal === false);
   if (overlayVotes.length === 0) return null;
 
-  const multi = showMeetingNames || items.length > 1 || new Set(items.map((i) => i.meetingId)).size > 1;
+  // Nazwa posiedzenia tylko przy kartach z różnych posiedzeń (kilka komisji jednego posiedzenia - bez niej).
+  const multi = showMeetingNames || new Set(items.map((i) => i.meetingId)).size > 1;
   const notYet = overlayVotes.filter((it) => !it.vote.alreadyVoted);
 
   // Wybrane głosowanie: z ręcznego wyboru (jeśli nadal aktywne) albo pierwsze nieoddane.
@@ -1764,7 +1765,8 @@ function ActiveVotesOverlay({ showMeetingNames }: { showMeetingNames: boolean })
                 <button
                   key={it.vote.id}
                   className="pill"
-                  style={{ padding: "4px 10px", fontSize: 11, cursor: "pointer",
+                  aria-pressed={isCur}
+                  style={{ padding: "8px 14px", fontSize: 14, minHeight: 40, cursor: "pointer",
                     background: isCur ? "var(--color-ink)" : undefined, color: isCur ? "var(--color-paper)" : undefined, borderColor: isCur ? "var(--color-ink)" : undefined }}
                   onClick={() => setSelectedId(it.vote.id)}
                 >
