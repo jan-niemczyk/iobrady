@@ -16,6 +16,12 @@ BEGIN
     CREATE UNIQUE INDEX IF NOT EXISTS "Meeting_displayToken_key" ON "Meeting"("displayToken");
   END IF;
 
+  -- ── Dyskusja łączna: wspólna lista mówców grupy (nowa kolumna opcjonalna + unikalny indeks) ──
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'SpeakerList') THEN
+    ALTER TABLE "SpeakerList" ADD COLUMN IF NOT EXISTS "jointLeadId" TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS "SpeakerList_jointLeadId_key" ON "SpeakerList"("jointLeadId");
+  END IF;
+
   -- ── Historyczne: typ głosowania FORMAL zastąpiony przez STANDARD (dawny migrate-remove-formal.sql).
   -- Dotyczy tylko bardzo starych instalacji; po zamianie wartość jest usuwana z enuma VoteType.
   IF EXISTS (

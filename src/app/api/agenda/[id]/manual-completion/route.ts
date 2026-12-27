@@ -51,8 +51,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         // Zapisy do dyskusji przy zakończonym punkcie są zamykane (jak przy zwykłym zakończeniu).
         // Dyskusja łączna: lista punktu prowadzącego służy całej grupie - zostaje otwarta, dopóki
         // są w niej punkty niezakończone.
-        const groupOpen = await tx.agendaItem.count({ where: { discussionLeadId: id, status: { notIn: ["COMPLETED", "SKIPPED"] } } });
-        if (groupOpen === 0) await tx.speakerList.updateMany({ where: { agendaItemId: id }, data: { selfSignupEnabled: false } });
+        await tx.speakerList.updateMany({ where: { agendaItemId: id }, data: { selfSignupEnabled: false } });
+        if (item.discussionLeadId) {
+          const groupOpen = await tx.agendaItem.count({ where: { discussionLeadId: item.discussionLeadId, id: { not: id }, status: { notIn: ["COMPLETED", "SKIPPED"] } } });
+          if (groupOpen === 0) await tx.speakerList.updateMany({ where: { jointLeadId: item.discussionLeadId }, data: { selfSignupEnabled: false } });
+        }
         await audit({
           action: "AGENDA_ITEM_MARKED_COMPLETED",
           description: `Oznaczono ręcznie jako zakończony (bez godzin przebiegu) punkt ${item.unnumbered ? "" : `${item.number}: `}${item.title}`,

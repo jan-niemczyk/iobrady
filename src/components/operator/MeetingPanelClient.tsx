@@ -21,12 +21,12 @@ import { MeetingSettingsPanel } from "@/components/operator/MeetingSettingsPanel
 import { MeetingParticipantsLoader } from "@/components/operator/MeetingParticipantsClient";
 import { AttachmentsManager } from "@/components/operator/AttachmentsManager";
 import { IconArrowLeft, IconArrowRight, IconChevronDown, IconChevronRight, IconChevronsRight, IconChevronUp, IconClose, IconDownload, IconTrash, IconUsers } from "@/components/ui/Icon";
-import { PublicViewActions } from "@/components/PublicViewActions";
+import { copyPublicLink } from "@/components/PublicViewActions";
 import { downloadReportsPdf, downloadReportsZip, downloadSignatureList, downloadAttendanceMergedList, downloadAttendanceLog, downloadCheckReportPdf } from "@/lib/generatePdf";
 import { downloadAgendaPdf, downloadAgendaDocx, downloadProtocolPdf, downloadProtocolDocx, type ProtocolData } from "@/lib/generateProtocol";
 import { downloadSpeechesReportPdf, downloadSpeechesReportDocx, type SpeechesReportData } from "@/lib/generateSpeechesReport";
 import type { ReportData } from "@/lib/reportTypes";
-import { groupOfItem, groupsOf, jointLabel, type JointGroup } from "@/lib/jointLabel";
+import { groupOfItem, groupsOf, jointLabel, listMatches, type JointGroup } from "@/lib/jointLabel";
 import { ask, notify, notifyFailure, type ConfirmOptions, readUserError } from "@/lib/feedback";
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -131,7 +131,7 @@ export interface MeetingClientState {
     candidatePage: number;
     candidateSort: string;
   };
-  agenda: { id: string; order: number; number: string; title: string; status: AgendaItemStatus; isSubItem?: boolean; unnumbered?: boolean; manuallyCompleted?: boolean; hasRun?: boolean; discussionLeadId?: string | null }[];
+  agenda: { id: string; order: number; number: string; title: string; status: AgendaItemStatus; isSubItem?: boolean; unnumbered?: boolean; manuallyCompleted?: boolean; hasRun?: boolean; discussionLeadId?: string | null; separateDiscussion?: boolean }[];
   counts: { total: number; eligible: number; nonVoting: number; present: number; presentEligible: number; checkPresentEligible?: number | null };
   quorum: QuorumStatus;
   participants: {
@@ -151,6 +151,7 @@ export interface MeetingClientState {
   speakerLists?: {
     id: string;
     agendaItemId: string | null;
+    jointLeadId?: string | null;
     selfSignupEnabled: boolean;
     allowRegular: boolean;
     allowAdVocem: boolean;
@@ -434,14 +435,14 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   // głosowań zamiast tego, patrz PreparationView niżej.
   const isPreparation = state.status === "PREPARED" || state.status === "DRAFT";
   const currentItem = state.agenda.find((a) => a.id === state.currentAgendaItemId);
-  // Dyskusja łączna (rozdz. 8): grupy punktów i lista mówców punktu prowadzącego.
+  // Dyskusja łączna (rozdz. 8): grupy punktów; lista wspólna albo własna (osobna dyskusja w punkcie).
   const jointGroupsList = groupsOf(state.agenda.map((a) => ({ id: a.id, number: a.number, title: a.title, order: a.order, unnumbered: !!a.unnumbered, discussionLeadId: a.discussionLeadId ?? null })));
   const listForItem = (itemId: string | null | undefined) => {
     if (!itemId) return undefined;
     const it = state.agenda.find((x) => x.id === itemId);
-    return state.speakerLists?.find((x) => x.agendaItemId === (it?.discussionLeadId ?? itemId));
+    return state.speakerLists?.find((x) => listMatches(x, it ?? { id: itemId }));
   };
-  const currentJoint = groupOfItem(jointGroupsList, currentItem?.id);
+  const currentJoint = currentItem?.separateDiscussion ? null : groupOfItem(jointGroupsList, currentItem?.id);
   // Kolejny punkt: pierwszy oczekujący po bieżącym w kolejności porządku; gdy po nim nie ma,
   // pierwszy oczekujący w ogóle (np. punkt wcześniej pominięty). Rozpoczęcie zamyka bieżący.
   const nextItem = (() => {
@@ -689,15 +690,12 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
           <h1>{state.name}</h1>
         </div>
         <div className="d-flex flex-wrap align-items-center gap-2">
-          <PublicViewActions meetingId={state.id} published={state.settings.publicEnabled} origin={state.publicOrigin ?? null} />
-          <a className="btn" href={`/meetings/${state.id}/notices`}>Utwórz zawiadomienie</a>
 
-          {/* Raporty */}
+          {/* Więcej: ekrany, widok publiczny, dokumenty i rzadkie czynności na posiedzeniu */}
           <div className="dropdown">
-            <button className="btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-              Raporty
-            </button>
-            <ul className="dropdown-menu dropdown-menu-end" style={{ minWidth: 280, maxHeight: "75vh", overflowY: "auto" }}>
+            <button className="btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Więcej</button>
+            <ul className="dropdown-menu dropdown-menu-end" style={{ minWidth: 260 }}>
+              <li><h6 className="dropdown-header">Ekrany</h6></li>
               <li><a className="dropdown-item" href={screenUrl("display", state.id, state.displayToken)} target="_blank" rel="noreferrer">Prezentacja (ekran sali)</a></li>
               <li><a className="dropdown-item" href={screenUrl("overlay", state.id, state.displayToken)} target="_blank" rel="noreferrer">Nakładka na transmisję (OBS)</a></li>
               <li><a className="dropdown-item" href={`/chairperson/${state.id}`} target="_blank" rel="noreferrer">Widok przewodniczącego</a></li>
@@ -713,7 +711,53 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   }}
                 >Nowy link ekranu (unieważnij stary)</button>
               </li>
+              <li><h6 className="dropdown-header">Widok publiczny</h6></li>
+              {state.settings.publicEnabled ? (
+                <>
+                  <li><a className="dropdown-item" href={`/public/${state.id}`} target="_blank" rel="noopener noreferrer">Otwórz widok publiczny</a></li>
+                  <li><button type="button" className="dropdown-item" onClick={() => copyPublicLink(state.id, state.publicOrigin)}>Kopiuj link</button></li>
+                </>
+              ) : <li><span className="dropdown-item-text small text-body-secondary">Posiedzenie nieopublikowane</span></li>}
               <li><hr className="dropdown-divider" /></li>
+              <li><a className="dropdown-item" href={`/meetings/${state.id}/notices`}>Utwórz zawiadomienie</a></li>
+              <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => setEditingMeeting(true)}>Edytuj dane posiedzenia</button></li>
+              {(state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED" || state.status === "CLOSED") && (
+                <li>
+                  <button type="button" className="dropdown-item" disabled={pending}
+                    onClick={() => act(`/api/meetings/${state.id}/revert`, {}, {
+                      title: "Cofnąć posiedzenie do statusu „Przygotowane”?",
+                      message: "Posiedzenie wróci do stanu przed otwarciem. Głosowania, obecność, listy mówców i pozostałe dane zostaną bez zmian. Radni zobaczą je jako nadchodzące.",
+                      confirmLabel: "Cofnij do przygotowania",
+                    }, "POST", "Posiedzenie wróciło do statusu „Przygotowane”.")}>
+                    Cofnij do przygotowania
+                  </button>
+                </li>
+              )}
+              {state.status !== "OPEN" && state.status !== "IN_PROGRESS" && state.status !== "PAUSED" && (
+                <li>
+                  <button type="button" className="dropdown-item text-danger" disabled={pending}
+                    onClick={async () => {
+                      if (!(await ask({ title: "Trwale usunąć posiedzenie?", message: `Posiedzenie „${state.name}” zostanie usunięte razem ze wszystkimi głosowaniami, obecnością i historią. Tej operacji NIE można cofnąć.`, confirmLabel: "Usuń posiedzenie", danger: true }))) return;
+                      if (!(await ask({ title: "Na pewno?", message: "To ostateczne - danych nie będzie można odzyskać.", confirmLabel: "Usuń trwale", danger: true }))) return;
+                      try {
+                        const r = await fetch(`/api/meetings/${state.id}`, { method: "DELETE" });
+                        if (r.ok) window.location.href = "/meetings";
+                        else await notifyFailure(r);
+                      } catch (e) { await notifyFailure(e); }
+                    }}>
+                    Usuń posiedzenie trwale
+                  </button>
+                </li>
+              )}
+            </ul>
+          </div>
+
+          {/* Raporty */}
+          <div className="dropdown">
+            <button className="btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+              Raporty
+            </button>
+            <ul className="dropdown-menu dropdown-menu-end" style={{ minWidth: 280, maxHeight: "75vh", overflowY: "auto" }}>
               <li><a className="dropdown-item" href={`/meetings/${state.id}/attendance`}>Lista obecności - historia, korekty, eksport (PDF/DOCX/XLSX)</a></li>
               <li>
                 <button type="button" className="dropdown-item" disabled={pdfBusy === "att-merged"} onClick={downloadAttendanceMerged}>
@@ -778,14 +822,6 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             </ul>
           </div>
 
-          <button
-            className="btn"
-            disabled={pending}
-            onClick={() => setEditingMeeting(true)}
-            title="Edytuj nazwę / numer / datę"
-          >
-            Edytuj
-          </button>
 
           {(state.status === "PREPARED" || state.status === "DRAFT") && (
             <button className="btn btn-primary" disabled={pending} onClick={() => act(`/api/meetings/${state.id}/open`)}>
@@ -809,37 +845,6 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               onClick={() => act(`/api/meetings/${state.id}/reopen`, {}, { title: "Wznowić posiedzenie?", message: "Zakończenie posiedzenia zostanie cofnięte.", confirmLabel: "Wznów posiedzenie" }, "POST", "Posiedzenie zostało wznowione.")}
             >
               Cofnij zakończenie
-            </button>
-          )}
-          {(state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED" || state.status === "CLOSED") && (
-            <button
-              className="btn"
-              disabled={pending}
-              title="Przywróć status „Przygotowane” (przed otwarciem). Dane posiedzenia zostają."
-              onClick={() => act(`/api/meetings/${state.id}/revert`, {}, {
-                title: "Cofnąć posiedzenie do statusu „Przygotowane”?",
-                message: "Posiedzenie wróci do stanu przed otwarciem. Głosowania, obecność, listy mówców i pozostałe dane zostaną bez zmian. Radni zobaczą je jako nadchodzące.",
-                confirmLabel: "Cofnij do przygotowania",
-              }, "POST", "Posiedzenie wróciło do statusu „Przygotowane”.")}
-            >
-              Cofnij do przygotowania
-            </button>
-          )}
-          {state.status !== "OPEN" && state.status !== "IN_PROGRESS" && state.status !== "PAUSED" && (
-            <button
-              className="btn btn-outline-danger"
-              disabled={pending}
-              onClick={async () => {
-                if (!(await ask({ title: "Trwale usunąć posiedzenie?", message: `Posiedzenie „${state.name}” zostanie usunięte razem ze wszystkimi głosowaniami, obecnością i historią. Tej operacji NIE można cofnąć.`, confirmLabel: "Usuń posiedzenie", danger: true }))) return;
-                if (!(await ask({ title: "Na pewno?", message: "To ostateczne - danych nie będzie można odzyskać.", confirmLabel: "Usuń trwale", danger: true }))) return;
-                try {
-                  const r = await fetch(`/api/meetings/${state.id}`, { method: "DELETE" });
-                  if (r.ok) window.location.href = "/meetings";
-                  else await notifyFailure(r);
-                } catch (e) { await notifyFailure(e); }
-              }}
-            >
-              Usuń trwale
             </button>
           )}
         </div>
@@ -943,9 +948,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                       <div className="d-flex align-items-start gap-2">
                         <div className="flex-grow-1 min-w-0" style={{ overflowWrap: "anywhere" }}>
                           {a.title}
-                          {(() => { const g = groupOfItem(jointGroupsList, a.id); return g ? <div className="small fw-semibold mt-1">Dyskusja łączna: {g.label}</div> : null; })()}
+                          {(() => { const g = groupOfItem(jointGroupsList, a.id); return g ? <div className="small fw-semibold mt-1">Dyskusja łączna: {g.label}{a.separateDiscussion ? " - w tym punkcie osobna dyskusja" : ""}</div> : null; })()}
                         </div>
-                        <AgendaStatusPill status={a.status} manual={a.manuallyCompleted} />
+                        <AgendaStatusPill status={a.status} />
                       </div>
                       {/* Jedna czynność główna na wierzchu; pozostałe (zapisy, planowanie głosowania, oznaczenie zakończenia, usunięcie) w menu „Więcej”. */}
                       {state.status !== "CLOSED" && (() => {
@@ -955,7 +960,6 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                         const waiting = a.status === "PENDING" && a.id !== state.currentAgendaItemId && sl ? sl.entries.filter((e) => e.status === "WAITING").length : 0;
                         const label = a.unnumbered ? a.title : a.number;
                         const canMark = a.status !== "CURRENT" && a.status !== "COMPLETED" && !a.hasRun;
-                        const canUnmark = a.manuallyCompleted && a.status === "COMPLETED";
                         return (
                           <div className="d-flex flex-wrap align-items-center gap-2 mt-2">
                             {a.status !== "CURRENT" && (
@@ -1001,6 +1005,14 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                 {a.status !== "COMPLETED" && a.status !== "SKIPPED" && (
                                   <li><button type="button" className="dropdown-item" onClick={() => setJointFromId(a.id)}>{joint ? "Zmień dyskusję łączną" : "Dyskusja łączna"}</button></li>
                                 )}
+                                {joint && a.status !== "COMPLETED" && a.status !== "SKIPPED" && (
+                                  <li>
+                                    <button type="button" className="dropdown-item" onClick={() => act(`/api/meetings/${state.id}/joint-discussion`, { itemId: a.id, separate: !a.separateDiscussion }, undefined, "PATCH",
+                                      a.separateDiscussion ? "Punkt wrócił do dyskusji łącznej." : "W punkcie otwarto osobną dyskusję.")}>
+                                      {a.separateDiscussion ? "Wróć do dyskusji łącznej" : "Osobna dyskusja w tym punkcie"}
+                                    </button>
+                                  </li>
+                                )}
                                 {joint && (
                                   <li>
                                     <button type="button" className="dropdown-item" onClick={() => act(`/api/meetings/${state.id}/joint-discussion`, { leadId: joint.leadId }, {
@@ -1016,21 +1028,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                   <li>
                                     <button type="button" className="dropdown-item" onClick={() => act(`/api/agenda/${a.id}/manual-completion`, { action: "mark" }, {
                                       title: "Oznaczyć punkt jako zakończony?",
-                                      message: "Punkt otrzyma status „zakończony” bez godzin otwarcia i zamknięcia. Oznaczenie można cofnąć.",
+                                      message: "Punkt otrzyma status „zakończony” bez godzin otwarcia i zamknięcia.",
                                       confirmLabel: "Oznacz jako zakończony",
                                     }, "POST", "Punkt oznaczono jako zakończony.")}>
                                       Oznacz jako zakończony
-                                    </button>
-                                  </li>
-                                )}
-                                {canUnmark && (
-                                  <li>
-                                    <button type="button" className="dropdown-item" onClick={() => act(`/api/agenda/${a.id}/manual-completion`, { action: "unmark" }, {
-                                      title: "Cofnąć oznaczenie zakończenia?",
-                                      message: "Punkt wróci do stanu „oczekuje”.",
-                                      confirmLabel: "Cofnij oznaczenie",
-                                    }, "POST", "Cofnięto oznaczenie zakończenia.")}>
-                                      Cofnij oznaczenie zakończenia
                                     </button>
                                   </li>
                                 )}
@@ -2095,15 +2096,21 @@ function JointDiscussionModal({ meetingId, fromId, agenda, groups, speakerLists,
   const selectable = agenda.filter((a) => a.status !== "COMPLETED" && a.status !== "SKIPPED");
   const chosen = agenda.filter((a) => selected.includes(a.id)).sort((x, y) => x.order - y.order);
   const label = jointLabel(chosen.filter((a) => !a.unnumbered).map((a) => a.number));
-  // Kolejność po połączeniu: lista punktu prowadzącego, potem kolejne punkty (każda w swojej kolejności).
+  // Kolejność po połączeniu (jak na serwerze): dla każdego punktu w porządku obrad wspólna lista
+  // jego dotychczasowej grupy (raz), potem jego własna lista.
   const seenLists = new Set<string>();
   const preview: { itemLabel: string; entry: NonNullable<MeetingClientState["speakerLists"]>[number]["entries"][number] }[] = [];
   for (const a of chosen) {
-    const l = speakerLists.find((x) => x.agendaItemId === (a.discussionLeadId ?? a.id));
-    if (!l || seenLists.has(l.id)) continue;
-    seenLists.add(l.id);
-    for (const e of [...l.entries].sort((x, y) => x.order - y.order)) {
-      if (e.status === "WAITING" || e.status === "SPEAKING") preview.push({ itemLabel: a.unnumbered ? a.title : `Pkt ${a.number}`, entry: e });
+    const lists = [
+      a.discussionLeadId ? speakerLists.find((x) => x.jointLeadId === a.discussionLeadId) : undefined,
+      speakerLists.find((x) => x.agendaItemId === a.id),
+    ];
+    for (const l of lists) {
+      if (!l || seenLists.has(l.id)) continue;
+      seenLists.add(l.id);
+      for (const e of [...l.entries].sort((x, y) => x.order - y.order)) {
+        if (e.status === "WAITING" || e.status === "SPEAKING") preview.push({ itemLabel: a.unnumbered ? a.title : `Pkt ${a.number}`, entry: e });
+      }
     }
   }
   // Rodzaje zgłoszeń zachowują swoje miejsce na liście (wnioski formalne, ad vocem, zwykłe).
@@ -3029,10 +3036,11 @@ function BallotCounter({ label, color, value, bordered }: { label: string; color
   );
 }
 
-function AgendaStatusPill({ status, manual }: { status: AgendaItemStatus; manual?: boolean }) {
+function AgendaStatusPill({ status }: { status: AgendaItemStatus }) {
   if (status === "CURRENT") return <span className="badge badge-live">Rozpatrywany</span>;
   if (status === "PAUSED") return <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Zawieszony</span>;
-  if (status === "COMPLETED") return <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle" title={manual ? "Oznaczony ręcznie - bez zarejestrowanych godzin" : undefined}>{manual ? "Zakończony (bez godzin)" : "Zakończony"}</span>;
+  // Punkt oznaczony ręcznie wygląda jak każdy zakończony (różni się wyłącznie brakiem godzin).
+  if (status === "COMPLETED") return <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle">Zakończony</span>;
 
   if (status === "SKIPPED") return <span className="badge text-bg-light border">Pominięty</span>;
   return <span className="badge text-bg-light border">Oczekuje</span>;

@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { listWhere } from "@/lib/jointLabel";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { NextResponse } from "next/server";
@@ -23,15 +24,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const item = await prisma.agendaItem.findUnique({ where: { id: agendaItemId } });
   if (!item) return new NextResponse("Not found", { status: 404 });
 
-  // Dyskusja łączna: lista należy do punktu prowadzącego.
-  const listItemId = item.discussionLeadId ?? agendaItemId;
-  const existing = await prisma.speakerList.findUnique({ where: { agendaItemId: listItemId } });
+  // Dyskusja łączna: wspólna lista grupy (albo własna przy osobnej dyskusji w punkcie).
+  const where = listWhere(item);
+  const existing = await prisma.speakerList.findUnique({ where });
   if (existing) return new NextResponse("Lista mówców już istnieje dla tego punktu", { status: 400 });
 
   const list = await prisma.speakerList.create({
     data: {
       meetingId: item.meetingId,
-      agendaItemId: listItemId,
+      ...where,
       selfSignupEnabled: parsed.data.selfSignupEnabled ?? false,
       visibleToParticipants: parsed.data.visibleToParticipants ?? true,
       // planowany limit punktu (edytor porządku obrad), o ile nie podano innego

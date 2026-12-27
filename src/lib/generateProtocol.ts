@@ -22,7 +22,8 @@ interface Point {
   openTime: string | null; closeTime: string | null;
   discussion: string[]; entries: PointEntry[];
   /** Dyskusja łączna: oznaczenie punktów; przy punktach niebędących prowadzącym - odesłanie. */
-  joint?: { label: string; isLead: boolean; leadRef: string } | null;
+  /** Dyskusja łączna; speakers - wspólna lista (tylko przy pierwszym punkcie). Własna dyskusja punktu w discussion. */
+  joint?: { label: string; isLead: boolean; leadRef: string; speakers?: string[] } | null;
   protocolNotes?: string[];
   speeches?: { speaker: string; text: string; quote: boolean }[];
 }
@@ -167,8 +168,8 @@ function pdfContent(data: ProtocolData, withVotes: boolean): Record<string, unkn
       if (p.joint && !p.joint.isLead)
         c.push({ text: `Dyskusja łączna (${p.joint.label}) - opis przy ${p.joint.leadRef}.`, fontSize: FS - 1, margin: [30, 2, 0, 2] });
       else if (p.joint && p.joint.isLead)
-        c.push({ text: [{ text: `Dyskusja łączna (${p.joint.label}). `, bold: true }, ...(p.discussion.length > 0 ? [{ text: "Głos zabrali: ", bold: true }, { text: p.discussion.join(", ") }] : [])], fontSize: FS - 1, margin: [30, 2, 0, 2] });
-      else if (p.discussion.length > 0)
+        c.push({ text: [{ text: `Dyskusja łączna (${p.joint.label}). `, bold: true }, ...((p.joint.speakers?.length ?? 0) > 0 ? [{ text: "Głos zabrali: ", bold: true }, { text: p.joint.speakers!.join(", ") }] : [])], fontSize: FS - 1, margin: [30, 2, 0, 2] });
+      if (p.discussion.length > 0)
         c.push({ text: [{ text: "W dyskusji głos zabrali: ", bold: true }, { text: p.discussion.join(", ") }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
       for (const sp of p.speeches ?? [])
         c.push({ text: [{ text: `${sp.speaker}: `, bold: true }, { text: sp.quote ? `„${sp.text}”` : sp.text }], fontSize: FS - 1, margin: [30, 2, 0, 2] });
@@ -270,8 +271,8 @@ async function buildDocx(data: ProtocolData, withVotes: boolean) {
       if (p.joint && !p.joint.isLead)
         children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Dyskusja łączna (${p.joint.label}) - opis przy ${p.joint.leadRef}.`)] }));
       else if (p.joint && p.joint.isLead)
-        children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Dyskusja łączna (${p.joint.label}). `, { bold: true }), ...(p.discussion.length > 0 ? [run("Głos zabrali: ", { bold: true }), run(p.discussion.join(", "))] : [])] }));
-      else if (p.discussion.length > 0)
+        children.push(new Paragraph({ indent: { left: 720 }, children: [run(`Dyskusja łączna (${p.joint.label}). `, { bold: true }), ...((p.joint.speakers?.length ?? 0) > 0 ? [run("Głos zabrali: ", { bold: true }), run(p.joint.speakers!.join(", "))] : [])] }));
+      if (p.discussion.length > 0)
         children.push(new Paragraph({ indent: { left: 720 }, children: [run("W dyskusji głos zabrali: ", { bold: true }), run(p.discussion.join(", "))] }));
       for (const sp of p.speeches ?? [])
         children.push(new Paragraph({ indent: { left: 720 }, children: [run(`${sp.speaker}: `, { bold: true }), run(sp.quote ? `„${sp.text}”` : sp.text)] }));

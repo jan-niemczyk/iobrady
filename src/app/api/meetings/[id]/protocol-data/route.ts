@@ -167,6 +167,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   // ramach listy mówców punktu LUB w osobnej kolejce na poziomie posiedzenia) trafiają jako
   // odrębne wpisy w chronologii punktu (lub poza porządkiem, jeśli nie mieszczą się w żadnym punkcie).
   const discussionByItem = new Map<string, string[]>();
+  // Dyskusja łączna: wspólna lista (klucz - pierwszy punkt grupy), opisywana raz.
+  const jointDiscussionByLead = new Map<string, string[]>();
   const formalMotionsByItem = new Map<string, { name: string; time: Date | null }[]>();
   const looseFormalMotions: { name: string; time: Date | null }[] = [];
 
@@ -177,9 +179,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       if (!name) continue;
       if (e.entryType === "FORMAL_MOTION") {
         const item = { name, time: e.startedAt ?? null };
-        if (sl.agendaItemId) {
-          const arr = formalMotionsByItem.get(sl.agendaItemId) ?? [];
-          arr.push(item); formalMotionsByItem.set(sl.agendaItemId, arr);
+        const at = sl.agendaItemId ?? sl.jointLeadId;
+        if (at) {
+          const arr = formalMotionsByItem.get(at) ?? [];
+          arr.push(item); formalMotionsByItem.set(at, arr);
         } else {
           looseFormalMotions.push(item);
         }
@@ -187,6 +190,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         const label = e.entryType === "AD_VOCEM" ? `${name} (ad vocem)` : name;
         const arr = discussionByItem.get(sl.agendaItemId) ?? [];
         arr.push(label); discussionByItem.set(sl.agendaItemId, arr);
+      } else if (sl.jointLeadId) {
+        const label = e.entryType === "AD_VOCEM" ? `${name} (ad vocem)` : name;
+        const arr = jointDiscussionByLead.get(sl.jointLeadId) ?? [];
+        arr.push(label); jointDiscussionByLead.set(sl.jointLeadId, arr);
       }
     }
   }
@@ -262,7 +269,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       const g = groupOfItem(jointGs, a.id);
       if (!g) return null;
       const lead = g.items[0];
-      return { label: g.label, isLead: lead.id === a.id, leadRef: lead.unnumbered ? lead.title : `pkt ${lead.number}` };
+      return { label: g.label, isLead: lead.id === a.id, leadRef: lead.unnumbered ? lead.title : `pkt ${lead.number}`, speakers: lead.id === a.id ? jointDiscussionByLead.get(g.leadId) ?? [] : [] };
     })(),
     entries: entriesFor(a.id),
   }));

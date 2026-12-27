@@ -62,8 +62,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       const row = toRow(e);
       if (!row) continue;
       const t = e.startedAt?.getTime() ?? 0;
-      if (sl.agendaItemId) {
-        const arr = rowsByItem.get(sl.agendaItemId) ?? []; arr.push({ row, t }); rowsByItem.set(sl.agendaItemId, arr);
+      // Wspólna lista dyskusji łącznej - przy pierwszym punkcie grupy (opis dyskusji raz).
+      const at = sl.agendaItemId ?? sl.jointLeadId;
+      if (at) {
+        const arr = rowsByItem.get(at) ?? []; arr.push({ row, t }); rowsByItem.set(at, arr);
       } else if (e.startedAt) {
         loose.push({ row, t });
       }

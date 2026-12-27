@@ -50,10 +50,10 @@ export async function GET(req: Request) {
   // Dyskusja łączna: bieżący punkt korzysta z listy mówców punktu prowadzącego, a materiały
   // obejmują wszystkie punkty grupy (rozdz. 8).
   const cur = active.meeting.currentAgendaItem;
-  const joint = cur ? groupOfItem(await jointGroups(prisma, active.meetingId), cur.id) : null;
-  if (cur && cur.discussionLeadId) {
+  const joint = cur && !cur.separateDiscussion ? groupOfItem(await jointGroups(prisma, active.meetingId), cur.id) : null;
+  if (cur && cur.discussionLeadId && !cur.separateDiscussion) {
     cur.speakerList = await prisma.speakerList.findUnique({
-      where: { agendaItemId: cur.discussionLeadId },
+      where: { jointLeadId: cur.discussionLeadId },
       include: { entries: { include: { user: true }, orderBy: { order: "asc" } } },
     });
   }

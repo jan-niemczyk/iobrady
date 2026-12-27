@@ -161,6 +161,7 @@ enum DiscussionClockScope {
 enum AuditAction {
   JOINT_DISCUSSION_CREATED
   JOINT_DISCUSSION_REMOVED
+  JOINT_DISCUSSION_CHANGED
   MEETING_CREATED
   MEETING_UPDATED
   MEETING_OPENED
@@ -625,6 +626,8 @@ model AgendaItem {
    * Null: punkt bez dyskusji łącznej albo sam punkt prowadzący.
    */
   discussionLeadId  String?
+  /// Osobna dyskusja w punkcie objętym dyskusją łączną (własna lista mówców zamiast wspólnej).
+  separateDiscussion Boolean @default(false)
   status            AgendaItemStatus @default(PENDING)
   /**
    * Podpunkt - wyświetlany z wcięciem ("tabem"). Poza tym identyczny jak zwykły punkt.
@@ -1036,6 +1039,9 @@ model SpeakerList {
   meeting               Meeting         @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   agendaItemId          String?         @unique
   agendaItem            AgendaItem?     @relation(fields: [agendaItemId], references: [id], onDelete: Cascade)
+  /// Lista dyskusji łącznej (rozdz. 8): id pierwszego punktu grupy; agendaItemId wtedy puste.
+  /// Punkt grupy może mieć równolegle własną listę (osobna dyskusja w punkcie).
+  jointLeadId           String?         @unique
   /**
    * Rodzaj listy: DISCUSSION - zwykła lista mówców punktu; FORMAL_MOTIONS - stała
    * kolejka wniosków formalnych na poziomie posiedzenia (agendaItemId = null).

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
-import { discussionItemId, groupOfItem, jointGroups } from "@/lib/jointDiscussion";
+import { discussionKey, groupOfItem, jointGroups, listWhere } from "@/lib/jointDiscussion";
 import { releaseItemMessages } from "@/lib/chairMessages";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -42,9 +42,9 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     // - łączny czas i pule klubów liczone są od nowa. Tryb "całe posiedzenie" sumuje dalej.
     // Dyskusja łączna: przejście między punktami jednej grupy nie zeruje wspólnego licznika.
     const prev = item.meeting.currentAgendaItemId
-      ? await tx.agendaItem.findUnique({ where: { id: item.meeting.currentAgendaItemId }, select: { id: true, discussionLeadId: true } })
+      ? await tx.agendaItem.findUnique({ where: { id: item.meeting.currentAgendaItemId }, select: { id: true, discussionLeadId: true, separateDiscussion: true } })
       : null;
-    const sameDiscussion = !!prev && discussionItemId(prev) === discussionItemId(item);
+    const sameDiscussion = !!prev && discussionKey(prev) === discussionKey(item);
     if (item.meeting.currentAgendaItemId !== item.id && !sameDiscussion && item.meeting.discussionClockScope === "PER_AGENDA_ITEM") {
       await tx.meeting.update({
         where: { id: item.meetingId },
@@ -55,7 +55,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
 
     // Auto-otwieranie listy mówców dla tego punktu (gdy operator włączył opcję w ustawieniach posiedzenia).
     if (item.meeting.autoOpenSpeakerList) {
-      const existing = await tx.speakerList.findUnique({ where: { agendaItemId: discussionItemId(item) } });
+      const existing = await tx.speakerList.findUnique({ where: listWhere(item) });
       if (existing) {
         await tx.speakerList.update({
           where: { id: existing.id },
@@ -65,7 +65,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
         await tx.speakerList.create({
           data: {
             meetingId: item.meetingId,
-            agendaItemId: discussionItemId(item),
+            ...listWhere(item),
             defaultTimeLimitSec: item.speechLimitSec ?? null, // planowany limit punktu
             selfSignupEnabled: true,
             visibleToParticipants: true,

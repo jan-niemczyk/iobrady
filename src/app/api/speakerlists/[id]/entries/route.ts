@@ -131,9 +131,12 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
   // operator może nadać priorytet dowolnej osobie (jego decyzja porządkowa).
   const ids = (mp as { priorityAgendaItemIds?: string[] }).priorityAgendaItemIds ?? [];
   const scopeGlobal = ids.length === 0 && mp.priorityAgendaItemId == null;
+  // Wspólna lista dyskusji łącznej: prawo w którymkolwiek z połączonych punktów.
+  const listItemIds = list.agendaItemId ? [list.agendaItemId]
+    : list.jointLeadId ? (await prisma.agendaItem.findMany({ where: { discussionLeadId: list.jointLeadId }, select: { id: true } })).map((i) => i.id) : [];
   const scopeMatches = scopeGlobal
-    || (mp.priorityAgendaItemId != null && mp.priorityAgendaItemId === list.agendaItemId)
-    || (list.agendaItemId != null && ids.includes(list.agendaItemId));
+    || (mp.priorityAgendaItemId != null && listItemIds.includes(mp.priorityAgendaItemId))
+    || listItemIds.some((x) => ids.includes(x));
   const priorityAppliesHere = mp.hasPriorityRight && scopeMatches;
   const wantsPriority = parsed.data.priority && (session.user.role === "OPERATOR" || priorityAppliesHere);
   let nextOrder: number;

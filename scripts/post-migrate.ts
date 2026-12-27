@@ -3,6 +3,7 @@
  *  - SA-07: token ekranu dla posiedzeń sprzed migracji,
  *  - SA-11: szyfrowanie hasła SMTP zapisanego jawnie + usunięcie haseł SMTP z dawnych wpisów dziennika,
  *  - rotacja klucza (`--rotate`): ponowne zaszyfrowanie kluczem głównym APP_ENCRYPTION_KEY,
+ *  - dyskusja łączna: wspólna lista grupy jako osobna lista (jointLeadId),
  *  - dawne szablony składu -> grupy organizacyjne (OrgUnit, mapowanie przez legacyTemplateId).
  * Nie wypisuje żadnych sekretów.
  */
@@ -22,6 +23,21 @@ async function main() {
     await prisma.meeting.updateMany({ where: { id: m.id, displayToken: null }, data: { displayToken: randomBytes(18).toString("base64url") } });
   }
   if (noToken.length) console.log(`[migrate] Token ekranu nadany posiedzeniom: ${noToken.length}`);
+
+  // Dyskusja łączna (wcześniejszy zapis): pierwszy punkt grupy bez wskazania na siebie, a wspólna
+  // lista na liście tego punktu. Teraz: discussionLeadId także w pierwszym punkcie, lista z jointLeadId.
+  const members = await prisma.agendaItem.findMany({ where: { discussionLeadId: { not: null } }, select: { discussionLeadId: true } });
+  const leads = [...new Set(members.map((m) => m.discussionLeadId as string))];
+  for (const leadId of leads) {
+    const lead = await prisma.agendaItem.findUnique({ where: { id: leadId }, select: { discussionLeadId: true } });
+    if (!lead || lead.discussionLeadId) continue;
+    await prisma.$transaction(async (tx) => {
+      await tx.agendaItem.update({ where: { id: leadId }, data: { discussionLeadId: leadId } });
+      const joint = await tx.speakerList.findUnique({ where: { jointLeadId: leadId } });
+      if (!joint) await tx.speakerList.updateMany({ where: { agendaItemId: leadId }, data: { agendaItemId: null, jointLeadId: leadId } });
+    });
+    console.log(`[migrate] Dyskusja łączna: przeniesiono wspólną listę grupy ${leadId}.`);
+  }
 
   // SA-11: hasło SMTP zaszyfrowane (także rotacja klucza)
   const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { smtpPassword: true } });

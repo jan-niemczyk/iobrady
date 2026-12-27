@@ -10,6 +10,21 @@ import { IconCopy, IconExternal } from "@/components/ui/Icon";
  * bieżąca domena przeglądarki). Przycisk niczego nie publikuje i nie zmienia uprawnień - dla
  * posiedzenia nieopublikowanego pokazuje stan „niedostępny".
  */
+/** Kopiuje kanoniczny adres widoku publicznego posiedzenia do schowka. */
+export async function copyPublicLink(meetingId: string, origin?: string | null) {
+  const text = `${origin || window.location.origin}/public/${meetingId}`;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Starsze przeglądarki / brak uprawnień do schowka: zaznaczenie tekstu w ukrytym polu.
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } finally { document.body.removeChild(ta); }
+  }
+  notify.success("Skopiowano link do widoku publicznego.");
+}
+
 export function PublicViewActions({ meetingId, published, origin, variant = "bootstrap", size = "md" }: {
   meetingId: string;
   published: boolean;
@@ -20,7 +35,6 @@ export function PublicViewActions({ meetingId, published, origin, variant = "boo
 }) {
   const [copied, setCopied] = useState(false);
   const path = `/public/${meetingId}`;
-  const url = () => `${origin || window.location.origin}${path}`;
   const btn = variant === "app" ? `pt-btn${size === "sm" ? " pt-btn-sm" : ""}` : `btn btn-outline-secondary${size === "sm" ? " btn-sm" : ""}`;
 
   if (!published) {
@@ -32,18 +46,8 @@ export function PublicViewActions({ meetingId, published, origin, variant = "boo
   }
 
   async function copy() {
-    const text = url();
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Starsze przeglądarki / brak uprawnień do schowka: zaznaczenie tekstu w ukrytym polu.
-      const ta = document.createElement("textarea");
-      ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); } finally { document.body.removeChild(ta); }
-    }
+    await copyPublicLink(meetingId, origin);
     setCopied(true);
-    notify.success("Skopiowano link do widoku publicznego.");
     setTimeout(() => setCopied(false), 2500);
   }
 

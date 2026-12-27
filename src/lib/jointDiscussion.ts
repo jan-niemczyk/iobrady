@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { groupsOf, type JointGroup } from "@/lib/jointLabel";
 
-export { discussionItemId, groupOfItem, groupsOf, jointLabel, type JointGroup } from "@/lib/jointLabel";
+export { discussionKey, groupOfItem, groupsOf, jointLabel, listMatches, listWhere, type DiscussionItem, type JointGroup } from "@/lib/jointLabel";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 

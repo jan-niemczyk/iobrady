@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { discussionItemId, groupOfItem, jointGroups } from "@/lib/jointDiscussion";
+import { groupOfItem, jointGroups, listMatches } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
 import { resolveBoardLogo } from "@/lib/board";
@@ -187,11 +187,9 @@ async function buildDisplayPayload(meetingId: string) {
 
   // Lista mówców aktywnego punktu
   // Dyskusja łączna: lista punktu prowadzącego i oznaczenie "Pkt 1, 2 i 5 porz. obrad".
-  const joint = groupOfItem(await jointGroups(prisma, meetingId), m.currentAgendaItemId);
-  const listItemId = m.currentAgendaItem ? discussionItemId(m.currentAgendaItem) : null;
-  const activeSpeakerList = listItemId
-    ? m.speakerLists.find((sl) => sl.agendaItemId === listItemId)
-    : null;
+  const joint = m.currentAgendaItem?.separateDiscussion ? null : groupOfItem(await jointGroups(prisma, meetingId), m.currentAgendaItemId);
+  const cur = m.currentAgendaItem;
+  const activeSpeakerList = cur ? m.speakerLists.find((sl) => listMatches(sl, cur)) ?? null : null;
 
 
   // Wyniki pakietu per pozycja. Jawne w trakcie - z bieżących ballotów (głosowanie jawne jest jawne),

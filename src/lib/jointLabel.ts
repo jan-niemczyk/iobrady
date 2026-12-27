@@ -1,8 +1,27 @@
 // Dyskusja łączna (rozdz. 8): funkcje bez dostępu do bazy (także dla klienta).
 
-/** Punkt, którego lista mówców obsługuje dyskusję tego punktu (prowadzący dyskusji łącznej albo on sam). */
-export function discussionItemId(item: { id: string; discussionLeadId?: string | null }): string {
-  return item.discussionLeadId ?? item.id;
+/**
+ * Punkt w dyskusji łącznej: discussionLeadId wskazuje pierwszy punkt grupy (także w nim samym).
+ * Lista wspólna ma jointLeadId = id pierwszego punktu; osobna dyskusja w punkcie - własna lista
+ * (agendaItemId), również gdy punkt należy do grupy.
+ */
+export interface DiscussionItem { id: string; discussionLeadId?: string | null; separateDiscussion?: boolean | null }
+
+/** Warunek (unikalny) listy mówców prowadzonej dla punktu. */
+export function listWhere(item: DiscussionItem): { jointLeadId: string } | { agendaItemId: string } {
+  return item.discussionLeadId && !item.separateDiscussion ? { jointLeadId: item.discussionLeadId } : { agendaItemId: item.id };
+}
+
+/** Klucz dyskusji (dwa punkty z tym samym kluczem prowadzą tę samą dyskusję). */
+export function discussionKey(item: DiscussionItem): string {
+  const w = listWhere(item);
+  return "jointLeadId" in w ? `j:${w.jointLeadId}` : `i:${w.agendaItemId}`;
+}
+
+/** Czy lista należy do dyskusji punktu. */
+export function listMatches(list: { agendaItemId?: string | null; jointLeadId?: string | null }, item: DiscussionItem): boolean {
+  const w = listWhere(item);
+  return "jointLeadId" in w ? list.jointLeadId === w.jointLeadId : list.agendaItemId === w.agendaItemId;
 }
 
 /**
@@ -31,12 +50,11 @@ export function groupsOf(items: { id: string; number: string; title: string; ord
   }
   const out: JointGroup[] = [];
   for (const [leadId, members] of byLead) {
-    const lead = items.find((i) => i.id === leadId);
-    if (!lead) continue;
-    const all = [lead, ...members].sort((a, b) => a.order - b.order);
+    if (members.length < 2) continue;
+    const all = [...members].sort((a, b) => a.order - b.order);
     out.push({ leadId, items: all, label: jointLabel(all.filter((i) => !i.unnumbered).map((i) => i.number)) });
   }
-  return out;
+  return out.sort((a, b) => a.items[0].order - b.items[0].order);
 }
 
 /** Grupa, do której należy punkt (null - punkt bez dyskusji łącznej). */

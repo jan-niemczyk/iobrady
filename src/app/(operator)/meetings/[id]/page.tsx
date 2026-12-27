@@ -77,7 +77,7 @@ export default async function MeetingPanelPage({ params }: { params: Promise<{ i
       id: a.id, order: a.order, number: a.number, title: a.title, status: a.status, manuallyCompleted: a.manuallyCompleted, hasRun: !!a.startedAt,
       isSubItem: a.isSubItem, unnumbered: a.unnumbered, hiddenFromDisplay: a.hiddenFromDisplay,
       description: a.description, presenter: a.presenter, committee: a.committee, speechLimitSec: a.speechLimitSec,
-      discussionLeadId: a.discussionLeadId,
+      discussionLeadId: a.discussionLeadId, separateDiscussion: a.separateDiscussion,
     })),
     counts: {
       total: meeting.participants.length,
