@@ -17,7 +17,7 @@ type PointEntry =
   | { kind: "vote"; vote: VoteBlock }
   | { kind: "motion"; name: string; time: string | null };
 interface Point {
-  number: string; title: string; isSubItem: boolean;
+  number: string; title: string; isSubItem: boolean; unnumbered?: boolean;
   presenter: string | null; committee: string | null;
   openTime: string | null; closeTime: string | null;
   discussion: string[]; entries: PointEntry[];
@@ -41,6 +41,7 @@ function opinionText(o: NonNullable<Point["opinions"]>[number]): string {
 
 export interface ProtocolData {
   organization: string; meetingName: string; meetingNumber: string; dateText: string;
+  startTime?: string | null; location?: string | null;
   meetingOpenTime: string | null; meetingCloseTime: string | null;
   attendance: { present: { name: string; club: string | null }[]; absent: { name: string; club: string | null }[] };
   points: Point[]; blocks: Block[];
@@ -151,11 +152,7 @@ function pdfContent(data: ProtocolData, withVotes: boolean): Record<string, unkn
     { canvas: [{ type: "line", x1: 0, y1: 0, x2: 495, y2: 0, lineWidth: 1, lineColor: "#000000" }], margin: [0, 0, 0, 14] },
   ];
 
-  if (!withVotes) {
-    c.push({ text: "Porządek obrad", fontSize: FS + 4, bold: true, margin: [0, 0, 0, 6] });
-    for (const p of data.points) c.push(pdfPointHeader(p));
-    return c;
-  }
+  if (!withVotes) return agendaPdfContent(data);
 
   if (data.attendance.present.length + data.attendance.absent.length > 0) {
     c.push({ text: "Lista obecności", bold: true, fontSize: FS + 2, margin: [0, 0, 0, 6] });
@@ -197,7 +194,48 @@ function pdfContent(data: ProtocolData, withVotes: boolean): Record<string, unkn
   return c;
 }
 
+// ─── Porządek obrad (rozdz. 16.3) ───────────────────────────────────────
+// Stała kolumna numeru, kolejne wiersze tytułu wyrównane do początku treści, podpunkty wcięte
+// i mniejsze, projekt uchwały i referent jako informacje uzupełniające; punkty bez numeru zostają.
+const agendaRef = (d: ProtocolData) => `${d.meetingNumber ? `${d.meetingNumber} - ` : ""}${d.meetingName}`;
+const agendaWhen = (d: ProtocolData) => [d.dateText, d.startTime ? `godz. ${d.startTime}` : "", d.location ?? ""].filter(Boolean).join(", ");
+function agendaMeta(p: Point): string {
+  return [p.draftNumber ? `projekt uchwały nr ${p.draftNumber}` : "", p.presenter ? `referuje: ${p.presenter}` : "", p.committee ? `opinia: ${p.committee}` : ""].filter(Boolean).join("; ");
+}
+const agendaNum = (p: Point) => (p.unnumbered || !p.number.trim() ? "" : `${p.number.replace(/\.$/, "")}.`);
+function agendaPdfContent(d: ProtocolData): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [
+    { text: d.organization, fontSize: 10 },
+    { text: "Porządek obrad", bold: true, fontSize: 18, margin: [0, 4, 0, 2] },
+    { text: agendaRef(d), fontSize: 11 },
+    ...(agendaWhen(d) ? [{ text: agendaWhen(d), fontSize: 10, margin: [0, 1, 0, 0] }] : []),
+    { canvas: [{ type: "line", x1: 0, y1: 0, x2: 495, y2: 0, lineWidth: 1 }], margin: [0, 8, 0, 10] },
+  ];
+  const rows = d.points.map((p) => {
+    const sub = p.isSubItem;
+    const meta = agendaMeta(p);
+    const body = { stack: [{ text: p.title, fontSize: sub ? 10 : 11 }, ...(meta ? [{ text: meta, fontSize: 8.5, margin: [0, 1, 0, 0] }] : [])] };
+    const num = { text: agendaNum(p), fontSize: sub ? 10 : 11 };
+    return sub
+      ? [{ text: "" }, { columns: [{ ...num, width: 30 }, { ...body, width: "*" }], columnGap: 0 }]
+      : [num, body];
+  });
+  out.push({
+    table: { widths: [34, "*"], dontBreakRows: true, body: rows },
+    layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: (i: number) => (i > 0 && !d.points[i].isSubItem ? 6 : 2), paddingBottom: () => 1 },
+  });
+  return out;
+}
+
 function pdfDoc(data: ProtocolData, withVotes: boolean, fileName: string) {
+  if (!withVotes) return {
+    content: agendaPdfContent(data),
+    defaultStyle: { font: "Lato", fontSize: FS, lineHeight: 1.15 },
+    pageMargins: [56, 56, 50, 50] as [number, number, number, number],
+    header: (cp: number) => (cp > 1 ? { text: `${agendaRef(data)} - porządek obrad`, fontSize: 8, margin: [56, 26, 50, 0] } : null),
+    footer: (cp: number, pc: number) => ({ text: `Strona ${cp} z ${pc}`, fontSize: 8, alignment: "right", margin: [56, 16, 50, 0] }),
+    info: { title: fileName },
+  };
   return {
     content: pdfContent(data, withVotes),
     defaultStyle: { font: "Lato", fontSize: FS },
@@ -258,12 +296,7 @@ async function buildDocx(data: ProtocolData, withVotes: boolean) {
     }
   };
 
-  if (!withVotes) {
-    children.push(new Paragraph({ spacing: { after: 60 }, children: [run("Porządek obrad", { bold: true, size: 26 })] }));
-    for (const p of data.points) pointHeading(p);
-    const doc = new Document({ styles: { default: { document: { run: { font: DOCX_FONT, size: 20 } } } }, sections: [{ children }] });
-    return Packer.toBlob(doc);
-  }
+  if (!withVotes) return agendaDocx(data, docx);
 
   if (data.attendance.present.length + data.attendance.absent.length > 0) {
     children.push(new Paragraph({ spacing: { before: 60, after: 60 }, children: [run("Lista obecności", { bold: true, size: 24 })] }));
@@ -303,6 +336,42 @@ async function buildDocx(data: ProtocolData, withVotes: boolean) {
   const doc = new Document({
     styles: { default: { document: { run: { font: DOCX_FONT, size: 20 } } } },
     sections: [{ children }],
+  });
+  return Packer.toBlob(doc);
+}
+
+async function agendaDocx(d: ProtocolData, docx: typeof import("docx")) {
+  const { Document, Packer, Paragraph, TextRun, AlignmentType, BorderStyle, Header, Footer, PageNumber, TabStopType } = docx;
+  const run = (text: string, o: { bold?: boolean; size?: number } = {}) => new TextRun({ text, font: DOCX_FONT, bold: o.bold, size: o.size ?? 22 });
+  const NUM = 680; // szerokość kolumny numeru (twip)
+  const children = [
+    new Paragraph({ children: [run(d.organization, { size: 20 })] }),
+    new Paragraph({ spacing: { before: 60, after: 40 }, children: [run("Porządek obrad", { bold: true, size: 36 })] }),
+    new Paragraph({ children: [run(agendaRef(d))] }),
+    ...(agendaWhen(d) ? [new Paragraph({ children: [run(agendaWhen(d), { size: 20 })] })] : []),
+    new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: "000000", space: 1 } }, spacing: { after: 200 }, children: [] }),
+  ];
+  for (const p of d.points) {
+    const left = p.isSubItem ? NUM * 2 : NUM;
+    const size = p.isSubItem ? 20 : 22;
+    const meta = agendaMeta(p);
+    children.push(new Paragraph({
+      indent: { left, hanging: NUM }, tabStops: [{ type: TabStopType.LEFT, position: left }],
+      spacing: { before: p.isSubItem ? 40 : 120 }, keepNext: !!meta, keepLines: true,
+      children: [run(`${agendaNum(p)}\t${p.title}`, { size })],
+    }));
+    if (meta) children.push(new Paragraph({ indent: { left }, keepLines: true, children: [run(meta, { size: 17 })] }));
+  }
+  const page = (t: unknown[]) => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: t as string[], font: DOCX_FONT, size: 16 })] });
+  const doc = new Document({
+    creator: "iOBRADY", title: `Porządek obrad - ${agendaRef(d)}`,
+    styles: { default: { document: { run: { font: DOCX_FONT, size: 22 } } } },
+    sections: [{
+      properties: { titlePage: true, page: { margin: { top: 1134, bottom: 1020, left: 1134, right: 1020, header: 567, footer: 567 } } },
+      headers: { default: new Header({ children: [new Paragraph({ children: [run(`${agendaRef(d)} - porządek obrad`, { size: 16 })] })] }), first: new Header({ children: [new Paragraph({ children: [] })] }) },
+      footers: { default: new Footer({ children: [page(["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES])] }), first: new Footer({ children: [page(["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES])] }) },
+      children,
+    }],
   });
   return Packer.toBlob(doc);
 }

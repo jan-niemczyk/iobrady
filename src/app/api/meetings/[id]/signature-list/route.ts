@@ -17,9 +17,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     prisma.meeting.findUnique({
       where: { id },
       include: {
+        orgUnits: { include: { orgUnit: { select: { id: true, name: true, shortName: true } } }, orderBy: { createdAt: "asc" } },
         participants: {
           where: { hasVotingRight: true, excludedFromMeeting: false },
-          include: { user: { include: { group: true } } },
+          include: { user: { include: { group: true } } , units: { include: { orgUnit: { select: { id: true, name: true, shortName: true } } } } },
         },
       },
     }),
@@ -33,6 +34,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       lastName: p.user.lastName,
       firstName: p.user.firstName,
       groupShort: groupsEnabled ? (p.user.group?.shortName ?? null) : null,
+      units: p.units.map((u) => u.orgUnitId),
     }))
     .sort((a, b) => comparePl(a.lastName, b.lastName) || comparePl(a.firstName, b.firstName));
 
@@ -45,5 +47,6 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     dateText,
     groupsEnabled,
     people,
+    units: meeting.orgUnits.map((m) => ({ id: m.orgUnit.id, name: m.orgUnit.name, shortName: m.orgUnit.shortName ?? null })),
   });
 }

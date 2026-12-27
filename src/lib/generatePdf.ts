@@ -481,129 +481,133 @@ export async function downloadReportsPdf(reports: ReportData[], fileName: string
   pdfMake.createPdf(docDefinition).download(`${fileName}.pdf`);
 }
 
-/**
- * Lista obecności DO PODPISU: metryczka + tabela Lp. | Nazwisko i imię | (Klub) | Podpis.
- * Pusta kolumna „Podpis" na odręczny podpis.
- */
-export async function downloadSignatureList(data: {
-  organization: string;
-  meetingName: string;
-  meetingNumber: string;
-  dateText?: string | null;
-  groupsEnabled: boolean;
-  people: { lastName: string; firstName: string; groupShort?: string | null }[];
-}, fileName: string) {
-  const pdfMake = await loadPdfMake();
-  const withClub = data.groupsEnabled;
-  const FS_TABLE = 11;
-  const PER_PAGE = 20;
-  // A4 = 842 pt. Marginesy góra 60 + dół 40 = 100. Tytuł/nagłówki dokumentu ~70.
-  // Pozostaje ~672 pt na tabelę. Nagłówek tabeli ~1 wiersz + 20 wierszy danych = 21.
-  // Wysokość wiersza dobrana tak, by 20 dużych wierszy wypełniło stronę i NIE ucinało się w połowie.
-  const ROW_HEIGHT = 30;
-
-  // Wyśrodkowanie nagłówka w pionie w jego stałym 24-punktowym wierszu (heights() niżej).
-  const HEADER_ROW_HEIGHT = 24;
-  const headerTopMargin = Math.round((HEADER_ROW_HEIGHT - FS_TABLE * 1.15) / 2);
-  const makeHeader = () => [
-    { text: "Lp.", bold: true, fontSize: FS_TABLE, alignment: "center", margin: [0, headerTopMargin, 0, 0] },
-    { text: "Nazwisko i imię", bold: true, fontSize: FS_TABLE, margin: [0, headerTopMargin, 0, 0] },
-    ...(withClub ? [{ text: "Klub", bold: true, fontSize: FS_TABLE, margin: [0, headerTopMargin, 0, 0] }] : []),
-    { text: "Podpis", bold: true, fontSize: FS_TABLE, margin: [0, headerTopMargin, 0, 0] },
-  ];
-  const makeRow = (p: { lastName: string; firstName: string; groupShort?: string | null }, i: number) => [
-    { text: String(i + 1), fontSize: FS_TABLE, alignment: "center", margin: [0, 9, 0, 0] },
-    { text: `${p.lastName} ${p.firstName}`, fontSize: FS_TABLE, margin: [0, 9, 0, 0] },
-    ...(withClub ? [{ text: p.groupShort ?? "", fontSize: FS_TABLE, margin: [0, 9, 0, 0] }] : []),
-    { text: "", margin: [0, 9, 0, 0] },
-  ];
-
-  const widths = withClub ? ["auto", "*", "auto", 180] : ["auto", "*", 200];
-  const tableLayout = {
-    hLineWidth: () => 0.8, vLineWidth: () => 0.8,
-    hLineColor: () => "#000000", vLineColor: () => "#000000",
-    paddingLeft: () => 6, paddingRight: () => 6, paddingTop: () => 0, paddingBottom: () => 0,
-  };
-
-  // Jawny podział na strony po 20 osób - wiersze o stałej, dużej wysokości wypełniają całą stronę.
-  const pages = chunk(data.people, PER_PAGE);
-  const content: Record<string, unknown>[] = [];
-  pages.forEach((pagePeople, pageIdx) => {
-    if (pageIdx > 0) content.push({ text: "", pageBreak: "before" });
-    // wysokości: nagłówek tabeli 24, każdy wiersz ROW_HEIGHT (stała) - gwarantuje wypełnienie strony
-    const heights = (row: number) => (row === 0 ? HEADER_ROW_HEIGHT : ROW_HEIGHT);
-    content.push(
-      { text: data.organization, fontSize: FS + 1, bold: true, alignment: "center" },
-      { text: "Lista obecności", fontSize: FS + 3, bold: true, alignment: "center", margin: [0, 4, 0, 2] },
-      { text: `${withDateText(data.meetingName, data.dateText)}`, fontSize: FS, alignment: "center", margin: [0, 0, 0, 12] },
-      {
-        table: { headerRows: 1, widths, heights, body: [makeHeader(), ...pagePeople.map((p, i) => makeRow(p, pageIdx * PER_PAGE + i))], dontBreakRows: true, keepWithHeaderRows: 1 },
-        layout: tableLayout,
-      },
-    );
-  });
-
-  const docDefinition = {
-    content,
-    defaultStyle: { font: "Lato", fontSize: FS },
-    pageMargins: [40, 60, 40, 40] as [number, number, number, number],
-    header: (currentPage: number, pageCount: number) => ({
-      margin: [40, 18, 40, 0],
-      columns: [
-        { text: `Posiedzenie nr ${data.meetingNumber} - lista obecności`, fontSize: 8 },
-        { text: `Strona ${currentPage} z ${pageCount}`, fontSize: 8, alignment: "right" },
-      ],
-    }),
-    info: { title: fileName },
-  };
-
-  pdfMake.createPdf(docDefinition).download(`${fileName}.pdf`);
-}
-
+// ─── Wydruki obecności (rozdz. 16.3) ───────────────────────────────────
+// Pełny nagłówek na pierwszej stronie, skrócone oznaczenie posiedzenia i numer strony na kolejnych.
 type MetaBlock = { organization: string; meetingName: string; meetingNumber: string; dateText?: string | null };
+type MeetingUnit = { id: string; name: string; shortName: string | null };
+const meetingRef = (d: MetaBlock) => `${d.meetingNumber ? `${d.meetingNumber} - ` : ""}${d.meetingName}`;
+function docHead(d: MetaBlock, title: string): Record<string, unknown>[] {
+  return [
+    { text: d.organization, fontSize: 10 },
+    { text: title, bold: true, fontSize: 18, margin: [0, 4, 0, 2] },
+    { text: meetingRef(d), fontSize: 11 },
+    ...(d.dateText ? [{ text: d.dateText, fontSize: 10, margin: [0, 1, 0, 0] }] : []),
+    { canvas: [{ type: "line", x1: 0, y1: 0, x2: 515, y2: 0, lineWidth: 1 }], margin: [0, 8, 0, 10] },
+  ];
+}
+function docFrame(d: MetaBlock, label: string) {
+  return {
+    pageMargins: [40, 50, 40, 44] as [number, number, number, number],
+    header: (cp: number) => (cp > 1 ? { text: `${meetingRef(d)} - ${label}`, fontSize: 8, margin: [40, 22, 40, 0] } : null),
+    footer: (cp: number, pc: number) => ({ text: `Strona ${cp} z ${pc}`, fontSize: 8, alignment: "right", margin: [40, 14, 40, 0] }),
+  };
+}
+const unitLabel = (u: MeetingUnit) => u.shortName || u.name;
 
-/** B2: lista obecności całego posiedzenia (kto był / kogo nie było) - stan bieżący. */
-export async function downloadAttendanceMergedList(data: MetaBlock & {
+/**
+ * Lista obecności DO PODPISU: Lp. | Nazwisko i imię | (Klub) | (Komisja) | Podpis.
+ * Wysokie wiersze na odręczny podpis; nagłówek tabeli powtarzany na każdej stronie.
+ */
+export async function downloadSignatureList(data: MetaBlock & {
   groupsEnabled: boolean;
-  mergedList: { lastName: string; firstName: string; groupShort?: string | null; present: boolean }[];
+  people: { lastName: string; firstName: string; groupShort?: string | null; units?: string[] }[];
+  units?: MeetingUnit[];
 }, fileName: string) {
   const pdfMake = await loadPdfMake();
   const withClub = data.groupsEnabled;
-  const presentCount = data.mergedList.filter((p) => p.present).length;
-  const absentCount = data.mergedList.length - presentCount;
-
-  const header = [
-    { text: "Lp.", bold: true, fontSize: FS, alignment: "center" },
-    { text: "Nazwisko i imię", bold: true, fontSize: FS },
-    ...(withClub ? [{ text: "Klub", bold: true, fontSize: FS }] : []),
-    { text: "Obecność", bold: true, fontSize: FS, alignment: "center" },
-  ];
-  const rows = data.mergedList.map((p, i) => [
-    { text: String(i + 1), fontSize: FS, alignment: "center" },
-    { text: `${p.lastName} ${p.firstName}`, fontSize: FS },
-    ...(withClub ? [{ text: p.groupShort ?? "", fontSize: FS }] : []),
-    { text: p.present ? "obecny" : "nieobecny", fontSize: FS, alignment: "center" },
-  ]);
-
-  const content: Record<string, unknown>[] = [
-    { text: data.organization, fontSize: FS + 1, bold: true, alignment: "center" },
-    { text: `${withDateText(`Lista obecności - posiedzenie nr ${data.meetingNumber}`, data.dateText)}`, fontSize: FS + 3, bold: true, alignment: "center", margin: [0, 4, 0, 2] },
-    { text: data.meetingName, fontSize: FS, alignment: "center", margin: [0, 0, 0, 12] },
-    {
-      table: { headerRows: 1, widths: withClub ? ["auto", "*", "auto", "auto"] : ["auto", "*", "auto"], body: [header, ...rows] },
-      layout: BW_LINES,
-    },
-    { text: `Obecnych: ${presentCount}    Nieobecnych: ${absentCount}    Uprawnionych: ${data.mergedList.length}`, fontSize: FS, bold: true, margin: [0, 12, 0, 0] },
-  ];
+  const units = data.units ?? [];
+  const withUnits = units.length > 1;
+  const FS_TABLE = 11;
+  const ROW_HEIGHT = 34;
+  const cellM = [0, 11, 0, 0];
+  const head = [
+    { text: "Lp.", bold: true, alignment: "center" },
+    { text: "Nazwisko i imię", bold: true },
+    ...(withClub ? [{ text: "Klub", bold: true }] : []),
+    ...(withUnits ? [{ text: "Komisja", bold: true }] : []),
+    { text: "Podpis", bold: true },
+  ].map((c) => ({ ...c, fontSize: FS_TABLE, margin: [0, 5, 0, 5] }));
+  const body = data.people.map((p, i) => [
+    { text: String(i + 1), alignment: "center" },
+    { text: `${p.lastName} ${p.firstName}` },
+    ...(withClub ? [{ text: p.groupShort ?? "" }] : []),
+    ...(withUnits ? [{ text: units.filter((u) => p.units?.includes(u.id)).map(unitLabel).join(", "), fontSize: 9, margin: [0, 12.5, 0, 0] }] : []),
+    { text: "" },
+  ].map((c) => ({ fontSize: FS_TABLE, margin: cellM, ...c })));
+  const widths = ["auto", "*", ...(withClub ? ["auto"] : []), ...(withUnits ? [90] : []), 190];
 
   pdfMake.createPdf({
-    content,
+    content: [
+      ...docHead(data, "Lista obecności"),
+      {
+        table: { headerRows: 1, widths, heights: (r: number) => (r === 0 ? undefined : ROW_HEIGHT), body: [head, ...body], dontBreakRows: true, keepWithHeaderRows: 1 },
+        layout: { hLineWidth: () => 0.7, vLineWidth: () => 0.7, hLineColor: () => "#000", vLineColor: () => "#000", paddingLeft: () => 6, paddingRight: () => 6, paddingTop: () => 0, paddingBottom: () => 0 },
+      },
+    ],
     defaultStyle: { font: "Lato", fontSize: FS },
-    pageMargins: [40, 44, 40, 40],
-    header: (cp: number, pc: number) => ({ margin: [40, 18, 40, 0], columns: [
-      { text: `Posiedzenie nr ${data.meetingNumber} - lista obecności`, fontSize: 8 },
-      { text: `Strona ${cp} z ${pc}`, fontSize: 8, alignment: "right" },
-    ] }),
+    ...docFrame(data, "lista obecności do podpisu"),
+    info: { title: fileName },
+  }).download(`${fileName}.pdf`);
+}
+
+/** Lista obecności posiedzenia: wykaz osób i podsumowanie dla każdego organu. */
+export async function downloadAttendanceMergedList(data: MetaBlock & {
+  groupsEnabled: boolean;
+  mergedList: { lastName: string; firstName: string; groupShort?: string | null; present: boolean; units?: string[] }[];
+  units?: MeetingUnit[];
+}, fileName: string) {
+  const pdfMake = await loadPdfMake();
+  const withClub = data.groupsEnabled;
+  const units = data.units ?? [];
+  const withUnits = units.length > 1;
+  const L = data.mergedList;
+  const presentCount = L.filter((p) => p.present).length;
+
+  const head = [
+    { text: "Lp.", alignment: "center" }, { text: "Nazwisko i imię" },
+    ...(withClub ? [{ text: "Klub" }] : []),
+    ...(withUnits ? [{ text: "Komisja" }] : []),
+    { text: "Obecność" },
+  ].map((c) => ({ ...c, bold: true }));
+  const rows = L.map((p, i) => [
+    { text: String(i + 1), alignment: "center" },
+    { text: `${p.lastName} ${p.firstName}` },
+    ...(withClub ? [{ text: p.groupShort ?? "" }] : []),
+    ...(withUnits ? [{ text: units.filter((u) => p.units?.includes(u.id)).map(unitLabel).join(", ") }] : []),
+    { text: p.present ? "obecny" : "nieobecny", bold: !p.present },
+  ]);
+  const grid = { hLineWidth: (i: number, n: { table: { body: unknown[] } }) => (i === 0 || i === 1 || i === n.table.body.length ? 0.8 : 0.3), vLineWidth: () => 0, hLineColor: () => "#000", paddingTop: () => 3, paddingBottom: () => 3 };
+
+  // Podsumowanie: przy wspólnym posiedzeniu osobno uczestnicy posiedzenia i członkowie każdej komisji.
+  const sumRows: (string | number)[][] = [];
+  if (withUnits) {
+    sumRows.push(["Uczestnicy posiedzenia", L.length, presentCount, L.length - presentCount]);
+    for (const u of units) {
+      const m = L.filter((p) => p.units?.includes(u.id));
+      const pr = m.filter((p) => p.present).length;
+      sumRows.push([u.name, m.length, pr, m.length - pr]);
+    }
+  } else {
+    sumRows.push([units[0]?.name ?? data.organization, L.length, presentCount, L.length - presentCount]);
+  }
+
+  pdfMake.createPdf({
+    content: [
+      ...docHead(data, "Lista obecności"),
+      {
+        table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: ["auto", 150, "*", 60, 70], body: [
+          [{ text: "Podsumowanie", bold: true, colSpan: 3 }, {}, {}, { text: "Obecnych", bold: true, alignment: "center" }, { text: "Nieobecnych", bold: true, alignment: "center" }],
+          ...sumRows.map((r) => [{ text: String(r[0]), colSpan: 3, bold: withUnits && r === sumRows[0] }, {}, {}, { text: `${r[2]} z ${r[1]}`, alignment: "center" }, { text: String(r[3]), alignment: "center" }]),
+        ] },
+        layout: grid, margin: [0, 0, 0, 14],
+      },
+      {
+        table: { headerRows: 1, dontBreakRows: true, widths: ["auto", "*", ...(withClub ? ["auto"] : []), ...(withUnits ? ["auto"] : []), 70], body: [head, ...rows] },
+        layout: grid,
+      },
+    ],
+    defaultStyle: { font: "Lato", fontSize: FS },
+    ...docFrame(data, "lista obecności"),
     info: { title: fileName },
   }).download(`${fileName}.pdf`);
 }
@@ -618,11 +622,7 @@ export async function downloadAttendanceLog(data: MetaBlock & {
   const withClub = data.groupsEnabled;
   const COLS_PER_TABLE = 8; // racjonalna liczba kolumn na jedną tabelę
 
-  const content: Record<string, unknown>[] = [
-    { text: data.organization, fontSize: FS + 1, bold: true, alignment: "center" },
-    { text: `${withDateText(`Raport obecności - posiedzenie nr ${data.meetingNumber}`, data.dateText)}`, fontSize: FS + 3, bold: true, alignment: "center", margin: [0, 4, 0, 2] },
-    { text: data.meetingName, fontSize: FS, alignment: "center", margin: [0, 0, 0, 12] },
-  ];
+  const content: Record<string, unknown>[] = [...docHead(data, "Raport obecności")];
 
   if (data.columns.length === 0) {
     content.push({ text: "Brak zarejestrowanych sprawdzeń obecności.", fontSize: FS, italics: true });
@@ -652,7 +652,7 @@ export async function downloadAttendanceLog(data: MetaBlock & {
 
     if (start > 0) content.push({ text: "", margin: [0, 8, 0, 0] });
     content.push({
-      table: { headerRows: 1, widths, body: [head1, ...body], dontBreakRows: true },
+      table: { headerRows: 1, widths, body: [head1, ...body], dontBreakRows: true, keepWithHeaderRows: 1 },
       layout: BW_LINES,
     });
   }
@@ -662,11 +662,7 @@ export async function downloadAttendanceLog(data: MetaBlock & {
   pdfMake.createPdf({
     content,
     defaultStyle: { font: "Lato", fontSize: FS },
-    pageMargins: [40, 44, 40, 40],
-    header: (cp: number, pc: number) => ({ margin: [40, 18, 40, 0], columns: [
-      { text: `Posiedzenie nr ${data.meetingNumber} - raport obecności`, fontSize: 8 },
-      { text: `Strona ${cp} z ${pc}`, fontSize: 8, alignment: "right" },
-    ] }),
+    ...docFrame(data, "raport obecności"),
     info: { title: fileName },
   }).download(`${fileName}.pdf`);
 }
