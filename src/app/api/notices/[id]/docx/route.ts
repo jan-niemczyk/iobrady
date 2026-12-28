@@ -54,7 +54,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
       res = fileResponse(await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }), `${base}-imienne.zip`, MIME.zip);
     }
-    await prisma.notice.update({ where: { id }, data: { lastGeneratedAt: new Date() } });
+    // Bez zmiany updatedAt: wygenerowanie nie jest edycją (kontrola konfliktów zapisu).
+    await prisma.$executeRaw`UPDATE "Notice" SET "lastGeneratedAt" = NOW() WHERE id = ${id}`;
     await audit({ action: "NOTICE_GENERATED", description: `Wygenerowano zawiadomienie ${ext.toUpperCase()} (${mode === "general" ? "ogólne" : `imienne: ${recipients.length}`})`, meetingId: n.meetingId, userId: session.user.id, metadata: { noticeId: id, mode, recipients: mode === "general" ? 0 : recipients.length } });
     return res;
   } catch (e) { return serverError("notice-docx", e); }

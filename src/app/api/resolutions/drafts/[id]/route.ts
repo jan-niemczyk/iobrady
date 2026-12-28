@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { baseOf, conflictResponse, isVersionConflict, versionWhere } from "@/lib/editVersion";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -40,9 +41,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const session = await requireOperator();
     await requireRegistersEnabled();
     const { id } = await ctx.params;
-    const parsed = schema.safeParse(await req.json().catch(() => ({})));
+    const body = await req.json().catch(() => ({}));
+    const parsed = schema.safeParse(body);
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Nieprawidłowe dane.");
     const p = parsed.data;
+    const base = baseOf(body);
+    try {
     await prisma.$transaction(async (tx) => {
       const d = await tx.resolutionDraft.findUnique({ where: { id }, include: { referrals: true } });
       if (!d) throw new HttpError(404, "Nie znaleziono projektu.");
@@ -53,7 +57,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
         const textChanged = (f.title !== undefined && f.title !== d.title) || (f.content !== undefined && f.content !== d.content) || (f.justification !== undefined && f.justification !== d.justification);
         const version = textChanged ? d.version + 1 : d.version;
         await tx.resolutionDraft.update({
-          where: { id },
+          where: { id, ...versionWhere(base) },
           data: {
             ...(f.title !== undefined && { title: f.title }), ...(f.proposer !== undefined && { proposer: f.proposer }),
             ...(f.presenter !== undefined && { presenter: f.presenter || null }), ...(f.submittedAt !== undefined && { submittedAt: new Date(f.submittedAt) }),
@@ -99,6 +103,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
         await log(`zmiana numeru na ${number} (${p.number.reason})`);
       }
     });
+    } catch (e) { if (isVersionConflict(e)) return conflictResponse(); throw e; }
     return NextResponse.json({ ok: true });
   });
 }

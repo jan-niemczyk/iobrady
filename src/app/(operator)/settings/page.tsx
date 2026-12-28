@@ -28,6 +28,7 @@ export default async function SettingsPage() {
         defaultAttendanceMode: s.defaultAttendanceMode,
         defaultVoteVisibility: s.defaultVoteVisibility,
         sessionIdleMinutes: s.sessionIdleMinutes,
+        totpRequiredOperators: s.totpRequiredOperators,
         logoutParticipantsOnMeetingClose: s.logoutParticipantsOnMeetingClose,
         retentionAuditDays: s.retentionAuditDays,
         attendanceLateToleranceMin: s.attendanceLateToleranceMin,

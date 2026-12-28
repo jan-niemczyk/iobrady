@@ -28,18 +28,24 @@ export default function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Drugi etap: konto z weryfikacją dwuetapową (kod z aplikacji albo kod odzyskiwania).
+  const [needCode, setNeedCode] = useState(false);
+  const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setPending(true);
-    const res = await signIn("credentials", { email, password, redirect: false });
+    const res = await signIn("credentials", { email, password, ...(needCode ? { code } : {}), redirect: false });
     setPending(false);
     if (res?.error) {
+      if (res.code === "totp_required") { setNeedCode(true); return; }
       setError(res.code === "rate_limited"
         ? "Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za kilka minut."
+        : res.code === "totp_invalid" ? "Nieprawidłowy kod."
         : "Nieprawidłowy e-mail lub hasło.");
+      if (res.code === "totp_invalid") setCode("");
       return;
     }
     router.push(from);
@@ -72,7 +78,7 @@ export default function LoginForm() {
                   autoCapitalize="none"
                   required
                   value={email}
-                  onChange={(e) => { setEmail(e.target.value); if (error) setError(null); }}
+                  onChange={(e) => { setEmail(e.target.value); setNeedCode(false); setCode(""); if (error) setError(null); }}
                   className={`form-control form-control-lg fs-6${error ? " is-invalid" : ""}`}
                   placeholder="np. anna.kowalska@miasto.pl"
                   aria-describedby={error ? "login-error" : undefined}
@@ -91,6 +97,26 @@ export default function LoginForm() {
                   aria-describedby={error ? "login-error" : undefined}
                 />
               </div>
+
+              {needCode && (
+                <div className="mb-3">
+                  <label className="form-label" htmlFor="code">Kod weryfikacyjny</label>
+                  <input
+                    id="code"
+                    autoComplete="one-time-code"
+                    inputMode="text"
+                    autoCapitalize="characters"
+                    autoFocus
+                    required
+                    maxLength={20}
+                    value={code}
+                    onChange={(e) => { setCode(e.target.value); if (error) setError(null); }}
+                    className={`form-control form-control-lg fs-6${error ? " is-invalid" : ""}`}
+                    aria-describedby="code-help"
+                  />
+                  <div id="code-help" className="form-text">Kod z aplikacji uwierzytelniającej albo kod odzyskiwania.</div>
+                </div>
+              )}
 
               {error && (
                 <div id="login-error" className="alert alert-danger py-2 small mb-3" role="alert">

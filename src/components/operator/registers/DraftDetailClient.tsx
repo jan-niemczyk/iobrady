@@ -8,6 +8,7 @@ import { ask, notify, notifyFailure } from "@/lib/feedback";
 import { RichEditor } from "@/components/RichEditor";
 import { RichTextView } from "@/components/RichTextView";
 import { DRAFT_STATUS } from "./RegistersClient";
+import { EditPresence, resolveConflict } from "../EditPresence";
 
 type Unit = { id: string; name: string };
 type Opinion = {
@@ -17,7 +18,7 @@ type Opinion = {
   superseded: boolean; withdrawn: boolean; supersededAt: string | null; createdAt: string;
 };
 type Draft = {
-  id: string; number: string; title: string; proposer: string; presenter: string | null; submittedAt: string; status: string;
+  id: string; number: string; title: string; proposer: string; presenter: string | null; submittedAt: string; status: string; updatedAt: string;
   orgUnit: Unit | null; content: string; justification: string; version: number; finalVoteId: string | null; seq: number;
   endorsements: { id: string; kind: string; kindLabel: string; person: string; date: string; note: string | null }[];
   versions: { id: string; version: number; title: string; createdAt: string }[];
@@ -44,8 +45,12 @@ export function DraftDetailClient({ id, enabled, committees }: { id: string; ena
     setD(await r.json());
   }, [id]);
   useEffect(() => { load(); }, [load]);
-  async function patch(body: unknown, ok?: string) {
+  async function patch(body: unknown, ok?: string): Promise<boolean> {
     const r = await fetch(`/api/resolutions/drafts/${id}`, json("PATCH", body));
+    const c = await resolveConflict(r);
+    if (c === "reload") { await load(); return true; }
+    if (c === "overwrite") { const { baseUpdatedAt: _b, ...rest } = body as Record<string, unknown>; void _b; return patch(rest, ok); }
+    if (c === "keep") return false;
     if (!r.ok) { await notifyFailure(r); return false; }
     if (ok) notify.success(ok);
     await load(); return true;
@@ -61,6 +66,7 @@ export function DraftDetailClient({ id, enabled, committees }: { id: string; ena
         title={d.title}
         actions={(
           <>
+            <EditPresence resource={`draft:${d.id}`} />
             <a className="btn" href={`/api/resolutions/drafts/${id}/metryczka`}>Metryczka (PDF)</a>
             {enabled && <>
             {!editing && <button className="btn" onClick={() => setEditing(true)}>Edytuj</button>}
@@ -84,7 +90,7 @@ export function DraftDetailClient({ id, enabled, committees }: { id: string; ena
       />
       <div className="row g-3">
         <div className="col-12 col-xl-8 d-flex flex-column gap-3">
-          {editing ? <EditForm d={d} onCancel={() => setEditing(false)} onSave={async (b) => { if (await patch({ fields: b }, "Zapisano.")) setEditing(false); }} /> : (
+          {editing ? <EditForm d={d} onCancel={() => setEditing(false)} onSave={async (b) => { if (await patch({ fields: b, baseUpdatedAt: d.updatedAt }, "Zapisano.")) setEditing(false); }} /> : (
             <div className="card">
               <CardHeader title={`Projekt - wersja ${d.version}`} />
               <div className="card-body">

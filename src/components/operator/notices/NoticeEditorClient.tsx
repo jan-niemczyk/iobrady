@@ -10,10 +10,11 @@ import { NoticeAgendaEditor } from "./NoticeAgendaEditor";
 import { NoticeRecipientsEditor } from "./NoticeRecipientsEditor";
 import { NoticePreview } from "./NoticePreview";
 import { NoticeSendPanel } from "./NoticeSendPanel";
+import { EditPresence, resolveConflict } from "../EditPresence";
 import { IconArrowLeft, IconDownload } from "@/components/ui/Icon";
 
 interface Loaded {
-  id: string; name: string; templateName: string | null; templateVersion: number | null; agendaEdited: boolean;
+  id: string; name: string; updatedAt: string; templateName: string | null; templateVersion: number | null; agendaEdited: boolean;
   meeting: { id: string; number: string; name: string };
   content: NoticeContent; agenda: NoticeAgendaItem[]; recipients: NoticeRecipient[];
   meetingAgenda: NoticeAgendaItem[]; meetingAgendaChanged: boolean;
@@ -70,10 +71,14 @@ export function NoticeEditorClient({ meetingId, noticeId, logoUrl }: { meetingId
   if (!d || !content) return <PageContainer><p className="text-body-secondary">Wczytywanie…</p></PageContainer>;
   const mark = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setDirty(true); };
 
-  async function save(): Promise<boolean> {
+  async function save(force = false): Promise<boolean> {
     setSaving(true);
-    const r = await fetch(`/api/notices/${noticeId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, content, agenda, recipients }) });
+    const r = await fetch(`/api/notices/${noticeId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, content, agenda, recipients, ...(force ? {} : { baseUpdatedAt: d?.updatedAt }) }) });
     setSaving(false);
+    const c = await resolveConflict(r);
+    if (c === "reload") { await load(); return false; }
+    if (c === "overwrite") return save(true);
+    if (c === "keep") return false;
     if (!r.ok) { await notifyFailure(r); return false; }
     notify.success("Zapisano wersję roboczą.");
     await load();
@@ -104,8 +109,9 @@ export function NoticeEditorClient({ meetingId, noticeId, logoUrl }: { meetingId
         title={name || "Zawiadomienie"}
         description={d.templateName ? `Szablon: ${d.templateName}` : undefined}
         actions={<>
+          <EditPresence resource={`notice:${noticeId}`} />
           <span className={`small ${dirty ? "text-warning-emphasis" : "text-body-secondary"}`} aria-live="polite">{saving ? "Zapisywanie…" : dirty ? "Niezapisane zmiany" : "Zapisano"}</span>
-          <button className="btn btn-primary" disabled={!dirty || saving} onClick={save}>Zapisz wersję roboczą</button>
+          <button className="btn btn-primary" disabled={!dirty || saving} onClick={() => save()}>Zapisz wersję roboczą</button>
           <div className="dropdown">
             <button className="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><IconDownload /> Pobierz</button>
             <ul className="dropdown-menu dropdown-menu-end">

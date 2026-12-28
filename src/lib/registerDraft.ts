@@ -37,7 +37,7 @@ export async function loadDraftView(id: string) {
     });
     const users = await prisma.user.findMany({ where: { id: { in: d.numberLog.map((n) => n.userId).filter((x): x is string => !!x) } }, select: { id: true, firstName: true, lastName: true } });
     return ({
-      id: d.id, number: d.number, title: d.title, proposer: d.proposer, presenter: d.presenter,
+      id: d.id, updatedAt: d.updatedAt.toISOString(), number: d.number, title: d.title, proposer: d.proposer, presenter: d.presenter,
       seq: d.seq, year: d.year, term: d.term, submittedAt: d.submittedAt.toISOString(), status: d.status, statusLabel: DRAFT_STATUS_LABEL[d.status],
       orgUnit: d.orgUnit, content: d.content, justification: d.justification, version: d.version, finalVoteId: d.finalVoteId,
       versions: d.versions.map((v) => ({ ...v, createdAt: v.createdAt.toISOString() })),

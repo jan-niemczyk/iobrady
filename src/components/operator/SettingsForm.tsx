@@ -21,6 +21,7 @@ interface Settings {
   defaultAttendanceMode: AttendanceMode;
   defaultVoteVisibility: VoteVisibility;
   sessionIdleMinutes: number;
+  totpRequiredOperators: boolean;
   logoutParticipantsOnMeetingClose: boolean;
   retentionAuditDays: number | null;
   retentionLoginDays: number | null;
@@ -821,6 +822,10 @@ function SecuritySection({ s, update }: {
               label="Wyloguj radnych po zamknięciu posiedzenia"
               hint="Nie dotyczy osób uczestniczących w innym trwającym posiedzeniu." />
           </div>
+        </div>
+        <div className="col-12">
+          <Check id="sec-totp" checked={s.totpRequiredOperators} onChange={(v) => update("totpRequiredOperators", v)}
+            label="Wymagaj weryfikacji dwuetapowej od operatorów" />
         </div>
         {days("retentionAuditDays", "Dziennik zdarzeń (dni)", "sec-ret-audit")}
         {days("retentionLoginDays", "Logowania i próby (dni)", "sec-ret-login")}

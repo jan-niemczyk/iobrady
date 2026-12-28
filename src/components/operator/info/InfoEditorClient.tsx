@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CardHeader, PageContainer, PageHeader } from "../ui";
+import { EditPresence, resolveConflict } from "../EditPresence";
 import { ask, notify, notifyFailure } from "@/lib/feedback";
 import { INFO_CATEGORIES, INFO_STATUS_LABEL } from "@/lib/infoLabels";
 import { RichEditor } from "@/components/RichEditor";
@@ -18,7 +19,7 @@ type Form = {
   audienceAll: boolean; audienceOrgUnitIds: string[]; audienceUserIds: string[];
 };
 type Loaded = Form & {
-  id: string; status: string; version: number; publishedAt: string | null; author: string | null; editor: string | null;
+  id: string; status: string; version: number; updatedAt: string; publishedAt: string | null; author: string | null; editor: string | null;
   attachments: { id: string; fileName: string; mimeType: string; sizeBytes: number }[];
 };
 type ReadRow = { userId: string; name: string; club: string | null; current: boolean; readCurrent: boolean; firstOpenedAt: string | null; lastOpenedAt: string | null; openCount: number; earlierVersions: number[] };
@@ -78,7 +79,7 @@ export function InfoEditorClient({ id, units, users }: { id: string | null; unit
   const payload = () => ({ ...form, eventAt: fromLocal(form.eventAt), expiresAt: fromLocal(form.expiresAt), links: form.links.filter((l) => l.url.trim()) });
   const dirtyContent = loaded && (loaded.title !== form.title || loaded.body !== form.body || JSON.stringify(loaded.links) !== JSON.stringify(form.links.filter((l) => l.url.trim())));
 
-  async function save(action: "save" | "publish" | "archive" | "restore") {
+  async function save(action: "save" | "publish" | "archive" | "restore", force = false) {
     if (!form.title.trim()) { notify.warning("Podaj tytuł."); return; }
     if (action === "publish" && !(await ask({ title: "Opublikować informację?", message: "Odbiorcy zobaczą ją w panelu i dostaną powiadomienie w aplikacji. Informacja nie trafia do widoku publicznego.", confirmLabel: "Opublikuj" }))) return;
     if (action === "archive" && !(await ask({ title: "Przenieść do archiwum?", message: "Odbiorcy przestaną ją widzieć. Historia otwarć zostaje.", confirmLabel: "Do archiwum" }))) return;
@@ -98,10 +99,14 @@ export function InfoEditorClient({ id, units, users }: { id: string | null; unit
         return;
       }
     } else {
-      const body = action === "archive" || action === "restore" ? { action } : { ...payload(), action, significant: loaded?.status === "PUBLISHED" ? significant : undefined };
+      const body = action === "archive" || action === "restore" ? { action } : { ...payload(), action, significant: loaded?.status === "PUBLISHED" ? significant : undefined, ...(force ? {} : { baseUpdatedAt: loaded?.updatedAt }) };
       r = await fetch(`/api/info/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     }
     setBusy(false);
+    const c = await resolveConflict(r);
+    if (c === "reload") { await load(); return; }
+    if (c === "overwrite") return save(action, true);
+    if (c === "keep") return;
     if (!r.ok) { await notifyFailure(r); return; }
     notify.success({ save: "Zapisano.", publish: "Opublikowano informację.", archive: "Przeniesiono do archiwum.", restore: "Przywrócono informację." }[action]);
     await load();
@@ -153,6 +158,7 @@ export function InfoEditorClient({ id, units, users }: { id: string | null; unit
       <PageHeader
         kicker={<Link href="/info" className="d-inline-flex align-items-center gap-1"><IconArrowLeft size={14} /> Informacje</Link>}
         title={id ? form.title || "Informacja" : "Nowa informacja"}
+        actions={id ? <EditPresence resource={`info:${id}`} /> : undefined}
         description={loaded ? `${INFO_STATUS_LABEL[status]}${loaded.publishedAt ? ` - opublikowano ${dt(loaded.publishedAt)}` : ""}${loaded.author ? ` - autor: ${loaded.author}` : ""}${loaded.editor && loaded.editor !== loaded.author ? `, ostatnia zmiana: ${loaded.editor}` : ""}` : "Szkic nie jest widoczny dla odbiorców do czasu publikacji."}
       />
       {id && (

@@ -5,7 +5,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { Role } from "@prisma/client";
 import { audit } from "@/lib/audit";
-import { revokeUserSessions } from "@/lib/sessions";
+import { refreshUserSessionsCache, revokeUserSessions } from "@/lib/sessions";
 import { validationError } from "@/lib/http";
 
 const patchSchema = z.object({
@@ -18,6 +18,10 @@ const patchSchema = z.object({
   groupId: z.string().max(64).nullable().optional(),
   active: z.boolean().optional(),
   password: z.string().min(8).max(200).optional(),
+  /** Wymuszenie 2FA dla tego konta. */
+  totpRequired: z.boolean().optional(),
+  /** Odzyskanie dostępu: usunięcie 2FA konta (osoba konfiguruje je od nowa). Nie dla własnego konta. */
+  resetTotp: z.literal(true).optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -45,6 +49,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (parsed.data.role !== undefined) data.role = parsed.data.role;
   if (parsed.data.groupId !== undefined) data.groupId = parsed.data.groupId;
   if (parsed.data.active !== undefined) data.active = parsed.data.active;
+  if (parsed.data.totpRequired !== undefined) data.totpRequired = parsed.data.totpRequired;
+  if (parsed.data.resetTotp) {
+    if (id === session.user.id) return new NextResponse("Własną weryfikację dwuetapową zmienisz na stronie konta.", { status: 400 });
+    Object.assign(data, { totpSecret: null, totpPendingSecret: null, totpEnabledAt: null, totpLastStep: null, totpRecovery: [] });
+  }
   if (parsed.data.password) {
     data.passwordHash = await bcrypt.hash(parsed.data.password, 10);
     // Hasło nadane przez operatora innej osobie = hasło startowe (zmiana przy logowaniu).
@@ -57,12 +66,16 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const roleChanged = parsed.data.role !== undefined && parsed.data.role !== before.role;
   const deactivated = parsed.data.active === false && before.active;
   let revoked = 0;
-  if (roleChanged || deactivated || parsed.data.password) {
-    revoked = await revokeUserSessions(id, roleChanged ? "role_changed" : deactivated ? "deactivated" : "password_reset",
+  if (roleChanged || deactivated || parsed.data.password || parsed.data.resetTotp) {
+    revoked = await revokeUserSessions(id, roleChanged ? "role_changed" : deactivated ? "deactivated" : parsed.data.resetTotp ? "totp_reset" : "password_reset",
       id === session.user.id ? session.sid : null);
   }
 
-  const changed = Object.keys(data).filter((k) => k !== "passwordHash" && k !== "mustChangePassword");
+  if (parsed.data.totpRequired !== undefined) await refreshUserSessionsCache(id);
+  if (parsed.data.resetTotp || (parsed.data.totpRequired !== undefined && parsed.data.totpRequired !== before.totpRequired))
+    await audit({ action: "TOTP_CHANGED", description: `${parsed.data.resetTotp ? "Zresetowano 2FA" : parsed.data.totpRequired ? "Wymuszono 2FA" : "Zdjęto wymuszenie 2FA"}: ${before.firstName} ${before.lastName}`, userId: session.user.id, metadata: { targetUserId: id } });
+  const changed = Object.keys(data).filter((k) => !["passwordHash", "mustChangePassword", "totpSecret", "totpPendingSecret", "totpEnabledAt", "totpLastStep", "totpRecovery"].includes(k));
+  if (parsed.data.resetTotp) changed.push("2FA");
   if (parsed.data.password) changed.push("password");
   await audit({
     action: deactivated ? "USER_DEACTIVATED" : "USER_UPDATED",

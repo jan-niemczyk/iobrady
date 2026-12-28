@@ -5,11 +5,13 @@ import Link from "next/link";
 import { CardHeader, PageContainer, PageHeader } from "./ui";
 import { ask, notify, notifyFailure } from "@/lib/feedback";
 import { IconArrowLeft } from "@/components/ui/Icon";
+import { EditPresence, resolveConflict } from "./EditPresence";
 
 type Section = { discussion?: string; findings?: string };
 type Texts = { intro: string | null; closing: string | null; recorder: string | null; chair: string | null; sections: Record<string, Section> };
 type Att = { id: string; number: number; title: string; kind: string; source: string | null; agendaItemIds: string[]; confidential: boolean; fileName: string | null };
 type Data = {
+  updatedAt: string;
   texts: Texts;
   defaults: { intro: string; closing: string };
   points: { id: string; label: string; title: string; isSubItem: boolean; discussion: string; lead: boolean; votes: string[] }[];
@@ -64,13 +66,17 @@ export function ProtocolEditorClient({ meetingId, meetingNumber, meetingName }: 
   const [recipient, setRecipient] = useState(false);
   const [openPts, setOpenPts] = useState<string | null>(null);
   const base = `/api/meetings/${meetingId}/protocol`;
+  // Wersja, którą edytujemy (kontrola konfliktu przy autozapisie).
+  const version = useRef<string | null>(null);
+  const force = useRef(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (replaceTexts = false) => {
     const r = await fetch(base, { cache: "no-store" });
     if (!r.ok) { void notifyFailure(r, "Nie udało się wczytać protokołu."); return; }
     const j = (await r.json()) as Data;
     setD(j);
-    setTexts((t) => t ?? j.texts);
+    version.current = j.updatedAt;
+    setTexts((t) => (replaceTexts ? j.texts : t ?? j.texts));
   }, [base]);
   useEffect(() => { void load(); }, [load]);
 
@@ -79,9 +85,15 @@ export function ProtocolEditorClient({ meetingId, meetingNumber, meetingName }: 
     if (save !== "dirty" || !texts) return;
     const h = setTimeout(async () => {
       setSave("saving");
-      const r = await fetch(base, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(texts) });
+      const r = await fetch(base, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...texts, ...(force.current ? {} : { baseUpdatedAt: version.current }) }) });
+      force.current = false;
+      const c = await resolveConflict(r);
+      if (c === "reload") { await load(true); setSave("idle"); return; }
+      if (c === "overwrite") { force.current = true; setSave("dirty"); return; }
+      if (c === "keep") { setSave("error"); return; }
       setSave(r.ok ? "saved" : "error");
-      if (!r.ok) void notifyFailure(r, "Nie zapisano zmian.");
+      if (r.ok) version.current = (await r.json()).updatedAt ?? version.current;
+      else void notifyFailure(r, "Nie zapisano zmian.");
     }, 900);
     return () => clearTimeout(h);
   }, [texts, save, base]);
@@ -140,6 +152,7 @@ export function ProtocolEditorClient({ meetingId, meetingNumber, meetingName }: 
         title="Protokół z posiedzenia"
         description={meetingName}
         actions={<>
+          <EditPresence resource={`protocol:${meetingId}`} />
           <span className="small text-body-secondary" aria-live="polite">{save === "saving" ? "Zapisywanie…" : save === "saved" ? "Zapisano" : save === "error" ? "Błąd zapisu" : save === "dirty" ? "Niezapisane zmiany" : ""}</span>
           <div className="dropdown">
             <button type="button" className="btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Pobierz projekt</button>

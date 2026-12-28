@@ -11,7 +11,8 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // Ścieżki dostępne mimo wymaganej zmiany hasła startowego.
 const PASSWORD_CHANGE_ALLOWED = ["/account", "/api/account/password", "/api/auth", "/api/session/activity"];
-const RESPONDER_ALLOWED = ["/odpowiedzi", "/api/responder", "/account", "/api/account/password", "/api/auth", "/api/session", "/api/notifications"];
+const TOTP_SETUP_ALLOWED = ["/account", "/api/account/2fa", "/api/account/password", "/api/auth", "/api/session/activity"];
+const RESPONDER_ALLOWED = ["/odpowiedzi", "/api/responder", "/account", "/api/account/password", "/api/account/2fa", "/api/auth", "/api/session", "/api/notifications"];
 
 type AuthedRequest = Parameters<Parameters<typeof auth>[0]>[0];
 
@@ -125,6 +126,12 @@ function route(req: AuthedRequest, next: () => NextResponse): NextResponse | Res
   if (req.auth?.user?.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.some((p) => path === p || path.startsWith(p + "/"))) {
     if (path.startsWith("/api/")) return NextResponse.json({ error: "Najpierw zmień hasło startowe." }, { status: 403 });
     return NextResponse.redirect(new URL("/account?wymagana=1", nextUrl));
+  }
+
+  // Wymagane 2FA bez konfiguracji: do czasu włączenia dostępna jest tylko strona konta.
+  if (req.auth?.user?.mustSetupTotp && !TOTP_SETUP_ALLOWED.some((p) => path === p || path.startsWith(p + "/"))) {
+    if (path.startsWith("/api/")) return NextResponse.json({ error: "Najpierw włącz weryfikację dwuetapową." }, { status: 403 });
+    return NextResponse.redirect(new URL("/account?2fa=1", nextUrl));
   }
 
   // Konto odpowiadającego (RESPONDER): wyłącznie odpowiedzi na przekazane sprawy, własne konto i sesja.

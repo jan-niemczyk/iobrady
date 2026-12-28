@@ -219,6 +219,7 @@ enum AuditAction {
   NOTICE_TEMPLATE_CHANGED // szablon tekstu zawiadomienia
   NOTICE_SAVED // zapis wersji roboczej zawiadomienia
   NOTICE_GENERATED // wygenerowanie DOCX zawiadomienia (nie oznacza wysłania)
+  TOTP_CHANGED // włączenie, wyłączenie, reset lub wymuszenie 2FA; użycie kodu odzyskiwania
   NOTICE_SENT // wysyłka zawiadomienia e-mailem (wynik dla każdego adresata osobno)
   INFO_POST_CHANGED // moduł Informacje: zmiana, publikacja, archiwizacja
   INQUIRY_RIGHT_GRANTED // nadanie prawa składania interpelacji i zapytań
@@ -256,6 +257,16 @@ model User {
   notifyEmail        String[] @default([])
   /// Zamiast osobnych wiadomości - jedno zestawienie dziennie (rano).
   notifyDigest       Boolean  @default(false)
+  /// Uwierzytelnianie dwuskładnikowe (TOTP). Sekrety zaszyfrowane (lib/secretBox).
+  totpSecret         String?
+  totpPendingSecret  String?
+  totpEnabledAt      DateTime?
+  /// Ostatni przyjęty krok czasowy - ten sam kod nie zadziała drugi raz.
+  totpLastStep       Int?
+  /// Skróty jednorazowych kodów odzyskiwania (HMAC); użyty kod jest usuwany.
+  totpRecovery       String[] @default([])
+  /// Wymuszenie 2FA dla tego konta (ustawia operator).
+  totpRequired       Boolean  @default(false)
   active             Boolean  @default(true)
   /// Hasło startowe / nadane przez operatora - przy najbliższym logowaniu trzeba je zmienić.
   mustChangePassword Boolean  @default(false)
@@ -351,6 +362,8 @@ model Settings {
   roomPlanEnabled                  Boolean        @default(false)
   /// Podwójne zatwierdzenie oddania głosu dla wszystkich (przycisk, potem „czy na pewno”).
   voteConfirmAll                   Boolean        @default(false)
+  /// 2FA obowiązkowe dla wszystkich operatorów.
+  totpRequiredOperators            Boolean        @default(false)
   groupsEnabled                    Boolean        @default(false) // sekcja 15.2 - tryb bez przynależności
   defaultQuorumRule                QuorumRule     @default(AT_LEAST_HALF)
   defaultQuorumValue               Float? // dla PERCENTAGE/COUNT

@@ -23,6 +23,8 @@ export type SessionCheck = {
   lastName: string;
   email: string;
   mustChangePassword: boolean;
+  /** 2FA wymagane (dla operatorów albo dla konta), a jeszcze nie skonfigurowane. */
+  mustSetupTotp: boolean;
 };
 
 type Cached = { at: number; value: SessionCheck | null };
@@ -64,7 +66,7 @@ export async function checkSession(sid: string | undefined | null): Promise<Sess
 
   const s = await prisma.userSession.findUnique({
     where: { id: sid },
-    include: { user: { select: { active: true, role: true, firstName: true, lastName: true, email: true, mustChangePassword: true } } },
+    include: { user: { select: { active: true, role: true, firstName: true, lastName: true, email: true, mustChangePassword: true, totpEnabledAt: true, totpRequired: true } } },
   });
   let value: SessionCheck | null = null;
   if (s && !s.revokedAt && s.expiresAt > new Date() && s.user.active) {
@@ -76,12 +78,18 @@ export async function checkSession(sid: string | undefined | null): Promise<Sess
         role: s.user.role as SessionCheck["role"],
         firstName: s.user.firstName, lastName: s.user.lastName, email: s.user.email,
         mustChangePassword: s.user.mustChangePassword,
+        mustSetupTotp: !s.user.totpEnabledAt && (s.user.totpRequired || (s.user.role === "OPERATOR" && (await totpRequiredForOperators()))),
       };
     }
   }
   cache.set(sid, { at: Date.now(), value });
   if (cache.size > 5000) for (const k of [...cache.keys()].slice(0, 1000)) cache.delete(k);
   return value;
+}
+
+async function totpRequiredForOperators(): Promise<boolean> {
+  const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { totpRequiredOperators: true } });
+  return !!s?.totpRequiredOperators;
 }
 
 /** Aktywność użytkownika - przedłuża limit bezczynności. Zapis najwyżej co 30 s. */

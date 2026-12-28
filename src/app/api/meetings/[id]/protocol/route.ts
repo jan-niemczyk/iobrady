@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { baseOf, conflictResponse, isVersionConflict, versionWhere } from "@/lib/editVersion";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -28,6 +29,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     });
     const users = await prisma.user.findMany({ where: { id: { in: p.versions.map((v) => v.approvedById).filter((x): x is string => !!x) } }, select: { id: true, firstName: true, lastName: true } });
     return NextResponse.json({
+      updatedAt: p.updatedAt,
       texts: textsOf(p),
       defaults: { intro: introDefault(data, atts), closing: closingDefault(data) },
       points: data.points.map((pt) => ({
@@ -63,13 +65,17 @@ export async function PATCH(req: Request, ctx: Ctx) {
   return guarded("protocol PATCH", async () => {
     const session = await requireOperator();
     const { id } = await ctx.params;
-    const parsed = schema.safeParse(await req.json().catch(() => ({})));
+    const body = await req.json().catch(() => ({}));
+    const parsed = schema.safeParse(body);
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Nieprawidłowe dane.");
+    const base = baseOf(body);
     const p = await ensureProtocol(id);
     const d = parsed.data;
     const sections = d.sections ? { ...textsOf(p).sections, ...d.sections } : undefined;
-    await prisma.meetingProtocol.update({
-      where: { id: p.id },
+    let saved;
+    try {
+    saved = await prisma.meetingProtocol.update({
+      where: { id: p.id, ...versionWhere(base) },
       data: {
         ...(d.intro !== undefined ? { intro: d.intro || null } : {}),
         ...(d.closing !== undefined ? { closing: d.closing || null } : {}),
@@ -78,10 +84,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
         ...(sections ? { sections: sections as object } : {}),
       },
     });
+    } catch (e) { if (isVersionConflict(e)) return conflictResponse(); throw e; }
     // Autozapis edytora: jeden wpis w dzienniku na 10 minut redakcji.
     const recent = await prisma.auditLog.findFirst({ where: { meetingId: id, action: "PROTOCOL_UPDATED", description: "Protokół: zmieniono redakcję", createdAt: { gte: new Date(Date.now() - 600_000) } }, select: { id: true } });
     if (!recent) await audit({ action: "PROTOCOL_UPDATED", description: "Protokół: zmieniono redakcję", meetingId: id, userId: session.user.id });
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, updatedAt: saved.updatedAt });
   });
 }
 

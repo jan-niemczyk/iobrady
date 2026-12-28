@@ -23,6 +23,8 @@ export default async function ParticipantsPage() {
         groupId: u.groupId,
         groupShort: u.group?.shortName ?? null,
         groupColor: u.group?.color ?? null,
+        totpEnabled: !!u.totpEnabledAt,
+        totpRequired: u.totpRequired,
       }))}
       initialGroups={groups.map((g) => ({
         id: g.id, name: g.name, shortName: g.shortName,

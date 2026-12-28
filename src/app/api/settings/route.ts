@@ -23,6 +23,7 @@ const schema = z.object({
   defaultAttendanceMode: z.nativeEnum(AttendanceMode).optional(),
   defaultVoteVisibility: z.nativeEnum(VoteVisibility).optional(),
   sessionIdleMinutes: z.number().int().min(0).max(480).optional(),
+  totpRequiredOperators: z.boolean().optional(),
   logoutParticipantsOnMeetingClose: z.boolean().optional(),
   retentionAuditDays: z.number().int().min(30).max(36500).nullable().optional(),
   retentionLoginDays: z.number().int().min(30).max(36500).nullable().optional(),

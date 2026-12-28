@@ -16,6 +16,8 @@ interface User {
   groupId: string | null;
   groupShort: string | null;
   groupColor: string | null;
+  totpEnabled?: boolean;
+  totpRequired?: boolean;
 }
 
 interface Group {
@@ -650,6 +652,8 @@ function UserModal({ user, groups, onClose, onSave, onDelete, pending }: {
   const [autoGenerate, setAutoGenerate] = useState(false);
   const [sendEmail, setSendEmail] = useState(false);
   const [active, setActive] = useState(user?.active ?? true);
+  const [totpRequired, setTotpRequired] = useState(user?.totpRequired ?? false);
+  const [resetTotp, setResetTotp] = useState(false);
   const isNew = !user;
 
   function submit(e: React.FormEvent) {
@@ -667,6 +671,8 @@ function UserModal({ user, groups, onClose, onSave, onDelete, pending }: {
       onSave("POST", payload);
     } else {
       if (password) payload.password = password;
+      if (totpRequired !== (user?.totpRequired ?? false)) payload.totpRequired = totpRequired;
+      if (resetTotp) payload.resetTotp = true;
       onSave("PATCH", payload);
     }
   }
@@ -763,6 +769,22 @@ function UserModal({ user, groups, onClose, onSave, onDelete, pending }: {
               <input className="form-check-input" type="checkbox" id="um-active" checked={active} onChange={(e) => setActive(e.target.checked)} />
               <label className="form-check-label" htmlFor="um-active">Konto aktywne</label>
             </div>
+          </div>
+        )}
+        {!isNew && (
+          <div className="col-12">
+            <div className="small fw-medium mb-1">Weryfikacja dwuetapowa: {user?.totpEnabled ? "włączona" : "wyłączona"}</div>
+            <div className="form-check mb-0">
+              <input className="form-check-input" type="checkbox" id="um-totp-req" checked={totpRequired} onChange={(e) => setTotpRequired(e.target.checked)} />
+              <label className="form-check-label" htmlFor="um-totp-req">Wymagaj weryfikacji dwuetapowej</label>
+            </div>
+            {user?.totpEnabled && (
+              <div className="form-check mb-0">
+                <input className="form-check-input" type="checkbox" id="um-totp-reset" checked={resetTotp} onChange={(e) => setResetTotp(e.target.checked)} />
+                <label className="form-check-label" htmlFor="um-totp-reset">Zresetuj weryfikację dwuetapową (utrata telefonu i kodów)</label>
+                {resetTotp && <div className="form-text">Konto zostanie wylogowane; osoba skonfiguruje weryfikację od nowa{totpRequired ? " przy najbliższym logowaniu" : ""}.</div>}
+              </div>
+            )}
           </div>
         )}
       </form>

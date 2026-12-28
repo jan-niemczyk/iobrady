@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { baseOf, conflictResponse, isVersionConflict, versionWhere } from "@/lib/editVersion";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -55,9 +56,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
-  const parsed = patchSchema.safeParse(await req.json().catch(() => ({})));
+  const body = await req.json().catch(() => ({}));
+  const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
   const d = parsed.data;
+  const base = baseOf(body);
   const cur = await prisma.infoPost.findUnique({ where: { id } });
   if (!cur) return new NextResponse("Nie znaleziono", { status: 404 });
   const action = d.action ?? "save";
@@ -90,9 +93,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const status = action === "publish" ? "PUBLISHED" : action === "archive" ? "ARCHIVED" : action === "restore" ? "PUBLISHED" : cur.status;
   if (action === "restore" && cur.status !== "ARCHIVED") return NextResponse.json({ error: "Komunikat nie jest w archiwum." }, { status: 409 });
 
+  try {
   await prisma.$transaction(async (tx) => {
     const p = await tx.infoPost.update({
-      where: { id },
+      where: { id, ...versionWhere(base) },
       data: { ...data, status, version, editorId: session.user.id, ...(action === "publish" && !cur.publishedAt ? { publishedAt: new Date() } : {}) },
     });
     if (action === "publish") notify = { kind: "INFO", title: `Nowa informacja: ${p.title}` };
@@ -105,6 +109,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     // Rejestr czynności bez treści i tytułu informacji - tylko identyfikator i nazwy zmienionych pól.
     await audit({ action: "INFO_POST_CHANGED", description: `${what} informację`, userId: session.user.id, metadata: { postId: id, action, fields: Object.keys(data) } }, tx);
   });
+  } catch (e) { if (isVersionConflict(e)) return conflictResponse(); throw e; }
   return NextResponse.json({ ok: true, version });
 }
 

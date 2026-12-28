@@ -466,6 +466,7 @@ Użytkownicy muszą zalogować się ponownie. Nowy `.env` i `~/iobrady-backup.ke
 | `[migrate] STOP` w logach | Nowa wersja wymagałaby usunięcia danych - dane są nietknięte. Wróć do poprzedniej wersji (polecenie z komunikatu `update.sh`) i zgłoś problem (CONTRIBUTING.md). |
 | `update.sh`: „Brak pliku klucza kopii” | Wykonaj krok 7 (klucz kopii). |
 | Budowa przerwana błędem lub brakiem pamięci | Przy 1 GB RAM dodaj plik wymiany (swap) lub zwiększ pamięć serwera. Treść błędu: wynik `update.sh`. |
+| Operator stracił dostęp do weryfikacji dwuetapowej (telefon i kody odzyskiwania) | Inny operator: **Osoby i grupy** - edycja konta - „Zresetuj weryfikację dwuetapową”. Gdy nie ma innego operatora: `docker compose exec db psql -U iobrady -c "UPDATE \"User\" SET \"totpSecret\"=NULL, \"totpEnabledAt\"=NULL, \"totpLastStep\"=NULL, \"totpRecovery\"='{}' WHERE email='ADRES'"`. |
 | Ekran sali: strona „404” | Link bez tokenu albo token unieważniony - skopiuj link ponownie z menu **Raporty** posiedzenia. |
 | Ekran sali ma inną czcionkę niż wybrana | Komputer ekranu nie ma dostępu do `fonts.googleapis.com` - używana jest czcionka zastępcza. |
 | Wyniki nie odświeżają się na żywo | Aktualizacje idą przez połączenie strumieniowe (SSE). Jeśli przed serwerem jest dodatkowy serwer proxy, musi przepuszczać `/api/meetings/*/stream` bez buforowania i bez krótkiego limitu czasu. |

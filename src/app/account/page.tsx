@@ -5,16 +5,20 @@ import { IconArrowLeft } from "@/components/ui/Icon";
 import { VoteConfirmToggle } from "@/components/VoteConfirmToggle";
 import { CalendarFeeds } from "@/components/CalendarFeeds";
 import { NotificationPrefs } from "@/components/NotificationPrefs";
+import { TwoFactorSettings } from "@/components/TwoFactorSettings";
 import { NOTIFY_KINDS } from "@/lib/notificationMail";
 import { canSeeInquiries } from "@/lib/inquiryAccess";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ "2fa"?: string }> }) {
+  const sp = await searchParams;
   const session = await auth();
   if (!session?.user?.id) redirect("/");
   const forced = session.user.mustChangePassword;
+  // Wymagane 2FA bez konfiguracji: tylko hasło i weryfikacja dwuetapowa (reszta zablokowana).
+  const totpSetup = !!session.user.mustSetupTotp;
   const voter = session.user.role === "PARTICIPANT";
   const staff = voter || session.user.role === "OPERATOR";
   const [me, settings] = staff
@@ -43,19 +47,25 @@ export default async function AccountPage() {
           )}
           <ChangePasswordForm redirectAfter={forced ? "/" : undefined} />
         </div>
-        {!forced && staff && (
+        {!forced && (
+          <div className="card-body p-4 border-top" id="2fa">
+            <h2 className="h6 mb-3">Weryfikacja dwuetapowa</h2>
+            <TwoFactorSettings prompt={totpSetup || sp["2fa"] === "1"} />
+          </div>
+        )}
+        {!forced && !totpSetup && staff && (
           <div className="card-body p-4 border-top" id="kalendarz">
             <h2 className="h6 mb-3">Kalendarz posiedzeń</h2>
             <CalendarFeeds participant={voter} />
           </div>
         )}
-        {staff && !forced && (
+        {staff && !forced && !totpSetup && (
           <div className="card-body p-4 border-top">
             <h2 className="h6 mb-3">Powiadomienia</h2>
             <NotificationPrefs kinds={kinds} initial={me?.notifyEmail ?? []} initialDigest={!!me?.notifyDigest} hasEmail={!!me?.email} />
           </div>
         )}
-        {voter && !forced && (
+        {voter && !forced && !totpSetup && (
           <div className="card-body p-4 border-top">
             <h2 className="h6 mb-3">Głosowanie</h2>
             <VoteConfirmToggle initial={!!me?.voteConfirm} forced={!!settings?.voteConfirmAll} />

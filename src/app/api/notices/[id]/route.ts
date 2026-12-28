@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { normalizeAgenda, normalizeContent, normalizeRecipients } from "@/lib/noticeText";
 import { agendaDiff, meetingAgendaForNotice, noticeValues } from "@/lib/notices";
 import { unresolvedIn } from "@/lib/noticeDocx";
+import { baseOf, conflictResponse, isVersionConflict, versionWhere } from "@/lib/editVersion";
 
 /** Zawiadomienie z porównaniem porządku z bieżącym porządkiem posiedzenia i listą nierozwiązanych znaczników. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -41,15 +42,19 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
-  const parsed = schema.safeParse(await req.json().catch(() => ({})));
+  const body = await req.json().catch(() => ({}));
+  const parsed = schema.safeParse(body);
   if (!parsed.success) return validationError(parsed.error);
+  const base = baseOf(body);
   const n = await prisma.notice.findUnique({ where: { id }, select: { meetingId: true, agendaSource: true } });
   if (!n) return new NextResponse("Nie znaleziono zawiadomienia", { status: 404 });
   const d = parsed.data;
   const agenda = d.agenda ? normalizeAgenda(d.agenda) : undefined;
-  await prisma.$transaction(async (tx) => {
-    await tx.notice.update({
-      where: { id },
+  let updatedAt: Date;
+  try {
+  updatedAt = await prisma.$transaction(async (tx) => {
+    const saved = await tx.notice.update({
+      where: { id, ...versionWhere(base) },
       data: {
         ...(d.name ? { name: d.name } : {}),
         ...(d.content ? { content: normalizeContent(d.content) as never } : {}),
@@ -59,8 +64,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       },
     });
     await audit({ action: "NOTICE_SAVED", description: "Zapisano wersję roboczą zawiadomienia", meetingId: n.meetingId, userId: session.user.id, metadata: { noticeId: id, fields: Object.keys(d) } }, tx);
+    return saved.updatedAt;
   });
-  return NextResponse.json({ ok: true });
+  } catch (e) { if (isVersionConflict(e)) return conflictResponse(); throw e; }
+  return NextResponse.json({ ok: true, updatedAt });
 }
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
