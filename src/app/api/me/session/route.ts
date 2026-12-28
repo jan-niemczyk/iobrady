@@ -46,6 +46,8 @@ export async function GET(req: Request) {
   if (!active) return NextResponse.json({ activeVote: null, attendance: null });
 
   const appSettings = await prisma.settings.findUnique({ where: { id: "singleton" } });
+  // Podwójne zatwierdzenie głosu: globalnie albo z wyboru użytkownika.
+  const confirmCast = !!appSettings?.voteConfirmAll || !!(await prisma.user.findUnique({ where: { id: session.user.id }, select: { voteConfirm: true } }))?.voteConfirm;
 
   // Dyskusja łączna: bieżący punkt korzysta z listy mówców punktu prowadzącego, a materiały
   // obejmują wszystkie punkty grupy (rozdz. 8).
@@ -268,7 +270,7 @@ export async function GET(req: Request) {
           pinRequired: open.pinRequired,
           pinAuthorized,
           requireAllPositions: open.requireAllPositions,
-          voteIsFinal: open.boothMode ? true : open.visibility === "SECRET" ? (open.firstVoteFinal ?? true) : (open.firstVoteFinal ?? !!appSettings?.firstVoteFinalOpen),
+          voteIsFinal: open.boothMode ? true : open.visibility === "SECRET" ? (open.firstVoteFinal ?? true) : (open.firstVoteFinal ?? !!appSettings?.firstVoteFinalOpen), confirmCast,
         }
       : null,
     lastClosedVote: lastClosed

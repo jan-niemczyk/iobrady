@@ -401,12 +401,13 @@ export function DisplayControlPanel({
             type="checkbox"
             className="form-check-input"
             id="dcpShowByName"
-            checked={state.showByName}
+            checked={state.showByName && state.showCastCount}
+            disabled={!state.showCastCount}
             onChange={(e) => patch({ displayShowByName: e.target.checked })}
           />
           <label className="form-check-label small" htmlFor="dcpShowByName">Pokazuj imienne wyniki głosowań jawnych (tablica)</label>
         </div>
-        {state.showByName && (
+        {state.showByName && state.showCastCount && (
           <div className="form-check ps-5">
             <input
               type="checkbox"

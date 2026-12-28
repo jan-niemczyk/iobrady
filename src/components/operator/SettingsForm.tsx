@@ -40,6 +40,7 @@ interface Settings {
   boardText: string | null;
   boardOverlayOpacity: number;
   firstVoteFinalOpen: boolean;
+  voteConfirmAll: boolean;
   firstVoteFinalSecret: boolean;
   defaultSpeechLimitSec: number | null;
   defaultAdVocemLimitSec: number | null;
@@ -243,9 +244,9 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
           Domyślne dla nowych posiedzeń (można zmienić per posiedzenie w panelu prezentacji):
         </p>
         <div className="d-flex flex-column gap-2 mb-4">
-          <Check id="set-castcount" checked={s.defaultShowCastCount} onChange={(v) => update("defaultShowCastCount", v)}
+          <Check id="set-castcount" checked={s.defaultShowCastCount} onChange={(v) => { update("defaultShowCastCount", v); if (!v) update("defaultShowByName", false); }}
             label="Pokaż licznik oddanych głosów w trakcie głosowania" />
-          <Check id="set-byname" checked={s.defaultShowByName} onChange={(v) => update("defaultShowByName", v)}
+          <Check id="set-byname" checked={s.defaultShowByName && s.defaultShowCastCount} disabled={!s.defaultShowCastCount} onChange={(v) => update("defaultShowByName", v)}
             label="Pokazuj imienne wyniki głosowań jawnych (tablica)" />
           <Check id="set-indiv" checked={s.defaultShowIndividualVotes} onChange={(v) => update("defaultShowIndividualVotes", v)}
             label="Pokazuj indywidualne stanowiska (za / przeciw / wstrzym.)" />
@@ -418,6 +419,9 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
           <Check id="set-firstfinal" checked={s.firstVoteFinalOpen} onChange={(v) => update("firstVoteFinalOpen", v)}
             label={<>Pierwszy głos ostateczny - głosowania <strong>jawne</strong></>}
             hint={<>Po oddaniu głosu radny nie może go już zmienić. W głosowaniach <strong>tajnych</strong> głos jest zawsze jednorazowy (wynika z anonimowości) - niezależnie od tego ustawienia.</>} />
+          <Check id="set-voteconfirm" checked={s.voteConfirmAll} onChange={(v) => update("voteConfirmAll", v)}
+            label="Podwójne zatwierdzenie oddania głosu dla wszystkich"
+            hint="Gdy wyłączone, każda osoba może włączyć je u siebie." />
           <Check id="set-adhoc" checked={s.autoAdHocOnFormalMotion} onChange={(v) => update("autoAdHocOnFormalMotion", v)}
             label="Automatyczne głosowanie przy wniosku formalnym"
             hint={<>Rozpoczęcie wystąpienia „wniosek formalny" tworzy głosowanie ad hoc „wniosek formalny: Nazwisko Imię".</>} />
@@ -688,13 +692,13 @@ function Section({ title, sub, children }: { title: string; sub?: React.ReactNod
 }
 
 /** Pole wyboru z etykietą i opcjonalnym opisem pod spodem. */
-function Check({ id, checked, onChange, label, hint }: {
+function Check({ id, checked, onChange, label, hint, disabled }: {
   id: string; checked: boolean; onChange: (v: boolean) => void;
-  label: React.ReactNode; hint?: React.ReactNode;
+  label: React.ReactNode; hint?: React.ReactNode; disabled?: boolean;
 }) {
   return (
     <div className="form-check mb-0">
-      <input className="form-check-input" type="checkbox" id={id} checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input className="form-check-input" type="checkbox" id={id} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <label className="form-check-label" htmlFor={id}>{label}</label>
       {hint && <div className="form-text mt-0">{hint}</div>}
     </div>

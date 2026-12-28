@@ -248,6 +248,8 @@ model User {
   functionTitle      String?
   // Formy żeńskie określeń na tablicy i w prezentacji („obecna”, „nieobecna”, „wykluczona”).
   femaleForms        Boolean  @default(false)
+  /// Podwójne zatwierdzenie oddania głosu włączone przez samego użytkownika.
+  voteConfirm        Boolean  @default(false)
   active             Boolean  @default(true)
   /// Hasło startowe / nadane przez operatora - przy najbliższym logowaniu trzeba je zmienić.
   mustChangePassword Boolean  @default(false)
@@ -341,6 +343,8 @@ model Settings {
   organizationName                 String         @default("Organizacja")
   /// Rozdz. 18.2: „Pokazuj plan sali podczas głosowania” (ustawienie instancji).
   roomPlanEnabled                  Boolean        @default(false)
+  /// Podwójne zatwierdzenie oddania głosu dla wszystkich (przycisk, potem „czy na pewno”).
+  voteConfirmAll                   Boolean        @default(false)
   groupsEnabled                    Boolean        @default(false) // sekcja 15.2 - tryb bez przynależności
   defaultQuorumRule                QuorumRule     @default(AT_LEAST_HALF)
   defaultQuorumValue               Float? // dla PERCENTAGE/COUNT

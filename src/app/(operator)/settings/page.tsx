@@ -56,6 +56,7 @@ export default async function SettingsPage() {
         boardColor: s.boardColor,
         boardFont: s.boardFont,
         firstVoteFinalOpen: s.firstVoteFinalOpen,
+        voteConfirmAll: s.voteConfirmAll,
         firstVoteFinalSecret: s.firstVoteFinalSecret,
         defaultSpeechLimitSec: s.defaultSpeechLimitSec,
         defaultAdVocemLimitSec: s.defaultAdVocemLimitSec,

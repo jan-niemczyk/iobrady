@@ -75,6 +75,8 @@ async function buildDisplayPayload(meetingId: string) {
     },
   });
   if (!m) return null;
+  // Tablica imienna wymaga licznika oddanych głosów (dane sprzed tej zasady też).
+  if (!m.displayShowCastCount) m.displayShowByName = false;
 
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
   const groupsEnabled = settings?.groupsEnabled !== false;

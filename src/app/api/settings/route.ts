@@ -37,6 +37,7 @@ const schema = z.object({
   boardFont: z.string().max(50).nullable().optional(),
   boardColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Kolor planszy w formacie #RRGGBB").nullable().optional(),
   firstVoteFinalOpen: z.boolean().optional(),
+  voteConfirmAll: z.boolean().optional(),
   firstVoteFinalSecret: z.boolean().optional(),
   defaultSpeechLimitSec: z.number().int().min(0).max(36000).nullable().optional(),
   defaultAdVocemLimitSec: z.number().int().min(0).max(36000).nullable().optional(),
@@ -92,6 +93,7 @@ export async function PATCH(req: Request) {
   if (rest.inquiryNumberScope === "TERM" && !(rest.currentTermLabel ?? (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { currentTermLabel: true } }))?.currentTermLabel))
     return NextResponse.json({ error: "Numeracja według kadencji wymaga oznaczenia bieżącej kadencji." }, { status: 400 });
   const data: Record<string, unknown> = { ...rest };
+  if (rest.defaultShowCastCount === false) data.defaultShowByName = false;
   if (smtpPasswordClear) data.smtpPassword = null;
   else if (smtpPassword) data.smtpPassword = encryptSecret(smtpPassword, SMTP_PASSWORD_CONTEXT);
 

@@ -29,6 +29,8 @@ export async function GET() {
   });
 
   const appSettings = await prisma.settings.findUnique({ where: { id: "singleton" } });
+  // Podwójne zatwierdzenie głosu: globalnie albo z wyboru użytkownika.
+  const confirmCast = !!appSettings?.voteConfirmAll || !!(await prisma.user.findUnique({ where: { id: userId }, select: { voteConfirm: true } }))?.voteConfirm;
   const out: Record<string, unknown>[] = [];
 
   for (const p of parts) {
@@ -83,7 +85,7 @@ export async function GET() {
           options: open.options.map((o) => ({ id: o.id, order: o.order, label: o.label, positionNumber: o.positionNumber, description: o.description })),
           alreadyVoted, myChoice, mySelectedOptionIds, myPackageChoices,
           pinRequired: open.pinRequired, pinAuthorized, requireAllPositions: open.requireAllPositions,
-          voteIsFinal: open.boothMode ? true : open.visibility === "SECRET" ? (open.firstVoteFinal ?? true) : (open.firstVoteFinal ?? !!appSettings?.firstVoteFinalOpen),
+          voteIsFinal: open.boothMode ? true : open.visibility === "SECRET" ? (open.firstVoteFinal ?? true) : (open.firstVoteFinal ?? !!appSettings?.firstVoteFinalOpen), confirmCast,
         },
       });
     }

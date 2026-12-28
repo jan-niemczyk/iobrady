@@ -52,7 +52,8 @@ async function createMeeting(formData: FormData) {
       quorumValue: settings?.defaultQuorumValue ?? undefined,
       // Domyślne dla prezentacji głosowań z ustawień globalnych (operator może zmienić per posiedzenie).
       displayShowCastCount: settings?.defaultShowCastCount ?? true,
-      displayShowByName: settings?.defaultShowByName ?? true,
+      // Tablica imienna tylko przy włączonym liczniku oddanych głosów.
+      displayShowByName: (settings?.defaultShowByName ?? true) && (settings?.defaultShowCastCount ?? true),
       displayShowIndividualVotes: settings?.defaultShowIndividualVotes ?? true,
     },
   });

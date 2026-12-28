@@ -65,6 +65,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   for (const k of ["displayMode", "displayPinnedVoteId", "displayPinnedAgendaItemId", "displayCustomMessage", "displayMessageOnOverlay", "displayMessageObsStyle", "displayShowCastCount", "displayShowByName", "displayShowIndividualVotes", "displayCandidatePage", "displayCandidateSort", "displayPinVoteId", "displayBoardVisible", "displayRoomPlan", "displayPlanTiles", "displayPlanScale", "displayPlanDot", "displayPlanNumbers", "displayPlanTables"] as const) {
     if (parsed.data[k] !== undefined) data[k] = parsed.data[k];
   }
+  // Tablica imienna wymaga licznika oddanych głosów: wyłączenie licznika wyłącza tablicę,
+  // a tablicy nie da się włączyć przy wyłączonym liczniku.
+  if (parsed.data.displayShowCastCount === false) data.displayShowByName = false;
+  if (parsed.data.displayShowByName === true && parsed.data.displayShowCastCount !== true) {
+    const cur = await prisma.meeting.findUnique({ where: { id }, select: { displayShowCastCount: true } });
+    if (!cur?.displayShowCastCount) return new NextResponse("Tablica imienna wymaga włączonego licznika oddanych głosów.", { status: 409 });
+  }
   // Plansza reprezentacyjna jest jednym z trybów na liście: wybranie innego trybu ją zdejmuje.
   if (parsed.data.displayMode !== undefined && parsed.data.displayBoardVisible === undefined) data.displayBoardVisible = false;
   // Plansza obrazkowa tak samo: inny tryb albo plansza reprezentacyjna ją zdejmuje.

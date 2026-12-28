@@ -38,6 +38,8 @@ export interface ActiveVote {
   pinAuthorized?: boolean;
   /** pakiet */
   requireAllPositions?: boolean;
+  /** Podwójne zatwierdzenie: po wyborze pytanie „czy na pewno”. */
+  confirmCast?: boolean;
 }
 
 interface InitialState {
@@ -628,7 +630,32 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
   // potwierdzenia). Blokada ref chroni przed podwójnym wysłaniem (np. dwa szybkie skróty).
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
-  function cast(payload: { choice?: string; selectedOptionIds?: string[]; packageChoices?: { optionId: string; choice: VoteChoice }[]; invalid?: boolean }) {
+  type CastPayload = { choice?: string; selectedOptionIds?: string[]; packageChoices?: { optionId: string; choice: VoteChoice }[]; invalid?: boolean };
+  // Podwójne zatwierdzenie (ustawienie instancji albo wybór radnego): wybór, potem „czy na pewno”.
+  const confirming = useRef(false);
+  async function cast(payload: CastPayload) {
+    if (inFlight.current || confirming.current) return;
+    if (vote.confirmCast && vote.type !== "QUORUM") {
+      confirming.current = true;
+      const label: Record<string, string> = { YES: "ZA", NO: "PRZECIW", ABSTAIN: "WSTRZYMUJĘ SIĘ" };
+      const short: Record<string, string> = { YES: "za", NO: "przeciw", ABSTAIN: "wstrz." };
+      let title = "Oddać głos?", message: string | undefined;
+      if (payload.invalid) { title = "Obecny, bez oddania głosu?"; }
+      else if (payload.choice) { title = `Oddać głos: ${label[payload.choice] ?? payload.choice}?`; }
+      else if (payload.selectedOptionIds) {
+        const names = vote.options.filter((o) => payload.selectedOptionIds!.includes(o.id)).map((o) => o.label);
+        message = names.length ? `Wskazano: ${names.join(", ")}` : "Bez wskazań.";
+      } else if (payload.packageChoices) {
+        const by = new Map(payload.packageChoices.map((c) => [c.optionId, c.choice as string]));
+        message = vote.options.map((o, i) => `${o.positionNumber ?? i + 1}. ${short[by.get(o.id) ?? ""] ?? "-"}`).join("\n");
+      }
+      const ok = await ask({ title, message, confirmLabel: "Potwierdzam", cancelLabel: "Zmień wybór" });
+      confirming.current = false;
+      if (!ok) return;
+    }
+    send(payload);
+  }
+  function send(payload: CastPayload) {
     if (inFlight.current) return;
     inFlight.current = true;
     setSending(true);

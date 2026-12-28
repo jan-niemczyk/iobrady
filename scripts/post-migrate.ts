@@ -24,6 +24,11 @@ async function main() {
   }
   if (noToken.length) console.log(`[migrate] Token ekranu nadany posiedzeniom: ${noToken.length}`);
 
+  // Tablica imienna wymaga licznika oddanych głosów.
+  const byName = await prisma.meeting.updateMany({ where: { displayShowCastCount: false, displayShowByName: true }, data: { displayShowByName: false } });
+  if (byName.count) console.log(`[migrate] Tablica imienna wyłączona bez licznika: ${byName.count}`);
+  await prisma.settings.updateMany({ where: { defaultShowCastCount: false, defaultShowByName: true }, data: { defaultShowByName: false } });
+
   // Dyskusja łączna (wcześniejszy zapis): pierwszy punkt grupy bez wskazania na siebie, a wspólna
   // lista na liście tego punktu. Teraz: discussionLeadId także w pierwszym punkcie, lista z jointLeadId.
   const members = await prisma.agendaItem.findMany({ where: { discussionLeadId: { not: null } }, select: { discussionLeadId: true } });
