@@ -7,6 +7,8 @@ import { Prisma, VoteStatus } from "@prisma/client";
 import { lockMeetingRow, VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
 import { HttpError, lockVoteRow } from "@/lib/booth";
 import { checkVoteScope, hasRightInScope, inScope, scopeLabelOf, votingUnitsInScope } from "@/lib/voteScope";
+import { resolveSeats } from "@/lib/seats";
+import { lastSeenAt } from "@/lib/events";
 
 export type OpenVoteResult = { ok: true; number: number | null } | { ok: false; status: number; message: string };
 
@@ -34,11 +36,35 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
     where: { meetingId: vote.meetingId },
     include: { attendance: true, user: { include: { group: true } }, units: { select: { orgUnitId: true, hasVotingRight: true } } },
   });
-  const participants = allParticipants.filter((p) => inScope(p, scope));
-  const eligible = participants.filter((p) => hasRightInScope(p, scope) && !p.excludedFromVoteIds.includes(vote.id));
+  // Rozdz. 4: miejsca członek-zastępca - reprezentant ustalony teraz, na cały czas głosowania.
+  const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { deputyAutoMinutes: true } });
+  const seats = resolveSeats(allParticipants, { autoMinutes: settings?.deputyAutoMinutes ?? null, lastSeen: lastSeenAt });
+  const byUser = new Map(allParticipants.map((p) => [p.userId, p]));
+  const nameOf = (userId: string) => { const u = byUser.get(userId)?.user; return u ? `${u.firstName} ${u.lastName}` : null; };
+  type P = (typeof allParticipants)[number];
+  // Prawo głosu przed wyłączeniami: zastępca głosuje z miejsca członka (grupy i prawo członka),
+  // członek zastąpiony i zastępca bez zastępstwa - bez głosu. Miejsce liczy się raz.
+  const rightOf = (p: P): boolean => {
+    const seat = seats.get(p.userId);
+    if (!seat) return hasRightInScope(p, scope);
+    if (seat.role !== "ACTING") return false;
+    const m = byUser.get(seat.partnerUserId);
+    return !!m && p.hasVotingRight && !p.excludedFromMeeting && !p.isInvitedGuest && hasRightInScope({ ...m, excludedFromMeeting: false }, scope);
+  };
+  const unitsOf = (p: P) => {
+    const seat = seats.get(p.userId);
+    const m = seat?.role === "ACTING" ? byUser.get(seat.partnerUserId) : undefined;
+    return votingUnitsInScope(m ?? p, scope) ?? [];
+  };
+  const participants = allParticipants.filter((p) => {
+    const seat = seats.get(p.userId);
+    const m = seat?.role === "ACTING" ? byUser.get(seat.partnerUserId) : undefined;
+    return inScope(p, scope) || (!!m && inScope(m, scope));
+  });
+  const eligible = participants.filter((p) => rightOf(p) && !p.excludedFromVoteIds.includes(vote.id));
   const present = eligible.filter((p) => p.attendance?.status === "PRESENT");
   // Pełny skład: z prawem głosu (w grupach zakresu), przed wyłączeniami z tego głosowania.
-  const fullBody = participants.filter((p) => hasRightInScope(p, scope));
+  const fullBody = participants.filter((p) => rightOf(p));
   const fullBodyPresent = fullBody.filter((p) => p.attendance?.status === "PRESENT");
   const scopeUnits = scope.length ? await prisma.orgUnit.findMany({ where: { id: { in: scope } }, select: { id: true, name: true } }) : [];
   const scopeLabel = scopeLabelOf(scope, scopeUnits);
@@ -94,9 +120,11 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         lastName: p.user.lastName,
         firstName: p.user.firstName,
         clubShort: p.user.group?.shortName ?? null,
-        hasVotingRight: hasRightInScope(p, scope) && !p.excludedFromVoteIds.includes(id),
-        excludedFromVote: hasRightInScope(p, scope) && p.excludedFromVoteIds.includes(id),
-        orgUnitIds: votingUnitsInScope(p, scope) ?? [],
+        hasVotingRight: rightOf(p) && !p.excludedFromVoteIds.includes(id),
+        excludedFromVote: rightOf(p) && p.excludedFromVoteIds.includes(id),
+        orgUnitIds: unitsOf(p),
+        seatRole: seats.get(p.userId)?.role ?? null,
+        seatPartnerName: seats.has(p.userId) ? nameOf(seats.get(p.userId)!.partnerUserId) : null,
         // Kworum = sprawdzenie obecności OD ZERA: nikt nie jest z góry obecny (obecność wynika z oddania głosu).
         // Pozostałe głosowania: migawka bieżącej obecności w chwili otwarcia.
         present: vote.type === "QUORUM" ? false : (p.attendance?.status === "PRESENT"),
@@ -124,6 +152,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         resultFullBodyCount: fullBody.length,
         resultFullBodyPresent: fullBodyPresent.length,
         scopeLabel,
+        rosterBound: scope.length > 0 || seats.size > 0,
         secretYes: 0, secretNo: 0, secretAbstain: 0, secretInvalid: 0,
         boothUserId: null, boothGrantedAt: null,
       },
@@ -134,7 +163,10 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
       description: `Otwarto głosowanie: ${vote.title}`,
       meetingId: vote.meetingId,
       userId,
-      metadata: { voteId: vote.id, eligible: eligible.length, present: present.length },
+      metadata: {
+        voteId: vote.id, eligible: eligible.length, present: present.length,
+        ...(seats.size ? { seats: [...seats.entries()].filter(([, s]) => s.role === "ACTING").map(([deputy, s]) => ({ deputy, member: s.partnerUserId, reason: s.reason })) } : {}),
+      },
     }, tx);
   });
   } catch (e) {

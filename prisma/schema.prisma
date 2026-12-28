@@ -364,6 +364,9 @@ model Settings {
   voteConfirmAll                   Boolean        @default(false)
   /// 2FA obowiązkowe dla wszystkich operatorów.
   totpRequiredOperators            Boolean        @default(false)
+  /// Automatyczne zastępstwo: po ilu minutach nieobecności lub rozłączenia członka głos z miejsca
+  /// przechodzi na obecnego zastępcę (null = tylko przekazanie przez operatora).
+  deputyAutoMinutes                Int?
   groupsEnabled                    Boolean        @default(false) // sekcja 15.2 - tryb bez przynależności
   defaultQuorumRule                QuorumRule     @default(AT_LEAST_HALF)
   defaultQuorumValue               Float? // dla PERCENTAGE/COUNT
@@ -670,6 +673,11 @@ model MeetingParticipant {
   // wykluczenie z CAŁEGO posiedzenia (nie głosuje, nie zgłasza się do dyskusji) - punkt 34
   excludedFromMeeting Boolean  @default(false)
 
+  /// Rozdz. 4: zastępca miejsca członka (userId członka) - jedno miejsce, najwyżej jeden głos.
+  deputyForUserId     String?
+  /// Członek przekazał głos zastępcy (obowiązuje od następnego otwieranego głosowania).
+  seatHandover        Boolean  @default(false)
+
   attendance Attendance?
   units      MeetingParticipantUnit[]
 
@@ -957,6 +965,8 @@ model Vote {
   batchId               String?
   /// Nazwa organu lub grup, utrwalona przy otwarciu (panele, ekran, raporty).
   scopeLabel            String?
+  /// Prawo głosu wyłącznie z migawki otwarcia (zakres grup albo miejsca z zastępcami).
+  rosterBound           Boolean   @default(false)
   resultPresentCount    Int? // liczba obecnych uprawnionych
   resultCastCount       Int? // liczba oddanych głosów
   resultYes             Int?
@@ -1063,6 +1073,10 @@ model VoteRoster {
   excludedFromVote Boolean  @default(false)
   /// Grupy z zakresu głosowania, w których osoba ma prawo głosu (migawka członkostw przy otwarciu).
   orgUnitIds       String[] @default([])
+  /// Miejsce członka i zastępcy: ACTING - zastępca głosuje z miejsca, REPLACED - członek
+  /// zastąpiony, IDLE - zastępca bez głosu. seatPartnerName - druga osoba tego miejsca.
+  seatRole         String?
+  seatPartnerName  String?
   order            Int // kolejność (posortowana po polsku przy zapisie)
 
   @@index([voteId])
@@ -1413,6 +1427,8 @@ model OrgUnitMember {
   user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   functionName       String?
   defaultVotingRight Boolean   @default(true)
+  /// Zastępca miejsca członka tej grupy (userId członka).
+  deputyForUserId    String?
   validFrom          DateTime?
   validTo            DateTime?
   createdAt          DateTime  @default(now())

@@ -11,6 +11,8 @@ const schema = z.object({
   defaultVotingRight: z.boolean().optional(),
   validFrom: dateish,
   validTo: dateish,
+  /** Zastępca miejsca członka tej grupy (userId członka; null - bez zastępstwa). */
+  deputyForUserId: z.string().max(64).nullable().optional(),
 });
 
 async function load(id: string, memberId: string) {
@@ -31,12 +33,25 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; m
   const validFrom = d.validFrom === undefined ? m.validFrom : d.validFrom ? new Date(d.validFrom) : null;
   const validTo = d.validTo === undefined ? m.validTo : d.validTo ? new Date(d.validTo) : null;
   if (validFrom && validTo && validTo < validFrom) return new NextResponse("Data końca członkostwa jest wcześniejsza niż początku.", { status: 400 });
+  if (d.deputyForUserId) {
+    if (d.deputyForUserId === m.userId) return NextResponse.json({ error: "Osoba nie może zastępować samej siebie." }, { status: 400 });
+    const [target, other, mine] = await Promise.all([
+      prisma.orgUnitMember.findFirst({ where: { orgUnitId: id, userId: d.deputyForUserId }, select: { deputyForUserId: true } }),
+      prisma.orgUnitMember.findFirst({ where: { orgUnitId: id, deputyForUserId: d.deputyForUserId, NOT: { id: memberId } }, select: { id: true } }),
+      prisma.orgUnitMember.findFirst({ where: { orgUnitId: id, deputyForUserId: m.userId }, select: { id: true } }),
+    ]);
+    if (!target) return NextResponse.json({ error: "Zastępować można członka tej grupy." }, { status: 400 });
+    if (target.deputyForUserId) return NextResponse.json({ error: "Wskazana osoba sama jest zastępcą." }, { status: 409 });
+    if (other) return NextResponse.json({ error: "To miejsce ma już zastępcę." }, { status: 409 });
+    if (mine) return NextResponse.json({ error: "Ta osoba ma własnego zastępcę." }, { status: 409 });
+  }
   await prisma.$transaction(async (tx) => {
     await tx.orgUnitMember.update({
       where: { id: memberId },
       data: {
         ...(d.functionName !== undefined ? { functionName: d.functionName || null } : {}),
         ...(d.defaultVotingRight !== undefined ? { defaultVotingRight: d.defaultVotingRight } : {}),
+        ...(d.deputyForUserId !== undefined ? { deputyForUserId: d.deputyForUserId } : {}),
         validFrom, validTo,
       },
     });

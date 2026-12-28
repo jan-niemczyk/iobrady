@@ -1,4 +1,6 @@
 import { auth } from "@/lib/auth";
+import { currentSeats } from "@/lib/seatsServer";
+import { countsForSeat } from "@/lib/seats";
 import { canManageMeeting } from "@/lib/canManage";
 import { prisma } from "@/lib/db";
 import { evaluateQuorum } from "@/lib/quorum";
@@ -57,7 +59,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
 
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
 
-  const eligible = m.participants.filter((p) => p.hasVotingRight);
+  const seats = await currentSeats(m.participants);
+  const eligible = m.participants.filter((p) => p.hasVotingRight && countsForSeat(p.userId, seats));
   const presentEligible = eligible.filter((p) => p.attendance?.status === "PRESENT");
   const nameByUserId = new Map(m.participants.map((p) => [p.userId, `${p.user.lastName} ${p.user.firstName}`]));
   const nameOf = (uid: string | null) => (uid ? nameByUserId.get(uid) ?? null : null);

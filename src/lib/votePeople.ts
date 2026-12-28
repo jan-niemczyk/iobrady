@@ -30,6 +30,9 @@ interface RosterRow {
   hasVotingRight: boolean;
   present: boolean;
   excludedFromVote?: boolean;
+  /** Rozdz. 4: zastępca głosujący z miejsca członka (ACTING) - w raporcie z nazwiskiem członka. */
+  seatRole?: string | null;
+  seatPartnerName?: string | null;
 }
 
 interface ParticipantRow {
@@ -67,7 +70,8 @@ export function classifyVotePeople(input: {
       const excluded = r.excludedFromVote === true
         || (!r.hasVotingRight && !!mp && mp.hasVotingRight && mp.excludedFromVoteIds.includes(voteId));
       if (!r.hasVotingRight && !excluded) continue; // bez prawa głosu - poza składem głosującym
-      const base = { userId: r.userId, lastName: r.lastName, firstName: r.firstName, club: r.clubShort ?? null };
+      const firstName = r.seatRole === "ACTING" && r.seatPartnerName ? `${r.firstName} (w zastępstwie: ${r.seatPartnerName})` : r.firstName;
+      const base = { userId: r.userId, lastName: r.lastName, firstName, club: r.clubShort ?? null };
       if (excluded) { out.push({ ...base, category: "EXCLUDED_VOTE" }); continue; }
       const present = isQuorum
         ? voted(r.userId)

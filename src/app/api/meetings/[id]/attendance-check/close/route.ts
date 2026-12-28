@@ -1,4 +1,6 @@
 import { auth } from "@/lib/auth";
+import { currentSeats } from "@/lib/seatsServer";
+import { countsForSeat } from "@/lib/seats";
 import { canManageMeeting } from "@/lib/canManage";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
@@ -58,8 +60,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
 
   // close: zapis nowego stanu obecności z tej migawki.
-  const presentCount = check.entries.filter((e) => e.present).length;
-  const eligibleCount = check.entries.length;
+  // Rozdz. 4: miejsce członka i zastępcy liczy się do kworum raz (obecność formalna - każdej osoby).
+  const seats = await currentSeats(await prisma.meetingParticipant.findMany({ where: { meetingId: id }, include: { attendance: true } }));
+  const counted = check.entries.filter((e) => countsForSeat(e.userId, seats));
+  const presentCount = counted.filter((e) => e.present).length;
+  const eligibleCount = counted.length;
   const q = evaluateQuorum({ quorumRule: meeting.quorumRule, quorumValue: meeting.quorumValue }, eligibleCount, presentCount);
 
   await prisma.$transaction(async (tx) => {

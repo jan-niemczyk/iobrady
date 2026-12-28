@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { currentSeats } from "@/lib/seatsServer";
 
 /** Dane edytora składu posiedzenia (strona uczestników posiedzenia i planer w panelu). */
 export async function loadMeetingParticipantsData(meetingId: string) {
@@ -7,7 +8,7 @@ export async function loadMeetingParticipantsData(meetingId: string) {
       where: { id: meetingId },
       include: {
         orgUnits: { select: { orgUnitId: true } },
-        participants: { include: { user: { include: { group: true } } }, orderBy: { user: { lastName: "asc" } } },
+        participants: { include: { attendance: true, user: { include: { group: true } } }, orderBy: { user: { lastName: "asc" } } },
         agenda: { where: { hiddenFromDisplay: false }, orderBy: { order: "asc" } },
       },
     }),
@@ -24,6 +25,7 @@ export async function loadMeetingParticipantsData(meetingId: string) {
   ]);
   if (!meeting) return null;
   const assignedUserIds = new Set(meeting.participants.map((p) => p.userId));
+  const seats = await currentSeats(meeting.participants);
   return {
     meetingId: meeting.id,
     meetingName: meeting.name,
@@ -41,6 +43,9 @@ export async function loadMeetingParticipantsData(meetingId: string) {
       isInvitedGuest: p.isInvitedGuest,
       isChairperson: p.isChairperson,
       canUseMiniDisplay: (p as { canUseMiniDisplay?: boolean }).canUseMiniDisplay ?? false,
+      deputyForUserId: p.deputyForUserId,
+      seatHandover: p.seatHandover,
+      seatRole: seats.get(p.userId)?.role ?? null,
     })),
     agenda: meeting.agenda.map((a) => ({ id: a.id, number: a.number, title: a.title })),
     meetingStatus: meeting.status,

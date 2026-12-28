@@ -53,6 +53,19 @@ export async function applyOrgUnitsToMeeting(tx: Tx, meetingId: string, orgUnitI
     const r = await tx.meetingOrgUnit.createMany({ data: [{ meetingId, orgUnitId: u.id }], skipDuplicates: true });
     linked += r.count;
   }
+  // Rozdz. 4: zastępcy miejsc z członkostw (bez nadpisywania przypisań ustalonych w posiedzeniu).
+  const inMeeting = new Set([...existing, ...toAdd.map(([u]) => u)]);
+  const taken = new Set((await tx.meetingParticipant.findMany({ where: { meetingId, deputyForUserId: { not: null } }, select: { userId: true, deputyForUserId: true } }))
+    .flatMap((p) => [p.userId, p.deputyForUserId as string]));
+  for (const u of units) {
+    for (const m of u.members) {
+      const target = m.deputyForUserId;
+      if (!target || !m.user.active || !memberActiveAt(m, at) || !inMeeting.has(m.userId) || !inMeeting.has(target)) continue;
+      if (taken.has(m.userId) || taken.has(target)) continue;
+      await tx.meetingParticipant.updateMany({ where: { meetingId, userId: m.userId, deputyForUserId: null, isInvitedGuest: false }, data: { deputyForUserId: target } });
+      taken.add(m.userId); taken.add(target);
+    }
+  }
   // Przynależność i prawo głosu w każdej grupie (także osób, które już były w posiedzeniu).
   await syncParticipantUnits(tx, meetingId, units.map((u) => u.id));
   return { added: toAdd.length, skipped: voting.size - toAdd.length, linked };

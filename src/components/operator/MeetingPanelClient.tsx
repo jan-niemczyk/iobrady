@@ -164,6 +164,8 @@ export interface MeetingClientState {
     groupColor: string | null;
     attendance: AttendanceStatus | null;
     online?: boolean;
+    seat?: { role: "ACTING" | "REPLACED" | "IDLE"; partnerUserId: string; reason?: "HANDOVER" | "AUTO" } | null;
+    deputyForUserId?: string | null;
   }[];
   votes: VoteState[];
   messages: { id: string; content: string; publishedAt: string; hidden: boolean }[];
@@ -915,6 +917,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         <QuorumCell quorum={state.quorum} />
       </section>
       <OnlineList participants={state.participants} />
+      <SeatsList participants={state.participants} />
 
       {/* Trzy kolumny od 1200 px (środkowa - głosowanie - najszersza). Tablet (768-1199 px):
           dwie kolumny - głosowanie z listami po lewej, porządek obrad i sterowanie ekranem
@@ -3088,6 +3091,33 @@ function OnlineList({ participants }: { participants: { userId: string; name: st
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Rozdz. 4: miejsca członek-zastępca - kto teraz reprezentuje miejsce (stan łączności osobno). */
+function SeatsList({ participants }: { participants: MeetingClientState["participants"] }) {
+  const byUser = new Map(participants.map((p) => [p.userId, p]));
+  const pairs = participants
+    .filter((d) => d.deputyForUserId && byUser.has(d.deputyForUserId) && d.seat)
+    .map((d) => ({ member: byUser.get(d.deputyForUserId!)!, deputy: d }));
+  if (!pairs.length) return null;
+  const dot = (p: { online?: boolean }) => <span className={`d-inline-block rounded-circle ${p.online ? "bg-success" : "bg-secondary"}`} style={{ width: 6, height: 6 }} title={p.online ? "połączony" : "rozłączony"} />;
+  return (
+    <div className="mb-3 small">
+      <div className="text-body-secondary mb-1">Miejsca z zastępcami</div>
+      <div className="d-flex flex-wrap gap-1">
+        {pairs.map(({ member, deputy }) => {
+          const acting = deputy.seat?.role === "ACTING";
+          const rep = acting ? deputy : member;
+          return (
+            <span key={deputy.userId} className="badge text-bg-light border fw-normal d-inline-flex align-items-center gap-1">
+              {member.name}: głosuje {dot(rep)} <strong className="fw-medium">{rep.name}</strong>
+              {acting && <span className="text-body-secondary">({deputy.seat?.reason === "AUTO" ? "zastępstwo automatyczne" : "głos przekazany"})</span>}
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }

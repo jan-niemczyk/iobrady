@@ -62,7 +62,18 @@ if (!gp.__esog_presence) gp.__esog_presence = new Map();
 const presence = gp.__esog_presence;
 const PRESENCE_TTL = 12_000; // 12 s bez heartbeatu = offline
 
+// Ostatnie połączenie osoby (bez czyszczenia) - czas rozłączenia dla automatycznego zastępstwa.
+const gl = globalThis as unknown as { __esog_last_seen?: Map<string, number> };
+if (!gl.__esog_last_seen) gl.__esog_last_seen = new Map();
+const lastSeen = gl.__esog_last_seen;
+
+/** Ostatni sygnał połączenia (ms) albo null, gdy od startu serwera osoby nie było. */
+export function lastSeenAt(userId: string): number | null {
+  return lastSeen.get(userId) ?? null;
+}
+
 export function markOnline(meetingId: string, userId: string): void {
+  lastSeen.set(userId, Date.now());
   let m = presence.get(meetingId);
   if (!m) { m = new Map(); presence.set(meetingId, m); }
   m.set(userId, Date.now());
@@ -91,6 +102,7 @@ if (!gg.__esog_presence_global) gg.__esog_presence_global = new Map();
 const globalPresence = gg.__esog_presence_global;
 
 export function markOnlineGlobal(userId: string): void {
+  lastSeen.set(userId, Date.now());
   globalPresence.set(userId, Date.now());
 }
 

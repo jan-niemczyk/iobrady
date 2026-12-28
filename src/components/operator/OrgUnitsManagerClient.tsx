@@ -17,7 +17,7 @@ interface UnitRow {
   parent: { id: string; name: string } | null; _count: { members: number; meetings: number };
 }
 interface Member {
-  id: string; userId: string; functionName: string | null; defaultVotingRight: boolean;
+  id: string; userId: string; functionName: string | null; defaultVotingRight: boolean; deputyForUserId?: string | null;
   validFrom: string | null; validTo: string | null;
   user: { id: string; firstName: string; lastName: string; email: string; active: boolean; group: { shortName: string | null; name: string } | null };
 }
@@ -258,12 +258,13 @@ function UnitEditor({ unit, units, users, pending, call }: {
                   <th className="text-center">Domyślne prawo głosu</th>
                   <th>Członek od</th>
                   <th>Członek do</th>
+                  <th>Zastępuje</th>
                   <th><span className="visually-hidden">Akcje</span></th>
                 </tr>
               </thead>
               <tbody>
                 {members.map((m) => (
-                  <MemberRow key={m.id} unitId={unit.id} m={m} ended={isEnded(m)} pending={pending} call={call} />
+                  <MemberRow key={m.id} unitId={unit.id} m={m} members={members} ended={isEnded(m)} pending={pending} call={call} />
                 ))}
               </tbody>
             </table>
@@ -337,8 +338,8 @@ function UnitEditor({ unit, units, users, pending, call }: {
   );
 }
 
-function MemberRow({ unitId, m, ended, pending, call }: {
-  unitId: string; m: Member; ended: boolean; pending: boolean;
+function MemberRow({ unitId, m, members, ended, pending, call }: {
+  unitId: string; m: Member; members: Member[]; ended: boolean; pending: boolean;
   call: (method: string, url: string, body?: unknown, okMsg?: string) => Promise<boolean>;
 }) {
   const [fn, setFn] = useState(m.functionName ?? "");
@@ -365,6 +366,18 @@ function MemberRow({ unitId, m, ended, pending, call }: {
         <input type="date" className="form-control form-control-sm" aria-label="Członek do" defaultValue={d10(m.validTo)}
           onBlur={(e) => { if (e.target.value !== d10(m.validTo)) call("PATCH", url, { validTo: e.target.value || null }); }} />
         {ended && <div className="small">zakończone {fmtDay(m.validTo)}</div>}
+      </td>
+      <td style={{ minWidth: 170 }}>
+        {members.some((x) => x.deputyForUserId === m.userId) ? (
+          <span className="small">Zastępca: {members.filter((x) => x.deputyForUserId === m.userId).map((x) => `${x.user.lastName} ${x.user.firstName}`).join(", ")}</span>
+        ) : (
+          <select className="form-select form-select-sm" aria-label={`Zastępuje: ${m.user.lastName} ${m.user.firstName}`} value={m.deputyForUserId ?? ""} disabled={pending}
+            onChange={(e) => call("PATCH", url, { deputyForUserId: e.target.value || null })}>
+            <option value="">-</option>
+            {members.filter((x) => x.userId !== m.userId && !x.deputyForUserId && (!members.some((y) => y.deputyForUserId === x.userId) || x.userId === m.deputyForUserId))
+              .map((x) => <option key={x.id} value={x.userId}>{x.user.lastName} {x.user.firstName}</option>)}
+          </select>
+        )}
       </td>
       <td className="text-end">
         <button className="btn btn-sm agenda-del" title="Usuń wpis (pomyłka)" aria-label={`Usuń wpis członkostwa: ${m.user.lastName} ${m.user.firstName}`} disabled={pending}

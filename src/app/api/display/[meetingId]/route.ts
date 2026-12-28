@@ -162,7 +162,8 @@ async function buildDisplayPayload(meetingId: string) {
         where: { id: { in: roster.map((r) => r.userId).filter((x): x is string => !!x) }, femaleForms: true },
         select: { id: true },
       })).map((u) => u.id));
-      boardVoters = roster.map((r) => ({
+      // Miejsce członka i zastępcy: na tablicy wyłącznie osoba głosująca z miejsca.
+      boardVoters = roster.filter((r) => r.seatRole !== "REPLACED" && r.seatRole !== "IDLE").map((r) => ({
         id: r.userId ?? r.id,
         name: `${r.lastName} ${r.firstName}`,
         present: r.present,
@@ -210,14 +211,25 @@ async function buildDisplayPayload(meetingId: string) {
     const detail: PlanDetail = open
       ? (pv.type === "STANDARD" && m.displayShowByName && m.displayShowIndividualVotes ? "CHOICES" : m.displayShowByName ? "PARTICIPATION" : "PRESENCE")
       : (m.displayShowByName && !m.displaySummaryAfterClose ? "CHOICES" : "PRESENCE");
-    const roster = await prisma.voteRoster.findMany({ where: { voteId: pv.id }, select: { userId: true, hasVotingRight: true, present: true, excludedFromVote: true } });
+    const roster = await prisma.voteRoster.findMany({ where: { voteId: pv.id }, select: { userId: true, hasVotingRight: true, present: true, excludedFromVote: true, seatRole: true } });
+    // Rozdz. 4: zastępca głosujący z miejsca członka bez własnego miejsca - stan na miejscu członka.
+    const assignment: Record<string, string> = { ...snap.seats };
+    const acting = roster.filter((r) => r.seatRole === "ACTING" && r.userId).map((r) => r.userId as string);
+    if (acting.length) {
+      const seated = new Set(Object.values(assignment));
+      const pairs = await prisma.meetingParticipant.findMany({ where: { meetingId: pv.meetingId, userId: { in: acting } }, select: { userId: true, deputyForUserId: true } });
+      for (const d of pairs) {
+        if (!d.deputyForUserId || seated.has(d.userId)) continue;
+        for (const [sid, uid] of Object.entries(assignment)) if (uid === d.deputyForUserId) assignment[sid] = d.userId;
+      }
+    }
     const ballots = detail === "PRESENCE" ? new Map<string, string | null>() : new Map(
       (await prisma.ballot.findMany({ where: { voteId: pv.id }, select: { userId: true, choice: true } }))
         .filter((b) => b.userId).map((b) => [b.userId as string, detail === "CHOICES" ? (b.choice as string | null) : null]),
     );
     const seats = snap.items.filter((i) => i.k === "seat");
     const nums = seatNumbers(snap.items);
-    const states = seatStates(seats.map((s) => s.id), snap.seats, roster, ballots, detail);
+    const states = seatStates(seats.map((s) => s.id), assignment, roster, ballots, detail);
     return {
       ...base, hidden: false as const, detail,
       seats: seats.map((s, i) => ({ x: Math.round(s.x * 10) / 10, y: Math.round(s.y * 10) / 10, n: nums.get(s.id) ?? "", st: states[i] })),
@@ -450,7 +462,7 @@ async function buildDisplayPayload(meetingId: string) {
         const female = new Set((await prisma.user.findMany({
           where: { id: { in: roster.map((r) => r.userId).filter((x): x is string => !!x) }, femaleForms: true }, select: { id: true },
         })).map((u) => u.id));
-        const bv = roster.map((r) => ({
+        const bv = roster.filter((r) => r.seatRole !== "REPLACED" && r.seatRole !== "IDLE").map((r) => ({
           id: r.userId ?? r.id, name: `${r.lastName} ${r.firstName}`, present: r.present,
           groupShort: groupsEnabled ? (r.clubShort ?? null) : null, excluded: false, female: !!r.userId && female.has(r.userId),
         }));

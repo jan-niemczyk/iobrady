@@ -84,8 +84,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
 
   // Uczestnicy z prawem głosu, posortowani po polsku (Ł/Ó/Ż na właściwym miejscu).
+  // Migawka wiążąca (zakres grup, miejsca z zastępcami): skład głosujący z chwili otwarcia.
+  const rosterRow = new Map(vote.roster.filter((r) => r.userId).map((r) => [r.userId as string, r]));
+  const bound = hasRoster && (vote.rosterBound || vote.orgUnitIds.length > 0);
   const voters = vote.meeting.participants
-    .filter((p) => p.hasVotingRight)
+    .filter((p) => bound ? (rosterRow.get(p.userId)?.hasVotingRight || rosterRow.get(p.userId)?.excludedFromVote) : p.hasVotingRight)
     .sort((a, b) =>
       comparePl(a.user.lastName, b.user.lastName) || comparePl(a.user.firstName, b.user.firstName),
     );
@@ -96,6 +99,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     if (hasRoster && clubSnap.has(p.userId)) return clubSnap.get(p.userId) ?? "";
     const b = ballotByUser.get(p.userId);
     return b?.voterClubShort ?? p.user.group?.shortName ?? p.user.group?.name ?? "";
+  };
+  /** Imię; zastępca głosujący z miejsca członka - z nazwiskiem członka. */
+  const firstOf = (p: (typeof voters)[number]) => {
+    const r = rosterRow.get(p.userId);
+    return r?.seatRole === "ACTING" && r.seatPartnerName ? `${p.user.firstName} (w zastępstwie: ${r.seatPartnerName})` : p.user.firstName;
   };
   /** Status uczestnika bez oddanego głosu: obecny -> "ng.", nieobecny -> "nb." */
   const noVoteStatus = (p: (typeof voters)[number]) =>
@@ -116,7 +124,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         ballot ? (ballot.selections.some((s) => s.optionId === o.id) ? "za" : "pr.") : "",
       );
       const status = ballot ? "głosował" : noVoteStatus(p);
-      rows.push([i + 1, p.user.lastName, p.user.firstName, clubOf(p), ...perCandidate, status]);
+      rows.push([i + 1, p.user.lastName, firstOf(p), clubOf(p), ...perCandidate, status]);
     });
   } else if (isPackage) {
     // Pakiet: Lp | Nazwisko | Imię | Klub | Pozycja 1 | Pozycja 2 | ... | Status
@@ -130,12 +138,12 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         return choiceShort(sel?.choice);
       });
       const status = ballot ? "głosował" : noVoteStatus(p);
-      rows.push([i + 1, p.user.lastName, p.user.firstName, clubOf(p), ...perPos, status]);
+      rows.push([i + 1, p.user.lastName, firstOf(p), clubOf(p), ...perPos, status]);
     });
   } else if (isQuorum) {
     rows.push(["Lp.", "Nazwisko", "Imię", "Klub", "Obecność"]);
     voters.forEach((p, i) => {
-      rows.push([i + 1, p.user.lastName, p.user.firstName, clubOf(p),
+      rows.push([i + 1, p.user.lastName, firstOf(p), clubOf(p),
         wasPresent(p) ? "ob." : "nb."]);
     });
   } else {
@@ -144,7 +152,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     voters.forEach((p, i) => {
       const ballot = ballotByUser.get(p.userId);
       const choice = ballot?.choice ? CHOICE_LABEL[ballot.choice] : noVoteStatus(p);
-      rows.push([i + 1, p.user.lastName, p.user.firstName, clubOf(p), choice]);
+      rows.push([i + 1, p.user.lastName, firstOf(p), clubOf(p), choice]);
     });
   }
 

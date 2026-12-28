@@ -39,6 +39,7 @@ const schema = z.object({
   boardColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Kolor planszy w formacie #RRGGBB").nullable().optional(),
   firstVoteFinalOpen: z.boolean().optional(),
   voteConfirmAll: z.boolean().optional(),
+  deputyAutoMinutes: z.number().int().min(0).max(240).nullable().optional(),
   firstVoteFinalSecret: z.boolean().optional(),
   defaultSpeechLimitSec: z.number().int().min(0).max(36000).nullable().optional(),
   defaultAdVocemLimitSec: z.number().int().min(0).max(36000).nullable().optional(),

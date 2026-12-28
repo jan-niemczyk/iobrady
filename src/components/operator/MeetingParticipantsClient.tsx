@@ -13,6 +13,7 @@ interface AssignedParticipant {
   hasVotingRight: boolean; isInvitedGuest: boolean; isChairperson?: boolean; hasPriorityRight?: boolean; canUseMiniDisplay?: boolean; excludedFromMeeting?: boolean;
   priorityAgendaItemId?: string | null;
   priorityAgendaItemIds?: string[];
+  deputyForUserId?: string | null; seatHandover?: boolean; seatRole?: "ACTING" | "REPLACED" | "IDLE" | null;
 }
 
 interface AvailableUser {
@@ -104,6 +105,7 @@ export function MeetingParticipantsClient({
                     <th className="text-center" title="Prawo zgłoszenia się do dyskusji z priorytetem">Priorytet</th>
                     <th className="text-center" title="Dostęp do widoku 'wyświetlacz' (wąskie okno nakładane na stream/prezentację)">Wyświetlacz</th>
                     <th className="text-center" title="Wykluczony z posiedzenia - nie może się zapisywać do dyskusji ani głosować">Wykluczony</th>
+                    <th title="Zastępca miejsca członka: z miejsca głosuje jedna osoba">Zastępuje</th>
                     <th><span className="visually-hidden">Akcje</span></th>
                   </tr>
                 </thead>
@@ -192,6 +194,9 @@ export function MeetingParticipantsClient({
                           checked={p.excludedFromMeeting ?? false} onChange={(e) => patch(p, { excludedFromMeeting: e.target.checked })} />
                         </label>
                       </td>
+                      <td style={{ minWidth: 190 }}>
+                        <SeatCell p={p} assigned={assigned} onPatch={(b) => patch(p, b)} />
+                      </td>
                       <td className="text-end">
                         <button
                           className="btn btn-sm btn-link text-body-secondary agenda-del p-0"
@@ -204,7 +209,7 @@ export function MeetingParticipantsClient({
                     </tr>
                   ))}
                   {assigned.length === 0 && (
-                    <tr><td colSpan={8} className="py-4 text-center text-body-secondary">Brak - dodaj uczestników z listy dostępnych.</td></tr>
+                    <tr><td colSpan={9} className="py-4 text-center text-body-secondary">Brak - dodaj uczestników z listy dostępnych.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -385,6 +390,48 @@ function OrgUnitsBar({ meetingId, orgUnits, meetingStatus, pending, onChanged }:
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Rozdz. 4: zastępca miejsca członka - wybór członka, przekazanie głosu i bieżący reprezentant. */
+function SeatCell({ p, assigned, onPatch }: { p: AssignedParticipant; assigned: AssignedParticipant[]; onPatch: (b: object) => void }) {
+  const deputyOf = assigned.find((x) => x.userId === p.deputyForUserId);
+  const myDeputy = assigned.find((x) => x.deputyForUserId === p.userId);
+  if (myDeputy) {
+    return (
+      <span className="small">
+        Zastępca: {myDeputy.name}
+        {p.seatRole === "REPLACED" && <span className="badge text-bg-warning fw-normal ms-1">głosuje zastępca</span>}
+      </span>
+    );
+  }
+  if (p.isInvitedGuest) return null;
+  const options = assigned.filter((x) => x.userId !== p.userId && !x.isInvitedGuest && !x.deputyForUserId
+    && (!assigned.some((y) => y.deputyForUserId === x.userId) || x.userId === p.deputyForUserId));
+  return (
+    <div className="d-flex flex-column gap-1">
+      <select className="form-select form-select-sm" aria-label={`Zastępuje: ${p.name}`} value={p.deputyForUserId ?? ""}
+        onChange={(e) => onPatch({ deputyForUserId: e.target.value || null })}>
+        <option value="">-</option>
+        {options.map((x) => <option key={x.userId} value={x.userId}>{x.name}</option>)}
+      </select>
+      {deputyOf && (
+        <label className="small d-flex align-items-center gap-1">
+          <input className="form-check-input m-0" type="checkbox" aria-label={`Głos przekazany: ${p.name}`}
+            checked={p.seatHandover ?? false}
+            onChange={async (e) => {
+              const on = e.target.checked;
+              if (await ask({
+                title: on ? `Przekazać głos z miejsca: ${deputyOf.name}?` : `Przywrócić głos członkowi: ${deputyOf.name}?`,
+                message: on ? `Głosuje ${p.name}, od następnego otwieranego głosowania.` : "Od następnego otwieranego głosowania.",
+                confirmLabel: on ? "Przekaż" : "Przywróć",
+              })) onPatch({ seatHandover: on });
+            }} />
+          Głos przekazany
+          {p.seatRole === "ACTING" && <span className="badge text-bg-success fw-normal ms-1">reprezentuje</span>}
+        </label>
+      )}
     </div>
   );
 }

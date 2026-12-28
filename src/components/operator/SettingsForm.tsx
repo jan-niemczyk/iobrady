@@ -42,6 +42,7 @@ interface Settings {
   boardOverlayOpacity: number;
   firstVoteFinalOpen: boolean;
   voteConfirmAll: boolean;
+  deputyAutoMinutes: number | null;
   firstVoteFinalSecret: boolean;
   defaultSpeechLimitSec: number | null;
   defaultAdVocemLimitSec: number | null;
@@ -423,6 +424,12 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
           <Check id="set-voteconfirm" checked={s.voteConfirmAll} onChange={(v) => update("voteConfirmAll", v)}
             label="Podwójne zatwierdzenie oddania głosu dla wszystkich"
             hint="Gdy wyłączone, każda osoba może włączyć je u siebie." />
+          <div style={{ maxWidth: 420 }}>
+            <label className="form-label" htmlFor="set-deputy-auto">Automatyczne zastępstwo członka (minuty nieobecności lub rozłączenia)</label>
+            <input id="set-deputy-auto" className="form-control" type="number" min={0} max={240} placeholder="wyłączone"
+              value={s.deputyAutoMinutes ?? ""}
+              onChange={(e) => update("deputyAutoMinutes", e.target.value === "" ? null : Number(e.target.value))} />
+          </div>
           <Check id="set-adhoc" checked={s.autoAdHocOnFormalMotion} onChange={(v) => update("autoAdHocOnFormalMotion", v)}
             label="Automatyczne głosowanie przy wniosku formalnym"
             hint={<>Rozpoczęcie wystąpienia „wniosek formalny" tworzy głosowanie ad hoc „wniosek formalny: Nazwisko Imię".</>} />

@@ -67,6 +67,12 @@ export async function boothIneligibility(tx: Tx, vote: { id: string; meetingId: 
   if (!mp.hasVotingRight) return "Ta osoba nie ma prawa głosu.";
   if (mp.excludedFromVoteIds.includes(vote.id)) return "Ta osoba została wyłączona z tego głosowania.";
   if (mp.attendance?.status !== "PRESENT") return "Ta osoba nie ma potwierdzonej obecności.";
+  // Zakres grup albo miejsca z zastępcami: prawo głosu z migawki otwarcia.
+  const v = await tx.vote.findUnique({ where: { id: vote.id }, select: { orgUnitIds: true, rosterBound: true } });
+  if (v && (v.orgUnitIds.length > 0 || v.rosterBound)) {
+    const r = await tx.voteRoster.findFirst({ where: { voteId: vote.id, userId, hasVotingRight: true }, select: { id: true } });
+    if (!r) return "Z tego miejsca w tym głosowaniu głosuje inna osoba albo osoba jest spoza uprawnionych.";
+  }
   return null;
 }
 
@@ -76,7 +82,9 @@ export async function loadBoothState(tx: Tx, voteId: string): Promise<BoothState
     where: { id: voteId },
     select: {
       id: true, meetingId: true, status: true, boothMode: true, boothUserId: true, boothGrantedAt: true,
+      orgUnitIds: true, rosterBound: true,
       secretMarkers: { select: { userId: true } },
+      roster: { where: { hasVotingRight: true }, select: { userId: true } },
     },
   });
   if (!vote) return null;
@@ -85,8 +93,10 @@ export async function loadBoothState(tx: Tx, voteId: string): Promise<BoothState
     where: { meetingId: vote.meetingId, hasVotingRight: true, excludedFromMeeting: false },
     include: { attendance: true, user: { include: { group: true } } },
   });
+  const bound = vote.orgUnitIds.length > 0 || vote.rosterBound ? new Set(vote.roster.map((r) => r.userId)) : null;
   const people: BoothPerson[] = parts
     .filter((p) => !p.excludedFromVoteIds.includes(vote.id))
+    .filter((p) => !bound || bound.has(p.userId))
     .filter((p) => p.attendance?.status === "PRESENT" || voted.has(p.userId) || vote.boothUserId === p.userId)
     .map((p): BoothPerson => ({
       userId: p.userId,

@@ -40,7 +40,7 @@ export async function GET() {
       if (open.type !== "QUORUM" && !isPresent) continue;
       // Wyłączony z tego głosowania albo spoza uprawnionych komisji (migawka otwarcia) - bez karty.
       if (p.excludedFromVoteIds.includes(open.id)) continue;
-      if (open.orgUnitIds.length > 0) {
+      if (open.orgUnitIds.length > 0 || open.rosterBound) {
         const r = await prisma.voteRoster.findFirst({ where: { voteId: open.id, userId, hasVotingRight: true }, select: { id: true } });
         if (!r) continue;
       }

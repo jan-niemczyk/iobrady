@@ -1,4 +1,6 @@
 import { ensureDisplayToken } from "@/lib/displayAccess";
+import { currentSeats } from "@/lib/seatsServer";
+import { countsForSeat } from "@/lib/seats";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { configuredOrigin } from "@/lib/http";
@@ -29,7 +31,8 @@ export default async function MeetingPanelPage({ params }: { params: Promise<{ i
 
   if (!meeting) notFound();
 
-  const eligible = meeting.participants.filter((p) => p.hasVotingRight);
+  const seats = await currentSeats(meeting.participants);
+  const eligible = meeting.participants.filter((p) => p.hasVotingRight && countsForSeat(p.userId, seats));
   const presentEligible = eligible.filter((p) => p.attendance?.status === "PRESENT");
   const quorum = evaluateQuorum(meeting, eligible.length, presentEligible.length);
 

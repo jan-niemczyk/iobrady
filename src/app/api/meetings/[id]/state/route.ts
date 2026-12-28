@@ -1,4 +1,6 @@
 import { ensureDisplayToken } from "@/lib/displayAccess";
+import { currentSeats } from "@/lib/seatsServer";
+import { countsForSeat } from "@/lib/seats";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { configuredOrigin } from "@/lib/http";
@@ -38,7 +40,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   });
   if (!meeting) return new NextResponse("Not found", { status: 404 });
 
-  const eligible = meeting.participants.filter((p) => p.hasVotingRight);
+  // Rozdz. 4: miejsce członka i zastępcy liczy się raz (reprezentant w tej chwili).
+  const seats = await currentSeats(meeting.participants);
+  const eligible = meeting.participants.filter((p) => p.hasVotingRight && countsForSeat(p.userId, seats));
   const presentEligible = eligible.filter((p) => p.attendance?.status === "PRESENT");
   const quorum = evaluateQuorum(meeting, eligible.length, presentEligible.length);
   const onlineIds = new Set([...getOnlineUserIds(id), ...getOnlineGlobalIds()]);
@@ -122,6 +126,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       groupColor: p.user.group?.color ?? null,
       attendance: p.attendance?.status ?? null,
       online: onlineIds.has(p.userId),
+      // Miejsce członka i zastępcy: kto teraz reprezentuje (ACTING / REPLACED / IDLE) i druga osoba.
+      seat: seats.get(p.userId) ?? null,
+      deputyForUserId: p.deputyForUserId,
     })),
     orgUnits: meeting.orgUnits.map((o) => o.orgUnit).sort((a, b) => a.name.localeCompare(b.name, "pl")),
     resolutionsEnabled: (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { resolutionsEnabled: true } }))?.resolutionsEnabled === true,
@@ -130,11 +137,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       if (meeting.orgUnits.length === 0) return [];
       const rows = await prisma.meetingParticipantUnit.findMany({
         where: { participant: { meetingId: id, excludedFromMeeting: false }, orgUnitId: { in: meeting.orgUnits.map((o) => o.orgUnitId) } },
-        select: { orgUnitId: true, hasVotingRight: true, participant: { select: { hasVotingRight: true, attendance: { select: { status: true } } } } },
+        select: { orgUnitId: true, hasVotingRight: true, participant: { select: { userId: true, hasVotingRight: true, attendance: { select: { status: true } } } } },
       });
       return meeting.orgUnits.map((o) => {
         const members = rows.filter((r) => r.orgUnitId === o.orgUnitId);
-        const voting = members.filter((r) => r.hasVotingRight && r.participant.hasVotingRight);
+        const voting = members.filter((r) => r.hasVotingRight && r.participant.hasVotingRight && countsForSeat(r.participant.userId, seats));
         const present = voting.filter((r) => r.participant.attendance?.status === "PRESENT").length;
         const q = evaluateQuorum(meeting, voting.length, present);
         return { id: o.orgUnitId, name: o.orgUnit.name, members: members.length, voting: voting.length, present, required: q.requiredCount, met: q.met };
@@ -144,7 +151,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       // Zakres grup (rozdz. 3): komisja, partia jednoczesnych głosowań, uprawnieni z migawki.
       scopeLabel: v.scopeLabel, batchId: v.batchId, orgUnitIds: v.orgUnitIds, scopeJoint: v.scopeJoint,
       seriesId: v.seriesId, seriesPos: v.seriesPos, roundKind: v.roundKind,
-      eligibleUserIds: v.orgUnitIds.length > 0 && v.status !== "READY" && v.status !== "DRAFT" ? v.roster.map((r) => r.userId).filter((x): x is string => !!x) : null,
+      eligibleUserIds: (v.orgUnitIds.length > 0 || v.rosterBound) && v.status !== "READY" && v.status !== "DRAFT" ? v.roster.map((r) => r.userId).filter((x): x is string => !!x) : null,
       // Kworum głosowania z migawki (skład właściwego organu), dla trwających i zakończonych.
       voteQuorum: v.resultFullBodyCount != null || v.resultEligibleCount != null ? (() => {
         const b = voteBases(v);
