@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 type Tx = Prisma.TransactionClient | typeof prisma;
 
 /** Źródło zdarzenia obecności (historia do raportów). */
-export type AttendanceEventSource = "SELF" | "OPERATOR" | "CHECK" | "QUORUM" | "CORRECTION";
+export type AttendanceEventSource = "SELF" | "OPERATOR" | "CHECK" | "QUORUM" | "CORRECTION" | "SITTING";
 
 /**
  * Ustawia bieżącą obecność formalną uczestnika (Attendance) i dopisuje zdarzenie do historii

@@ -9,5 +9,7 @@ export async function lockMeetingRow(tx: Prisma.TransactionClient, meetingId: st
   await tx.$queryRaw`SELECT "id" FROM "Meeting" WHERE "id" = ${meetingId} FOR UPDATE`;
 }
 
-/** Statusy posiedzenia, w których wolno otworzyć głosowanie. */
-export const VOTING_MEETING_STATUSES = ["OPEN", "IN_PROGRESS", "PAUSED"] as const;
+/** Statusy posiedzenia, w których wolno otworzyć głosowanie (odroczone - dopiero po rozpoczęciu kolejnej części). */
+export const VOTING_MEETING_STATUSES = ["OPEN", "IN_PROGRESS"] as const;
+/** Posiedzenie trwające, także odroczone między częściami. */
+export const LIVE_MEETING_STATUSES = ["OPEN", "IN_PROGRESS", "PAUSED"] as const;

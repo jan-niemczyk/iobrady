@@ -31,6 +31,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     include: { participants: { where: { hasVotingRight: true, excludedFromMeeting: false }, include: { user: { include: { group: true } }, attendance: true } } },
   });
   if (!meeting) return new NextResponse("Not found", { status: 404 });
+  if (meeting.status === "PAUSED") return new NextResponse("Posiedzenie jest odroczone. Rozpocznij kolejną część, aby sprawdzić obecność.", { status: 409 });
 
   // Jeśli trwa inne sprawdzenie - najpierw je przerwij (zostawia poprzedni stan).
   if (meeting.activeAttendanceCheckId) {

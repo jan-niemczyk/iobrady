@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { sittingAt, type SittingView } from "@/lib/sittingsView";
 
 type V = { id: string; number: number | null; title: string; agendaItemId: string | null; scopeLabel?: string | null; openedAt: string | null };
 type Item = { id: string; number: string; title: string; unnumbered?: boolean };
@@ -9,9 +10,11 @@ type Item = { id: string; number: string; title: string; unnumbered?: boolean };
  * Raport z głosowań - ustawienia przed pobraniem (rozdz. 16.5): wszystkie albo wybrane głosowania,
  * organ, kolejność, wariant i zestawienie udziału. Ustawienia nie dotyczą raportów indywidualnych.
  */
-export function VotesReportModal({ meetingId, votes, agenda, organization, onClose }: {
-  meetingId: string; votes: V[]; agenda: Item[]; organization?: string; onClose: () => void;
+export function VotesReportModal({ meetingId, votes, agenda, organization, sittings = [], onClose }: {
+  meetingId: string; votes: V[]; agenda: Item[]; organization?: string; sittings?: SittingView[]; onClose: () => void;
 }) {
+  const started = sittings.filter((x) => x.startedAt);
+  const [sitting, setSitting] = useState("");
   const closed = useMemo(() => [...votes].sort((a, b) => (a.openedAt ?? "").localeCompare(b.openedAt ?? "") || (a.number ?? 0) - (b.number ?? 0)), [votes]);
   const organs = useMemo(() => [...new Set(closed.map((v) => v.scopeLabel).filter((x): x is string => !!x))], [closed]);
   const [organ, setOrgan] = useState("");
@@ -20,7 +23,7 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, onClo
   const [order, setOrder] = useState<"time" | "agenda">("time");
   const [variant, setVariant] = useState<"full" | "short">("full");
   const [participation, setParticipation] = useState(true);
-  const visible = closed.filter(inOrgan);
+  const visible = closed.filter(inOrgan).filter((v) => !sitting || sittingAt(sittings, v.openedAt) === Number(sitting));
   const chosen = visible.filter((v) => sel.has(v.id));
   const itemLabel = (id: string | null) => {
     const a = agenda.find((x) => x.id === id);
@@ -30,6 +33,7 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, onClo
     const q = new URLSearchParams({ order, variant, format });
     if (participation) q.set("participation", "1");
     if (organ) q.set("organ", organ);
+    if (sitting) q.set("czesc", sitting);
     if (chosen.length !== visible.length) q.set("ids", chosen.map((v) => v.id).join(","));
     return `/api/meetings/${meetingId}/votes-report?${q}`;
   };
@@ -69,6 +73,15 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, onClo
                     <option value="short">skrócony</option>
                   </select>
                 </div>
+                {started.length > 1 && (
+                  <div className="col-12 col-md-4">
+                    <label className="form-label" htmlFor="vr-sit">Część posiedzenia</label>
+                    <select id="vr-sit" className="form-select" value={sitting} onChange={(e) => setSitting(e.target.value)}>
+                      <option value="">Całe posiedzenie</option>
+                      {started.map((x) => <option key={x.seq} value={x.seq}>Część {x.seq} ({new Date(x.startedAt!).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" })})</option>)}
+                    </select>
+                  </div>
+                )}
                 <div className="col-12">
                   <label className="form-check mb-0"><input type="checkbox" className="form-check-input" checked={participation} onChange={(e) => setParticipation(e.target.checked)} /> <span className="form-check-label">Zestawienie udziału w głosowaniach jawnych</span></label>
                 </div>

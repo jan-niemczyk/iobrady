@@ -99,7 +99,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   // "Otwórz" (migawka składu, numer, blokada posiedzenia - BR-3). Szybka kontrola przed utworzeniem:
   if (d.openImmediately) {
     if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(meeting.status))
-      return new NextResponse("Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu.", { status: 400 });
+      return new NextResponse("Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu (odroczone: po rozpoczęciu kolejnej części).", { status: 400 });
     const otherOpen = await prisma.vote.findFirst({ where: { meetingId, status: VoteStatus.OPEN }, select: { id: true } });
     if (otherOpen)
       return new NextResponse("Nie można otworzyć - inne głosowanie jest aktywne", { status: 400 });

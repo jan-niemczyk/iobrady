@@ -11,7 +11,7 @@ export const MEETING_STATUS_LABEL: Record<MeetingStatus, string> = {
   PREPARED: "Przygotowane",
   OPEN: "Otwarte",
   IN_PROGRESS: "W toku",
-  PAUSED: "Przerwane",
+  PAUSED: "Odroczone",
   CLOSED: "Zakończone",
   ARCHIVED: "Zarchiwizowane",
   CANCELLED: "Anulowane",

@@ -12,7 +12,7 @@ import { IconCheck } from "@/components/ui/Icon";
 type JointView = { label: string; leadId?: string; items: { number: string | null; title: string }[] };
 
 interface DisplayData {
-  meeting: { id: string; name: string; displayNameOverride?: string | null; number: string; scheduledAt: string; status: string; agendaAutoMode?: string; autoOpenSpeakerList?: boolean };
+  meeting: { id: string; name: string; displayNameOverride?: string | null; number: string; scheduledAt: string; status: string; continuationAt?: string | null; agendaAutoMode?: string; autoOpenSpeakerList?: boolean };
   organization: string;
   presentation: { font: string; headerColor: string; logoUrl: string | null; logoLightUrl?: string | null; overtimeSound: boolean };
   board?: { visible: boolean; backgroundUrl: string | null; logoUrl: string | null; text: string; overlayOpacity: number; font?: string | null; color?: string | null };
@@ -158,7 +158,7 @@ export function DisplayClient({ meetingId, bare }: { meetingId: string; bare?: b
   if (!bare && data.pinDisplay) view = "pin";
   else if (mode === "BLANK") view = "blank";
   else if (mode === "MESSAGE") view = "message";
-  else if (mode === "BREAK") view = "break";
+  else if (mode === "BREAK" || data.meeting.status === "PAUSED") view = "break";
   else if (mode === "PINNED_AGENDA") view = "agenda";
   // PINNED_VOTE tylko gdy jest co pokazać; po odpięciu (zamknięciu komunikatu) spadamy do AUTO poniżej.
   else if (mode === "PINNED_VOTE" && data.pinnedVote) view = "vote-results";
@@ -288,7 +288,8 @@ export function DisplayClient({ meetingId, bare }: { meetingId: string; bare?: b
         )}
         {view === "break" && (
           <BreakView
-            breakUntil={data.display.breakUntil ?? null}
+            breakUntil={data.meeting.status === "PAUSED" ? null : data.display.breakUntil ?? null}
+            adjourned={data.meeting.status === "PAUSED" ? { at: data.meeting.continuationAt ?? null } : null}
             bare={bare}
             headerColor={pres.headerColor}
             logoUrl={pres.logoUrl}
@@ -1906,9 +1907,10 @@ function SpeakerListView({ list, speaker, soundEnabled }: { list: NonNullable<Di
 // Widok przerwy: pełny ekran w kolorze nagłówka, wyśrodkowany herb, nazwa organu,
 // nazwa posiedzenia, „Przerwa w obradach", licznik odliczający i aktualny zegar.
 function BreakView({
-  breakUntil, bare, headerColor, logoUrl, logoLightUrl, organization, meetingName,
+  breakUntil, adjourned, bare, headerColor, logoUrl, logoLightUrl, organization, meetingName,
 }: {
   breakUntil: string | null;
+  adjourned?: { at: string | null } | null;
   bare?: boolean;
   headerColor?: string;
   logoUrl?: string | null;
@@ -1967,8 +1969,13 @@ function BreakView({
         </div>
       )}
       <div style={{ fontSize: bare ? 34 : 52, fontWeight: 500, color: fg, marginTop: 28 }}>
-        Przerwa w obradach
+        {adjourned ? "Obrady odroczone" : "Przerwa w obradach"}
       </div>
+      {adjourned?.at && (
+        <div style={{ fontSize: bare ? 22 : 32, color: fgMuted, marginTop: 18 }}>
+          Kontynuacja: {new Date(adjourned.at).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Warsaw" })} r., godz. {new Date(adjourned.at).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw" })}
+        </div>
+      )}
       {countdown && (
         <div style={{ fontSize: bare ? 90 : 150, fontWeight: 700, fontVariantNumeric: "tabular-nums", lineHeight: 1, marginTop: 16, color: countdown.over ? (colored ? (dark ? "#FF8A8A" : C.no) : C.no) : fg }}>
           {countdown.text}

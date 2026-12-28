@@ -14,9 +14,12 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   if (meeting.status !== "PREPARED" && meeting.status !== "DRAFT")
     return new NextResponse("Posiedzenia w tym statusie nie można otworzyć", { status: 400 });
 
-  await prisma.meeting.update({
-    where: { id },
-    data: { status: "OPEN", openedAt: new Date() },
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.meeting.update({ where: { id }, data: { status: "OPEN", openedAt: now } });
+    // Część 1 posiedzenia (rozdz. 5); po cofnięciu do przygotowanego i ponownym otwarciu - od nowa.
+    await tx.meetingSitting.deleteMany({ where: { meetingId: id } });
+    await tx.meetingSitting.create({ data: { meetingId: id, seq: 1, plannedAt: meeting.scheduledAt, location: meeting.location, startedAt: now } });
   });
 
   await audit({

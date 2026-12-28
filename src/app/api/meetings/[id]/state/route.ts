@@ -6,6 +6,7 @@ import { evaluateQuorum } from "@/lib/quorum";
 import { voteBases } from "@/lib/voteBases";
 import { getOnlineUserIds, getOnlineGlobalIds } from "@/lib/events";
 import { NextResponse } from "next/server";
+import { sittingsOf } from "@/lib/sittings";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -57,6 +58,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     id: meeting.id, displayToken: await ensureDisplayToken(meeting.id), number: meeting.number, name: meeting.name, status: meeting.status,
     scheduledAt: meeting.scheduledAt.toISOString(),
     location: meeting.location ?? null,
+    sittings: await sittingsOf(meeting.id),
     nameInflected: meeting.nameInflected ?? null,
     locationInflected: meeting.locationInflected ?? null,
     publicOrigin: configuredOrigin(),

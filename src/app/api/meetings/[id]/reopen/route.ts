@@ -15,12 +15,11 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   if (m.status !== "CLOSED")
     return new NextResponse("Posiedzenie nie jest zamknięte - nie ma czego cofać", { status: 400 });
 
-  await prisma.meeting.update({
-    where: { id },
-    data: {
-      status: "IN_PROGRESS",
-      closedAt: null,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.meeting.update({ where: { id }, data: { status: "IN_PROGRESS", closedAt: null } });
+    // Cofnięcie zamknięcia: ostatnia część trwa dalej.
+    const last = await tx.meetingSitting.findFirst({ where: { meetingId: id }, orderBy: { seq: "desc" } });
+    if (last) await tx.meetingSitting.update({ where: { id: last.id }, data: { endedAt: null, endKind: null } });
   });
 
   await audit({

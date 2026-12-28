@@ -33,11 +33,13 @@ const LEGEND = [
 ];
 
 function meetingRows(r: MeetingAttendance, withNotes: boolean): Cell[][] {
-  const head = ["Lp.", "Nazwisko i imię", "Klub / koło", "Rola", "Status formalny", "Obecność (godziny)", "Spóźnienie", "Wcześniejsze wyjście", "Źródło danych", ...(withNotes ? ["Usprawiedliwienie", "Uwagi"] : [])];
+  const sit = r.sittings ?? [];
+  const SM: Record<string, string> = { PRESENT: "obecny", ABSENT: "nieobecny", NO_DATA: "brak danych" };
+  const head = ["Lp.", "Nazwisko i imię", "Klub / koło", "Rola", "Status formalny", "Obecność (godziny)", ...sit.map((x) => `Część ${x.seq} (${x.startedAt ? date(x.startedAt) : ""})`), "Spóźnienie", "Wcześniejsze wyjście", "Źródło danych", ...(withNotes ? ["Usprawiedliwienie", "Uwagi"] : [])];
   const rows: Cell[][] = [head];
   r.people.forEach((p, i) => rows.push([
     i + 1, `${p.lastName} ${p.firstName}`, p.club ?? "", p.kind === "VOTING" ? "z prawem głosu" : "bez prawa głosu",
-    statusText(p), intervalsText(p), p.status === "PRESENT" ? yesNo(p.late, p.lateMinutes) : "-", p.status === "PRESENT" ? yesNo(p.earlyLeave, p.earlyMinutes) : "-",
+    statusText(p), intervalsText(p), ...sit.map((x) => { const v = p.perSitting?.find((y) => y.seq === x.seq); return v ? SM[v.status] : "-"; }), p.status === "PRESENT" ? yesNo(p.late, p.lateMinutes) : "-", p.status === "PRESENT" ? yesNo(p.earlyLeave, p.earlyMinutes) : "-",
     p.sources.map((s) => SOURCE_LABEL[s] ?? s).join(", "),
     ...(withNotes ? [p.excused ? "tak" : "", p.note ?? ""] : []),
   ]));
@@ -47,9 +49,10 @@ function meetingRows(r: MeetingAttendance, withNotes: boolean): Cell[][] {
 function meetingHeader(r: MeetingAttendance, org: string): string[] {
   return [
     org,
-    `Lista obecności - posiedzenie nr ${r.meeting.number}`,
+    `Lista obecności - posiedzenie nr ${r.meeting.number}${r.sitting ? `, część ${r.sitting.seq}` : ""}`,
     `${r.meeting.name}, ${date(r.meeting.scheduledAt)}`,
-    `Otwarcie: ${r.meeting.openedAt ? `${date(r.meeting.openedAt)} ${time(r.meeting.openedAt)}` : "brak danych"}; zamknięcie: ${r.meeting.closedAt ? `${date(r.meeting.closedAt)} ${time(r.meeting.closedAt)}` : r.meeting.provisional ? "posiedzenie trwa (wynik roboczy)" : "brak danych"}`,
+    `${r.sitting ? "Rozpoczęcie części" : "Otwarcie"}: ${r.meeting.openedAt ? `${date(r.meeting.openedAt)} ${time(r.meeting.openedAt)}` : "brak danych"}; ${r.sitting ? (r.sitting.endKind === "ADJOURNED" ? "odroczenie" : "zakończenie") : "zamknięcie"}: ${r.meeting.closedAt ? `${date(r.meeting.closedAt)} ${time(r.meeting.closedAt)}` : r.meeting.provisional ? "posiedzenie trwa (wynik roboczy)" : "brak danych"}`,
+    ...(r.sittings ? [`Posiedzenie w ${r.sittings.length} częściach: ${r.sittings.map((x) => `część ${x.seq} ${x.startedAt ? `${date(x.startedAt)} ${time(x.startedAt)}` : ""}${x.endedAt ? `-${time(x.endedAt)}` : ""}`).join("; ")}.`] : []),
     `Tolerancja: spóźnienie ${r.toleranceLate} min, wcześniejsze wyjście ${r.toleranceEarly} min. Wygenerowano: ${stamp()} (czas polski).`,
     `Uprawnieni: ${r.counts.eligible}; obecni: ${r.counts.present}; nieobecni: ${r.counts.absent}; brak danych: ${r.counts.noData}; spóźnienia: ${r.counts.late}; wcześniejsze wyjścia: ${r.counts.early}.`,
   ];

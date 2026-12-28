@@ -10,7 +10,9 @@ import { IconArrowLeft, IconChevronDown, IconChevronRight, IconDownload } from "
 const TZ = "Europe/Warsaw";
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", timeZone: TZ }) : "");
 const dt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: TZ }) : "");
-const SOURCE: Record<string, string> = { SELF: "potwierdzenie przez radnego", OPERATOR: "decyzja operatora", CHECK: "sprawdzenie obecności", QUORUM: "głosowanie kworum", CORRECTION: "korekta" };
+const SOURCE: Record<string, string> = { SELF: "potwierdzenie przez radnego", OPERATOR: "decyzja operatora", CHECK: "sprawdzenie obecności", QUORUM: "głosowanie kworum", CORRECTION: "korekta", SITTING: "odroczenie posiedzenia" };
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", timeZone: TZ }) : "");
+const SIT_MARK: Record<string, string> = { PRESENT: "obecny", ABSENT: "nieobecny", NO_DATA: "brak danych" };
 
 function StatusBadge({ p }: { p: PersonResult }) {
   if (p.status === "PRESENT") return <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle">Obecny{p.partial ? " (część)" : ""}</span>;
@@ -20,17 +22,18 @@ function StatusBadge({ p }: { p: PersonResult }) {
 const flag = (v: boolean | null, min: number | null) => (v === null ? <span className="text-body-secondary small">nie ustalono</span> : v ? <span>tak, {min} min</span> : <span className="text-body-secondary">nie</span>);
 
 /** Lista obecności posiedzenia: status formalny, przedziały, spóźnienia i wyjścia, historia i korekty. */
-export function MeetingAttendanceClient({ initial }: { initial: MeetingAttendance }) {
+export function MeetingAttendanceClient({ initial, sittings = [], sitting = null }: { initial: MeetingAttendance; sittings?: NonNullable<MeetingAttendance["sittings"]>; sitting?: number | null }) {
   const [r, setR] = useState(initial);
   const [open, setOpen] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [withNotes, setWithNotes] = useState(false);
 
   async function reload() {
-    const res = await fetch(`/api/meetings/${r.meeting.id}/attendance-report`, { cache: "no-store" });
+    const res = await fetch(`/api/meetings/${r.meeting.id}/attendance-report${sitting ? `?czesc=${sitting}` : ""}`, { cache: "no-store" });
     if (res.ok) setR(await res.json());
   }
-  const exp = (f: string) => `/api/meetings/${r.meeting.id}/attendance-report/export?format=${f}${withNotes ? "&uwagi=1" : ""}`;
+  const exp = (f: string) => `/api/meetings/${r.meeting.id}/attendance-report/export?format=${f}${withNotes ? "&uwagi=1" : ""}${sitting ? `&czesc=${sitting}` : ""}`;
+  const multi = !sitting && sittings.length > 1;
 
   const table = (rows: PersonResult[], guests = false) => (
     <div className="table-responsive">
@@ -42,6 +45,7 @@ export function MeetingAttendanceClient({ initial }: { initial: MeetingAttendanc
             <th>{guests ? "Rola" : "Rola / klub"}</th>
             <th>Status formalny</th>
             <th>Obecność (godziny)</th>
+            {multi && !guests && sittings.map((x) => <th key={x.seq} className="text-nowrap">Cz. {x.seq}<div className="small fw-normal text-body-secondary">{day(x.startedAt)}</div></th>)}
             {!guests && <th>Spóźnienie</th>}
             {!guests && <th>Wcześniejsze wyjście</th>}
             <th>Źródło</th>
@@ -63,6 +67,7 @@ export function MeetingAttendanceClient({ initial }: { initial: MeetingAttendanc
                   <td className="small">{guests ? "gość" : p.kind === "VOTING" ? "z prawem głosu" : "bez prawa głosu"}{p.club ? `, ${p.club}` : ""}</td>
                   <td><StatusBadge p={p} />{p.quality === "PARTIAL" && <div className="small text-body-secondary">dane częściowe</div>}</td>
                   <td className="small">{p.quality === "FULL" ? p.intervals.map((i) => `${time(i.from)}-${i.to ? time(i.to) : "…"}`).join(", ") || "-" : p.quality === "PARTIAL" ? "godziny nieznane" : "-"}</td>
+                  {multi && !guests && sittings.map((x) => { const v = p.perSitting?.find((y) => y.seq === x.seq); return <td key={x.seq} className="small">{v ? SIT_MARK[v.status] : "-"}{v?.late ? ", spóźn." : ""}{v?.earlyLeave ? ", wyjście" : ""}</td>; })}
                   {!guests && <td className="small">{p.status === "PRESENT" ? flag(p.late, p.lateMinutes) : <span className="text-body-secondary">-</span>}</td>}
                   {!guests && <td className="small">{p.status === "PRESENT" ? flag(p.earlyLeave, p.earlyMinutes) : <span className="text-body-secondary">-</span>}</td>}
                   <td className="small">{p.sources.map((s) => SOURCE[s] ?? s).join(", ") || <span className="text-body-secondary">-</span>}</td>
@@ -70,7 +75,7 @@ export function MeetingAttendanceClient({ initial }: { initial: MeetingAttendanc
                 {isOpen && (
                   <tr id={`att-${p.userId}`}>
                     <td />
-                    <td colSpan={guests ? 5 : 7} className="bg-body-tertiary">
+                    <td colSpan={guests ? 5 : 7 + (multi ? sittings.length : 0)} className="bg-body-tertiary">
                       <PersonDetails meetingId={r.meeting.id} p={p} pending={pending} onDone={() => start(reload)} />
                     </td>
                   </tr>
@@ -87,9 +92,15 @@ export function MeetingAttendanceClient({ initial }: { initial: MeetingAttendanc
     <PageContainer size="xl">
       <PageHeader
         kicker={<Link href={`/meetings/${r.meeting.id}`} className="d-inline-flex align-items-center gap-1"><IconArrowLeft size={14} /> Posiedzenie nr {r.meeting.number}</Link>}
-        title="Lista obecności"
+        title={sitting ? `Lista obecności: część ${sitting}` : "Lista obecności"}
         description={<>{r.meeting.name}. Otwarcie: {r.meeting.openedAt ? dt(r.meeting.openedAt) : "brak danych"}; zamknięcie: {r.meeting.closedAt ? dt(r.meeting.closedAt) : r.meeting.provisional ? "posiedzenie trwa" : "brak danych"}. Tolerancja: spóźnienie {r.toleranceLate} min, wyjście {r.toleranceEarly} min (Ustawienia).</>}
         actions={<>
+          {sittings.length > 1 && (
+            <select className="form-select w-auto" aria-label="Część posiedzenia" value={sitting ?? ""} onChange={(e) => { window.location.href = `/meetings/${r.meeting.id}/attendance${e.target.value ? `?czesc=${e.target.value}` : ""}`; }}>
+              <option value="">Całe posiedzenie</option>
+              {sittings.map((x) => <option key={x.seq} value={x.seq}>Część {x.seq} ({day(x.startedAt)})</option>)}
+            </select>
+          )}
           <div className="form-check mb-0 me-2">
             <input className="form-check-input" type="checkbox" id="att-notes" checked={withNotes} onChange={(e) => setWithNotes(e.target.checked)} />
             <label className="form-check-label small" htmlFor="att-notes">Eksport z usprawiedliwieniami i uwagami</label>

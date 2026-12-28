@@ -30,6 +30,12 @@ type Node =
   | { k: "spis"; rows: SpisRow[] };
 
 const TZ = "Europe/Warsaw";
+const isoDayText = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric", timeZone: TZ });
+const hm = (iso: string) => new Date(iso).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+type Sit = { seq: number; startedAt: string | null; endedAt: string | null; endKind: string | null; note: string | null };
+/** Części posiedzenia, gdy więcej niż jedna (dane starszych protokołów ich nie mają). */
+const sitsOf = (d: Data): Sit[] => { const s = (d as { sittings?: Sit[] }).sittings ?? []; return s.length > 1 ? s : []; };
+const sitText = (x: Sit) => `${x.startedAt ? `${isoDayText(x.startedAt)} r., godz. ${hm(x.startedAt)}${x.endedAt ? ` - ${hm(x.endedAt)}` : ""}` : ""}`;
 const dayText = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric", timeZone: TZ });
 const ptLabel = (p: Point) => (p.unnumbered || !p.number.trim() ? p.title : `pkt ${p.number.replace(/\.$/, "")}`);
 const ptNum = (p: Point) => (p.unnumbered || !p.number.trim() ? "" : `${p.number.replace(/\.$/, "")}.`);
@@ -66,7 +72,8 @@ function voteLines(v: VoteB): { head: string; lines: string[] } {
 export function introDefault(d: Data, atts: AttachmentMeta[]): string {
   const att = atts.find((a) => a.kind === "GENERATED" && a.source === "ATTENDANCE");
   const present = d.attendance.present.length, all = present + d.attendance.absent.length;
-  const days = d.sittingDays.length > 1 ? ` Obrady odbyły się w dniach: ${d.sittingDays.map(dayText).join(", ")}.` : "";
+  const sits = sitsOf(d);
+  const days = sits.length ? ` Posiedzenie odbyło się w ${sits.length} częściach: ${sits.map((x) => `część ${x.seq} - ${sitText(x)}`).join("; ")}.` : d.sittingDays.length > 1 ? ` Obrady odbyły się w dniach: ${d.sittingDays.map(dayText).join(", ")}.` : "";
   const open = d.meetingOpenTime ? `Posiedzenie otwarto ${d.meetingOpenTime}.` : "";
   const obec = all ? ` Na ${all} uprawnionych obecnych było ${present}${att ? ` (lista obecności - załącznik nr ${att.number} do protokołu)` : ""}.` : "";
   const nb = d.attendance.absent.length ? ` Nieobecni: ${d.attendance.absent.map((a) => a.name).join(", ")}.` : "";
@@ -90,7 +97,7 @@ function buildNodes(m: ProtocolModel, o: Opts, spis: SpisRow[]): Node[] {
   const { data: d, texts: t, attachments: atts } = m;
   const votesRep = atts.find((a) => a.kind === "GENERATED" && a.source === "VOTES_REPORT");
   const nodes: Node[] = [];
-  const when = [d.sittingDays.length > 1 ? d.sittingDays.map(dayText).join(", ") : d.dateText, d.location ?? ""].filter(Boolean).join(", ");
+  const when = [sitsOf(d).length ? sitsOf(d).map((x) => (x.startedAt ? isoDayText(x.startedAt) : "")).filter((x, i, a) => x && a.indexOf(x) === i).join(", ") : d.sittingDays.length > 1 ? d.sittingDays.map(dayText).join(", ") : d.dateText, d.location ?? ""].filter(Boolean).join(", ");
   nodes.push({ k: "head", org: d.organization, title: `Protokół${d.meetingNumber ? ` nr ${d.meetingNumber}` : ""}`, ref: d.meetingName, when });
   if (m.version) nodes.push({ k: "p", text: `Wersja zatwierdzona nr ${m.version.number} z ${new Date(m.version.approvedAt).toLocaleDateString("pl-PL", { timeZone: TZ })}.`, small: true });
   const intro = t.intro?.trim() ? withRefs(t.intro, atts) : introDefault(d, atts);
@@ -102,11 +109,24 @@ function buildNodes(m: ProtocolModel, o: Opts, spis: SpisRow[]): Node[] {
   nodes.push({ k: "h", level: 2, text: "Przebieg obrad" });
   const dayOf = new Map(d.agendaTimes.map((a) => [a.id, a.startedAt ? new Date(a.startedAt).toLocaleDateString("sv-SE", { timeZone: TZ }) : null]));
   let curDay: string | null = null;
+  const sits = sitsOf(d);
+  const startOf = new Map(d.agendaTimes.map((a) => [a.id, a.startedAt]));
+  const sitOf = (iso: string | null | undefined) => { if (!iso) return null; const t = new Date(iso).getTime(); let r: Sit | null = null; for (const x of sits) if (x.startedAt && new Date(x.startedAt).getTime() <= t) r = x; return r ?? sits[0] ?? null; };
+  let curSit: Sit | null = null;
+  const openSit = (x: Sit) => {
+    if (curSit && curSit.endKind === "ADJOURNED" && curSit.endedAt) nodes.push({ k: "p", text: `Obrady odroczono ${isoDayText(curSit.endedAt)} r. o godz. ${hm(curSit.endedAt)}${curSit.note ? ` (${curSit.note})` : ""}.` });
+    nodes.push({ k: "h", level: 2, text: `Część ${x.seq} - ${sitText(x)}` });
+    curSit = x;
+  };
+  if (sits.length) openSit(sits[0]);
   const attsFor = (id: string) => atts.filter((a) => a.agendaItemIds.includes(id));
   const attRef = (a: AttachmentMeta) => `załącznik nr ${a.number} do protokołu${o.recipient && a.confidential ? "" : ` (${a.title})`}`;
 
   const entryNodes = (entries: Entry[]) => {
     for (const e of entries) {
+      // Punkt kontynuowany w kolejnej części: nagłówek części przed czynnością, która w niej nastąpiła.
+      const es = sits.length ? sitOf((e as { at?: string | null }).at) : null;
+      if (es && curSit && (e as { at?: string | null }).at && es.seq > (curSit as Sit).seq) openSit(es);
       if (e.kind === "motion") { nodes.push({ k: "lp", label: "Wniosek formalny: ", text: `${e.name}${e.time ? ` (${e.time})` : ""}`, small: true }); continue; }
       const { head, lines } = voteLines(e.vote);
       if (votesRep && !e.vote.secret) lines.push(`Wykaz imienny - załącznik nr ${votesRep.number} do protokołu.`);
@@ -125,7 +145,9 @@ function buildNodes(m: ProtocolModel, o: Opts, spis: SpisRow[]): Node[] {
     }
     const p = b.point;
     const day = dayOf.get(p.id) ?? null;
-    if (d.sittingDays.length > 1 && day && day !== curDay) { nodes.push({ k: "h", level: 2, text: `Obrady w dniu ${dayText(day)}` }); curDay = day; }
+    const ps = sits.length ? sitOf(startOf.get(p.id)) : null;
+    if (ps && curSit && ps.seq > (curSit as Sit).seq) openSit(ps);
+    if (!sits.length && d.sittingDays.length > 1 && day && day !== curDay) { nodes.push({ k: "h", level: 2, text: `Obrady w dniu ${dayText(day)}` }); curDay = day; }
     nodes.push({ k: "h", level: 3, text: ptNum(p) ? `Ad ${ptNum(p)} ${p.title}` : p.title });
     const meta = [p.draftNumber ? `Projekt uchwały nr ${p.draftNumber}.` : "", p.presenter ? `Referuje: ${p.presenter}.` : "", p.openTime ? `Godz. ${p.openTime}${p.closeTime ? ` - ${p.closeTime}` : ""}.` : ""].filter(Boolean).join(" ");
     if (meta) nodes.push({ k: "p", text: meta, small: true });

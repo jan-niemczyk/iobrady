@@ -20,7 +20,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
   if (vote.status !== VoteStatus.READY && vote.status !== VoteStatus.DRAFT)
     return { ok: false, status: 400, message: `Nie można otworzyć - głosowanie w statusie ${vote.status}` };
   if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(vote.meeting.status))
-    return { ok: false, status: 400, message: "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu." };
+    return { ok: false, status: 400, message: "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu (odroczone: po rozpoczęciu kolejnej części)." };
 
   // Kontrola konfiguracji (zakres grup, uprawnieni): błąd blokuje otwarcie (rozdz. 3).
   const check = await checkVoteScope(vote.id);
@@ -59,7 +59,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
     await lockMeetingRow(tx, vote.meetingId);
     const m = await tx.meeting.findUnique({ where: { id: vote.meetingId }, select: { status: true } });
     if (!m || !(VOTING_MEETING_STATUSES as readonly string[]).includes(m.status))
-      throw new HttpError(400, "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu.");
+      throw new HttpError(400, "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu (odroczone: po rozpoczęciu kolejnej części).");
     // Równolegle mogą trwać wyłącznie głosowania jednej partii (jednoczesne głosowania komisji).
     const other = await tx.vote.findFirst({
       where: { meetingId: vote.meetingId, status: VoteStatus.OPEN, NOT: { id: vote.id }, ...(vote.batchId ? { OR: [{ batchId: null }, { batchId: { not: vote.batchId } }] } : {}) },

@@ -12,6 +12,7 @@ import { comparePl } from "@/lib/sortPl";
  * Tajne: wyłącznie dane zbiorcze (bez przypisania wyboru do osoby).
  */
 
+import { sittingAt, sittingsOf } from "@/lib/sittings";
 export interface VotesReportOptions {
   /** Wybrane głosowania (puste - wszystkie zamknięte). */
   voteIds?: string[];
@@ -23,6 +24,8 @@ export interface VotesReportOptions {
   participation?: boolean;
   /** Organ: "main" (organ posiedzenia) albo oznaczenie organu głosowania (scopeLabel). */
   organ?: string | null;
+  /** Tylko głosowania jednej części posiedzenia (rozdz. 5). */
+  sitting?: number | null;
 }
 
 export interface NameGroup { label: string; names: string[] }
@@ -94,6 +97,16 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
 
   let votes = meeting.votes;
   if (opts.voteIds?.length) { const set = new Set(opts.voteIds); votes = votes.filter((v) => set.has(v.id)); }
+  let dateText = formatPlDate(meeting.scheduledAt) ?? "";
+  const sittings = await sittingsOf(meetingId);
+  if (opts.sitting != null) {
+    const one = sittings.find((x) => x.seq === opts.sitting && x.startedAt);
+    if (!one) return null;
+    votes = votes.filter((v) => sittingAt(sittings, v.openedAt ?? v.closedAt) === one.seq);
+    dateText = `część ${one.seq}, ${formatPlDate(new Date(one.startedAt!)) ?? ""}`;
+  } else if (sittings.filter((x) => x.startedAt).length > 1) {
+    dateText = sittings.filter((x) => x.startedAt).map((x) => formatPlDate(new Date(x.startedAt!)) ?? "").join(", ");
+  }
   if (opts.organ) votes = votes.filter((v) => (opts.organ === "main" ? !v.scopeLabel : v.scopeLabel === opts.organ));
   const t = (v: (typeof votes)[number]) => (v.openedAt ?? v.closedAt ?? v.createdAt).getTime();
   votes.sort(opts.order === "agenda"
@@ -224,7 +237,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     organization,
     meetingName: meeting.name,
     meetingNumber: meeting.number,
-    dateText: formatPlDate(meeting.scheduledAt) ?? "",
+    dateText,
     variant,
     votes: out,
     participation: [...participation.entries()].map(([organ, m]) => ({

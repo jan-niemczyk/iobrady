@@ -31,6 +31,10 @@ export async function noticeValues(meetingId: string, content: NoticeContent): P
   ]);
   if (!m) return {};
   const num = meetingNumberValue(m.number);
+  // Kontynuacja odroczonego posiedzenia: zaplanowana część, a gdy już się rozpoczęła - ostatnia (rozdz. 5).
+  const sits = await prisma.meetingSitting.findMany({ where: { meetingId }, orderBy: { seq: "asc" } });
+  const cont = sits.find((x) => !x.startedAt && x.seq > 1) ?? [...sits].reverse().find((x) => x.seq > 1) ?? null;
+  const contAt = cont ? cont.startedAt ?? cont.plannedAt : null;
   const letter = content.letterDate && /^\d{4}-\d{2}-\d{2}$/.test(content.letterDate) ? new Date(`${content.letterDate}T12:00:00Z`) : null;
   return {
     organ: m.orgUnits.length ? m.orgUnits.map((o) => o.orgUnit.name).join(", ") : (s?.organizationName ?? ""),
@@ -48,6 +52,10 @@ export async function noticeValues(meetingId: string, content: NoticeContent): P
     podpisujacy: content.signer,
     data_pisma: letter ? plDate(letter) : "",
     miejscowosc: content.place,
+    data_kontynuacji: contAt ? plDate(contAt) : "",
+    godzina_kontynuacji: contAt ? plTime(contAt) : "",
+    miejsce_kontynuacji: cont ? (cont.location ?? m.location ?? "") : "",
+    numer_czesci: cont ? String(cont.seq) : "",
   };
 }
 

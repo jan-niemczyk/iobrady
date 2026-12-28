@@ -46,6 +46,12 @@ export async function loadParticipantMeeting(userId: string, meetingId: string) 
     scheduledAt: meeting.scheduledAt.toISOString(),
     location: meeting.location,
     status: meeting.status,
+    // Kolejna część odroczonego posiedzenia (rozdz. 5).
+    continuation: await (async () => {
+      if (meeting.status !== "PAUSED") return null;
+      const n = await prisma.meetingSitting.findFirst({ where: { meetingId: meeting.id, startedAt: null }, orderBy: { seq: "asc" }, select: { seq: true, plannedAt: true, location: true } });
+      return n ? { seq: n.seq, at: n.plannedAt?.toISOString() ?? null, location: n.location } : null;
+    })(),
     live, ended,
     publicEnabled: meeting.publicEnabled,
     currentAgendaItemId: live ? meeting.currentAgendaItemId : null,

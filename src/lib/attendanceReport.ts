@@ -16,6 +16,8 @@ import { comparePl } from "@/lib/sortPl";
  * - goście są w osobnej sekcji i nie wpływają na liczby uprawnionych ani frekwencję.
  */
 
+import { sittingsOf, windows, type SittingView } from "@/lib/sittings";
+
 export type FormalStatus = "PRESENT" | "ABSENT" | "NO_DATA";
 export type DataQuality = "FULL" | "PARTIAL" | "NONE";
 
@@ -46,6 +48,8 @@ export interface PersonResult {
   history: { id: string; present: boolean; at: string; source: string; reason: string | null; superseded: boolean; by: string | null }[];
   excused?: boolean;
   note?: string | null;
+  /** Posiedzenie w kilku częściach (rozdz. 5): stan w każdej części. */
+  perSitting?: { seq: number; status: FormalStatus; late: boolean | null; earlyLeave: boolean | null }[];
 }
 
 export interface MeetingAttendance {
@@ -56,6 +60,9 @@ export interface MeetingAttendance {
   guests: PersonResult[];
   counts: { eligible: number; present: number; absent: number; noData: number; late: number; early: number };
   basisNotes: string[];
+  /** Części posiedzenia, gdy więcej niż jedna; `sitting` - raport tylko jednej części. */
+  sittings?: SittingView[];
+  sitting?: SittingView | null;
 }
 
 export const SOURCE_LABEL: Record<string, string> = {
@@ -64,6 +71,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   CHECK: "sprawdzenie obecności",
   QUORUM: "głosowanie kworum",
   CORRECTION: "korekta",
+  SITTING: "odroczenie posiedzenia",
 };
 
 const minutes = (ms: number) => Math.round(ms / 60_000);
@@ -128,7 +136,7 @@ function computePerson(opts: {
 }
 
 /** Raport obecności jednego posiedzenia. `withNotes` - uwagi i usprawiedliwienia (tylko operator). */
-export async function meetingAttendance(meetingId: string, opts: { withNotes?: boolean } = {}): Promise<MeetingAttendance | null> {
+export async function meetingAttendance(meetingId: string, opts: { withNotes?: boolean; sitting?: number } = {}): Promise<MeetingAttendance | null> {
   const [m, settings] = await Promise.all([
     prisma.meeting.findUnique({
       where: { id: meetingId },
@@ -141,6 +149,11 @@ export async function meetingAttendance(meetingId: string, opts: { withNotes?: b
     prisma.settings.findUnique({ where: { id: "singleton" }, select: { attendanceLateToleranceMin: true, attendanceEarlyToleranceMin: true } }),
   ]);
   if (!m) return null;
+  const sittings = await sittingsOf(meetingId);
+  const started = sittings.filter((x) => x.startedAt);
+  const win = windows(sittings);
+  const only = opts.sitting != null ? started.find((x) => x.seq === opts.sitting) ?? null : null;
+  if (opts.sitting != null && !only) return null;
   const tolLate = settings?.attendanceLateToleranceMin ?? 10;
   const tolEarly = settings?.attendanceEarlyToleranceMin ?? 10;
   const live = m.status === "OPEN" || m.status === "IN_PROGRESS" || m.status === "PAUSED";
@@ -152,10 +165,47 @@ export async function meetingAttendance(meetingId: string, opts: { withNotes?: b
   const recName = new Map(recorders.map((u) => [u.id, `${u.firstName} ${u.lastName}`]));
   const notes = new Map((opts.withNotes ? (m as unknown as { attendanceNotes: { userId: string; excused: boolean; note: string | null }[] }).attendanceNotes : []).map((n) => [n.userId, n]));
 
+  // Wynik w jednej części: zdarzenia z jej okna, godziny części jako otwarcie i zamknięcie.
+  const inSitting = (events: AttEvent[], seq: number, currentStatus: "PRESENT" | "ABSENT" | null) => {
+    const w = win.find((x) => x.seq === seq)!;
+    const sv = started.find((x) => x.seq === seq)!;
+    const ev = events.filter((e) => e.at.getTime() >= w.from && e.at.getTime() < w.to);
+    const validEv = ev.filter((e) => !e.supersededAt);
+    const first = validEv.length ? new Date(Math.min(...validEv.map((e) => e.at.getTime()))) : null;
+    const sLive = !sv.endedAt && live;
+    return computePerson({
+      events: ev, currentStatus: sLive ? currentStatus : null,
+      openedAt: new Date(sv.startedAt!), closedAt: sv.endedAt ? new Date(sv.endedAt) : null, firstDeterminationAt: first, live: sLive, tolLateMin: tolLate, tolEarlyMin: tolEarly,
+    });
+  };
+  const multi = started.length > 1;
+
   const results: PersonResult[] = m.participants.map((p) => {
     const events = byUser.get(p.userId) ?? [];
-    const r = computePerson({
-      events, currentStatus: (p.attendance?.status as "PRESENT" | "ABSENT" | undefined) ?? null,
+    const curStatus = (p.attendance?.status as "PRESENT" | "ABSENT" | undefined) ?? null;
+    let perSitting: PersonResult["perSitting"];
+    let r: ReturnType<typeof computePerson>;
+    if (only) r = inSitting(events, only.seq, curStatus);
+    else if (multi) {
+      const parts = started.map((x) => ({ seq: x.seq, r: inSitting(events, x.seq, curStatus) }));
+      perSitting = parts.map((x) => ({ seq: x.seq, status: x.r.status, late: x.r.late, earlyLeave: x.r.earlyLeave }));
+      const pres = parts.filter((x) => x.r.status === "PRESENT");
+      const firstP = pres[0]?.r, lastP = pres[pres.length - 1]?.r;
+      const sum = (k: "presentMinutes") => parts.some((x) => x.r[k] != null) ? parts.reduce((a, x) => a + (x.r[k] ?? 0), 0) : null;
+      r = {
+        status: pres.length ? "PRESENT" : parts.every((x) => x.r.status === "NO_DATA") ? "NO_DATA" : "ABSENT",
+        quality: parts.every((x) => x.r.quality === "FULL") ? "FULL" : parts.every((x) => x.r.quality === "NONE") ? "NONE" : "PARTIAL",
+        late: firstP ? firstP.late : null, lateMinutes: firstP ? firstP.lateMinutes : null,
+        earlyLeave: lastP ? lastP.earlyLeave : null, earlyMinutes: lastP ? lastP.earlyMinutes : null,
+        // Nieobecność w jednej z części oznacza obecność przez część posiedzenia; przerwa między częściami - nie.
+        partial: pres.length > 0 && (pres.length < parts.length || parts.some((x) => x.r.partial)),
+        intervals: parts.flatMap((x) => x.r.intervals),
+        presentMinutes: sum("presentMinutes"),
+        firstIn: firstP?.firstIn ?? null, lastOut: lastP?.lastOut ?? null,
+        sources: [...new Set(parts.flatMap((x) => x.r.sources))],
+      };
+    } else r = computePerson({
+      events, currentStatus: curStatus,
       openedAt: m.openedAt, closedAt: m.closedAt, firstDeterminationAt, live, tolLateMin: tolLate, tolEarlyMin: tolEarly,
     });
     const n = notes.get(p.userId);
@@ -168,6 +218,7 @@ export async function meetingAttendance(meetingId: string, opts: { withNotes?: b
         id: e.id, present: e.present, at: e.at.toISOString(), source: e.source, reason: e.reason, superseded: !!e.supersededAt, by: e.recordedById ? (recName.get(e.recordedById) ?? null) : null,
       })),
       ...(opts.withNotes ? { excused: n?.excused ?? false, note: n?.note ?? null } : {}),
+      ...(perSitting ? { perSitting } : {}),
     };
   }).sort((a, b) => comparePl(a.lastName, b.lastName) || comparePl(a.firstName, b.firstName));
 
@@ -184,9 +235,11 @@ export async function meetingAttendance(meetingId: string, opts: { withNotes?: b
   return {
     meeting: {
       id: m.id, number: m.number, name: m.name, scheduledAt: m.scheduledAt.toISOString(),
-      openedAt: m.openedAt?.toISOString() ?? null, closedAt: m.closedAt?.toISOString() ?? null,
-      status: m.status, meetingType: m.meetingType, provisional: live,
+      openedAt: only ? only.startedAt : m.openedAt?.toISOString() ?? null, closedAt: only ? only.endedAt : m.closedAt?.toISOString() ?? null,
+      status: m.status, meetingType: m.meetingType, provisional: only ? !only.endedAt && live : live,
     },
+    ...(multi ? { sittings: started } : {}),
+    ...(only ? { sitting: only } : {}),
     toleranceLate: tolLate, toleranceEarly: tolEarly,
     people, guests,
     counts: {

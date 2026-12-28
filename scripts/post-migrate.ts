@@ -122,6 +122,16 @@ async function main() {
     UPDATE "AuditLog" SET description = regexp_replace(description, '\s*„[^”]*”', '', 'g')
     WHERE action = 'INFO_POST_CHANGED' AND description LIKE '%„%'`;
   if (infoScrubbed) console.log(`[migrate] Rejestr czynności: usunięte tytuły informacji z ${infoScrubbed} wpisów`);
+
+  // Części posiedzenia (rozdz. 5): posiedzenia otwarte przed ich wprowadzeniem mają jedną część
+  // z godzin otwarcia i zamknięcia. Idempotentne - tylko posiedzenia bez żadnej części.
+  const sittingsAdded = await prisma.$executeRaw`
+    INSERT INTO "MeetingSitting" (id, "meetingId", seq, "plannedAt", location, "startedAt", "endedAt", "endKind", "createdAt", "updatedAt")
+    SELECT 'sit_' || m.id, m.id, 1, m."scheduledAt", m.location, m."openedAt", m."closedAt",
+           CASE WHEN m."closedAt" IS NOT NULL THEN 'CLOSED' END, now(), now()
+    FROM "Meeting" m
+    WHERE m."openedAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "MeetingSitting" s WHERE s."meetingId" = m.id)`;
+  if (sittingsAdded) console.log(`[migrate] Części posiedzeń utworzone dla ${sittingsAdded} posiedzeń`);
 }
 
 main()

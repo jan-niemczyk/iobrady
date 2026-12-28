@@ -4,9 +4,12 @@ import { MeetingAttendanceClient } from "@/components/operator/MeetingAttendance
 
 export const dynamic = "force-dynamic";
 
-export default async function MeetingAttendancePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function MeetingAttendancePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ czesc?: string }> }) {
   const { id } = await params;
-  const r = await meetingAttendance(id, { withNotes: true });
+  const q = (await searchParams).czesc;
+  const sitting = q && /^\d{1,3}$/.test(q) ? Number(q) : undefined;
+  const r = await meetingAttendance(id, { withNotes: true, sitting });
   if (!r) notFound();
-  return <MeetingAttendanceClient initial={r} />;
+  const all = sitting ? (await meetingAttendance(id, { withNotes: false }))?.sittings : r.sittings;
+  return <MeetingAttendanceClient key={sitting ?? 0} initial={r} sittings={all ?? []} sitting={sitting ?? null} />;
 }

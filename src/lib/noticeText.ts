@@ -63,6 +63,10 @@ export const PLACEHOLDERS: { key: string; label: string }[] = [
   { key: "zwrot", label: "Zwrot grzecznościowy adresata" },
   { key: "data_pisma", label: "Data pisma" },
   { key: "miejscowosc", label: "Miejscowość" },
+  { key: "data_kontynuacji", label: "Kontynuacja odroczonego posiedzenia - data" },
+  { key: "godzina_kontynuacji", label: "Kontynuacja odroczonego posiedzenia - godzina" },
+  { key: "miejsce_kontynuacji", label: "Kontynuacja odroczonego posiedzenia - miejsce" },
+  { key: "numer_czesci", label: "Numer części posiedzenia (kontynuacji)" },
 ];
 /** Znaczniki obsługiwane, ale niepokazywane w wyborze (zgodność ze starszymi szablonami, wartości pomocnicze). */
 const HIDDEN_PLACEHOLDERS = ["podpisujacy", "numer_posiedzenia_surowy"];

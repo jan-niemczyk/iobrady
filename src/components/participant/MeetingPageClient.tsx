@@ -12,7 +12,7 @@ const TZ = "Europe/Warsaw";
 const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("pl-PL", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: TZ });
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
 const STATUS: Record<string, string> = {
-  DRAFT: "Projekt", PREPARED: "Przygotowane", OPEN: "Otwarte", IN_PROGRESS: "W toku", PAUSED: "Przerwa",
+  DRAFT: "Projekt", PREPARED: "Przygotowane", OPEN: "Otwarte", IN_PROGRESS: "W toku", PAUSED: "Odroczone",
   CLOSED: "Zakończone", ARCHIVED: "Zarchiwizowane", CANCELLED: "Anulowane",
 };
 
@@ -161,7 +161,13 @@ export function MeetingPageClient({ m, publicOrigin }: { m: ParticipantMeeting; 
           {m.live && <a className="pt-btn pt-btn-primary" href={`/session?m=${m.id}`}>Panel obrad i głosowania</a>}
           {m.live && m.currentAgendaItemId && <button type="button" className="pt-btn" onClick={goCurrent}>Przejdź do bieżącego punktu</button>}
           <PublicViewActions meetingId={m.id} published={m.publicEnabled} origin={publicOrigin} variant="app" />
+          {!m.ended && <a className="pt-btn" href={`/api/meetings/${m.id}/calendar`}>Dodaj do kalendarza</a>}
         </div>
+        {m.continuation && (
+          <p className="pt-mtg-cont" role="status">
+            Obrady odroczone. Kontynuacja (część {m.continuation.seq}): {m.continuation.at ? fmtDateTime(m.continuation.at) : "termin zostanie podany"}{m.continuation.location ? `, ${m.continuation.location}` : ""}.
+          </p>
+        )}
         {m.live && (
           <dl className="pt-mtg-me" aria-label="Twój udział">
             <div><dt>Prawo głosu</dt><dd>{m.me.excluded ? "Wyłączony z posiedzenia" : m.me.hasVotingRight ? "Tak" : m.me.isGuest ? "Gość - bez prawa głosu" : "Nie"}</dd></div>

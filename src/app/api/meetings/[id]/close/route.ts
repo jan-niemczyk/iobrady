@@ -3,8 +3,9 @@ import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
-import { lockMeetingRow, VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
+import { lockMeetingRow, LIVE_MEETING_STATUSES } from "@/lib/meetingLock";
 import { revokeUserSessions } from "@/lib/sessions";
+import { ensureSittings } from "@/lib/sittings";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -22,9 +23,21 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     if (openVote) return true;
     // Zakończ aktualnie otwarte (bieżące) punkty porządku obrad.
     await tx.agendaItem.updateMany({ where: { meetingId: id, status: "CURRENT" }, data: { status: "COMPLETED" } });
+    const now = new Date();
+    await ensureSittings(tx, id);
+    // Ostateczne zamknięcie: kończy trwającą część; po odroczeniu - ostatnia odbyta część staje się
+    // zamykającą, a niezrealizowany termin kontynuacji jest usuwany.
+    const cur = await tx.meetingSitting.findFirst({ where: { meetingId: id, startedAt: { not: null }, endedAt: null }, orderBy: { seq: "desc" } });
+    if (cur) await tx.meetingSitting.update({ where: { id: cur.id }, data: { endedAt: now, endKind: "CLOSED" } });
+    else {
+      await tx.meetingSitting.deleteMany({ where: { meetingId: id, startedAt: null } });
+      const last = await tx.meetingSitting.findFirst({ where: { meetingId: id }, orderBy: { seq: "desc" } });
+      if (last) await tx.meetingSitting.update({ where: { id: last.id }, data: { endKind: "CLOSED" } });
+    }
+    const lastEnd = cur ? now : (await tx.meetingSitting.findFirst({ where: { meetingId: id }, orderBy: { seq: "desc" } }))?.endedAt ?? now;
     await tx.meeting.update({
       where: { id },
-      data: { status: "CLOSED", closedAt: new Date(), currentAgendaItemId: null },
+      data: { status: "CLOSED", closedAt: lastEnd, currentAgendaItemId: null },
     });
     return false;
   });
@@ -50,7 +63,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     });
     for (const p of parts) {
       const elsewhere = await prisma.meetingParticipant.count({
-        where: { userId: p.userId, meetingId: { not: id }, meeting: { status: { in: [...VOTING_MEETING_STATUSES] } } },
+        where: { userId: p.userId, meetingId: { not: id }, meeting: { status: { in: [...LIVE_MEETING_STATUSES] } } },
       });
       if (elsewhere === 0) loggedOut += await revokeUserSessions(p.userId, "meeting_closed");
     }

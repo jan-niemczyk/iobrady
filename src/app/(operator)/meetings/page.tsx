@@ -11,7 +11,7 @@ export default async function MeetingsListPage({ searchParams }: { searchParams:
   const [meetings, units] = await Promise.all([
     prisma.meeting.findMany({
       where: grupa ? { orgUnits: { some: { orgUnitId: grupa } } } : undefined,
-      include: { _count: { select: { participants: true, votes: true } }, orgUnits: { select: { orgUnit: { select: { name: true, shortName: true } } } } },
+      include: { _count: { select: { participants: true, votes: true } }, orgUnits: { select: { orgUnit: { select: { name: true, shortName: true } } } }, sittings: { where: { startedAt: null }, select: { seq: true, plannedAt: true }, orderBy: { seq: "asc" }, take: 1 } },
       orderBy: { scheduledAt: "desc" },
       take: 200,
     }),
@@ -69,7 +69,7 @@ export default async function MeetingsListPage({ searchParams }: { searchParams:
                         <Link href={`/meetings/${m.id}`} className="fw-medium">{m.name}</Link>
                         {m.orgUnits.length > 0 && <div className="small text-body-secondary">{m.orgUnits.map((o) => o.orgUnit.shortName || o.orgUnit.name).join(", ")}</div>}
                       </td>
-                      <td className="num text-body-secondary text-nowrap">{formatDateTime(m.scheduledAt)}</td>
+                      <td className="num text-body-secondary text-nowrap">{formatDateTime(m.scheduledAt)}{m.status === "PAUSED" && m.sittings[0] && <div className="small">cz. {m.sittings[0].seq}: {m.sittings[0].plannedAt ? formatDateTime(m.sittings[0].plannedAt) : "termin nieustalony"}</div>}</td>
                       <td className="text-end num">{m._count.participants}</td>
                       <td className="text-end num">{m._count.votes}</td>
                       <td><span className="badge text-bg-light border">{MEETING_STATUS_LABEL[m.status]}</span></td>

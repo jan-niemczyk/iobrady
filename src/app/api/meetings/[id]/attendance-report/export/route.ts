@@ -15,10 +15,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const format = sp.get("format") ?? "pdf";
   const withNotes = sp.get("uwagi") === "1";
   if (!["pdf", "docx", "xlsx"].includes(format)) return new NextResponse("Nieobsługiwany format", { status: 400 });
-  const r = await meetingAttendance(id, { withNotes });
+  const sitting = /^\d{1,3}$/.test(sp.get("czesc") ?? "") ? Number(sp.get("czesc")) : undefined;
+  const r = await meetingAttendance(id, { withNotes, sitting });
   if (!r) return new NextResponse("Nie znaleziono posiedzenia", { status: 404 });
   const org = (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { organizationName: true } }))?.organizationName ?? "";
-  const base = `lista-obecnosci-${r.meeting.number}`.replace(/[^\p{L}\p{N}_-]+/gu, "-");
+  const base = `lista-obecnosci-${r.meeting.number}${sitting ? `-czesc-${sitting}` : ""}`.replace(/[^\p{L}\p{N}_-]+/gu, "-");
   try {
     if (format === "pdf") return fileResponse(await meetingAttendancePdf(r, org, withNotes), `${base}.pdf`, MIME.pdf);
     if (format === "docx") return fileResponse(await meetingAttendanceDocx(r, org, withNotes), `${base}.docx`, MIME.docx);

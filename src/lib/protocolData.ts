@@ -1,4 +1,5 @@
 import { DECISION_LABEL, opinionView } from "@/lib/registers";
+import { sittingsOf } from "@/lib/sittings";
 import { prisma } from "@/lib/db";
 import { groupOfItem, groupsOf } from "@/lib/jointLabel";
 import { comparePl } from "@/lib/sortPl";
@@ -158,8 +159,8 @@ export async function buildProtocolData(id: string) {
   }
   const voteBlock = voteBlockFactory;
   type PointEntry =
-    | { kind: "vote"; vote: ReturnType<typeof voteBlockFactory> }
-    | { kind: "motion"; name: string; time: string | null };
+    | { kind: "vote"; vote: ReturnType<typeof voteBlockFactory>; at?: string | null }
+    | { kind: "motion"; name: string; time: string | null; at?: string | null };
 
   // Czas odniesienia głosowania: kiedy się zaczęło (a nie kiedy się skończyło) - to on decyduje,
   // w którym punkcie porządku głosowanie "wydarzyło się" chronologicznie.
@@ -245,7 +246,8 @@ export async function buildProtocolData(id: string) {
       ...motions.map((m) => ({ kind: "motion" as const, name: m.name, time: m.time ? formatTime(m.time) : null, t: m.time?.getTime() ?? 0 })),
     ];
     entries.sort((a, b) => a.t - b.t);
-    return entries.map(({ t: _t, ...rest }) => rest);
+    // `at` - moment czynności: wyznacza część posiedzenia, gdy punkt rozpatrywano w kilku częściach.
+    return entries.map(({ t, ...rest }) => ({ ...rest, at: t > 0 ? new Date(t).toISOString() : null }));
   }
 
   // Dyskusja łączna: opis raz przy punkcie prowadzącym (z oznaczeniem punktów), przy pozostałych
@@ -337,6 +339,8 @@ export async function buildProtocolData(id: string) {
     agendaTimes: visibleAgenda.map((a) => ({ id: a.id, startedAt: a.startedAt?.toISOString() ?? null })),
     sittingDays: [...new Set([mtg.openedAt, mtg.closedAt, ...visibleAgenda.map((a) => a.startedAt), ...mtg.votes.map((v) => v.openedAt)]
       .filter((d): d is Date => !!d).map((d) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Warsaw" })))].sort(),
+    // Części posiedzenia (rozdz. 5) - od drugiej części protokół dzieli przebieg obrad na części.
+    sittings: (await sittingsOf(mtg.id)).filter((x) => x.startedAt).map((x) => ({ seq: x.seq, startedAt: x.startedAt, endedAt: x.endedAt, endKind: x.endKind, note: x.note })),
     voteTimes: mtg.votes.map((v) => v.openedAt?.toISOString() ?? null).filter((x): x is string => !!x),
     openedAt: mtg.openedAt?.toISOString() ?? null,
     closedAt: mtg.closedAt?.toISOString() ?? null,

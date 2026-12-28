@@ -288,6 +288,8 @@ async function buildDisplayPayload(meetingId: string) {
       number: m.number,
       scheduledAt: m.scheduledAt.toISOString(),
       status: m.status,
+      // Odroczone posiedzenie: termin kontynuacji (rozdz. 5).
+      continuationAt: m.status === "PAUSED" ? (await prisma.meetingSitting.findFirst({ where: { meetingId: m.id, startedAt: null }, orderBy: { seq: "asc" }, select: { plannedAt: true } }))?.plannedAt?.toISOString() ?? null : null,
       agendaAutoMode: m.agendaAutoDisplayMode,
       autoOpenSpeakerList: m.autoOpenSpeakerList,
     },

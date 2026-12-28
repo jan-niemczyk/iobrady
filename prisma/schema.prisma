@@ -221,6 +221,8 @@ enum AuditAction {
   INQUIRY_RIGHT_REVOKED // odebranie prawa składania interpelacji i zapytań
   INQUIRY_CHANGED // interpelacje i zapytania: czynności w sprawie i korespondencji
   RESOLUTION_REGISTER // rejestry projektów uchwał i uchwał, opinie komisji
+  MEETING_ADJOURNED // odroczenie dalszej części posiedzenia
+  MEETING_RESUMED // rozpoczęcie kolejnej części posiedzenia
   MEETING_TEMPLATE_CHANGED // szablon przebiegu posiedzenia: utworzenie, zmiana, usunięcie
   AGENDA_CHANGED // operacje zbiorcze, zdjęcie z porządku, zatwierdzenie nowej kolejności
   MEETING_COPIED // przeniesienie porządku, materiałów, ustawień lub głosowań z szablonu albo posiedzenia
@@ -579,6 +581,7 @@ model Meeting {
   protocol          MeetingProtocol?
   attendanceEvents  AttendanceEvent[]
   attendanceNotes   AttendanceNote[]
+  sittings          MeetingSitting[]
   notices           Notice[]
   inquiries         InquiryCase[]
   /// Miejsce posiedzenia (zawiadomienia, nagłówek strony radnego).
@@ -2029,4 +2032,28 @@ model ProtocolVersion {
   signedAt         DateTime?
 
   @@unique([protocolId, version])
+}
+
+/// Część posiedzenia (rozdz. 5). Jedno posiedzenie: jeden numer, wspólny porządek i ciągła numeracja
+/// głosowań; każda część ma własny termin, faktyczne godziny i obecność. Głosowania i punkty należą
+/// do części, w której je przeprowadzono (wynika z godzin).
+model MeetingSitting {
+  id        String    @id @default(cuid())
+  meetingId String
+  meeting   Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  /// Numer części: 1, 2, ...
+  seq       Int
+  /// Planowany termin (pierwsza część: termin posiedzenia; kolejne: termin kontynuacji).
+  plannedAt DateTime?
+  location  String?
+  startedAt DateTime?
+  endedAt   DateTime?
+  /// ADJOURNED - odroczenie dalszej części; CLOSED - zamknięcie posiedzenia.
+  endKind   String?
+  note      String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([meetingId, seq])
+  @@index([meetingId])
 }

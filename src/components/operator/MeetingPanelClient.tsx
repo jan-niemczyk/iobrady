@@ -1,5 +1,6 @@
 "use client";
 
+import type { SittingView } from "@/lib/sittingsView";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useHotkeys } from "@/lib/useHotkeys";
 import { screenUrl } from "@/lib/screenUrl";
@@ -93,6 +94,7 @@ export interface MeetingClientState {
   name: string;
   status: MeetingStatus;
   scheduledAt: string;
+  sittings?: SittingView[];
   location?: string | null;
   nameInflected?: string | null;
   locationInflected?: string | null;
@@ -438,6 +440,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   // obecność...) nie ma jeszcze sensu - operator dostaje edytor porządku obrad i planer
   // głosowań zamiast tego, patrz PreparationView niżej.
   const isPreparation = state.status === "PREPARED" || state.status === "DRAFT";
+  const sittings = state.sittings ?? [];
+  const nextSitting = sittings.find((x) => !x.startedAt) ?? null;
+  const [sittingModal, setSittingModal] = useState<null | "adjourn" | "plan">(null);
   const currentItem = state.agenda.find((a) => a.id === state.currentAgendaItemId);
   // Dyskusja łączna (rozdz. 8): grupy punktów; lista wspólna albo własna (osobna dyskusja w punkcie).
   const jointGroupsList = groupsOf(state.agenda.map((a) => ({ id: a.id, number: a.number, title: a.title, order: a.order, unnumbered: !!a.unnumbered, discussionLeadId: a.discussionLeadId ?? null })));
@@ -833,10 +838,20 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               Rozpocznij obrady
             </button>
           )}
-          {(state.status === "OPEN" || state.status === "IN_PROGRESS") && (
-            <button className="btn btn-outline-danger" disabled={pending} onClick={() => act(`/api/meetings/${state.id}/close`, {}, { title: "Zamknąć posiedzenie?", message: "Zamknięcie można później cofnąć.", confirmLabel: "Zamknij posiedzenie", danger: true }, "POST", "Posiedzenie zostało zamknięte.")}>
-              Zamknij posiedzenie
+          {state.status === "PAUSED" && (
+            <button className="btn btn-primary" disabled={pending} onClick={() => act(`/api/meetings/${state.id}/resume`, {}, { title: `Rozpocząć część ${nextSitting?.seq ?? ""} posiedzenia?`, message: "Obecność w nowej części ustala się od nowa.", confirmLabel: "Rozpocznij" }, "POST", "Rozpoczęto kolejną część posiedzenia.")}>
+              Rozpocznij część {nextSitting?.seq ?? ""}
             </button>
+          )}
+          {(state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED") && (
+            <div className="dropdown">
+              <button className="btn btn-outline-danger dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" disabled={pending}>Zakończ</button>
+              <ul className="dropdown-menu dropdown-menu-end">
+                {state.status !== "PAUSED" && <li><button type="button" className="dropdown-item" onClick={() => setSittingModal("adjourn")}>Odrocz dalszą część…</button></li>}
+                {state.status === "PAUSED" && nextSitting && <li><button type="button" className="dropdown-item" onClick={() => setSittingModal("plan")}>Termin części {nextSitting.seq}…</button></li>}
+                <li><button type="button" className="dropdown-item text-danger" onClick={() => act(`/api/meetings/${state.id}/close`, {}, { title: "Zamknąć posiedzenie?", message: state.status === "PAUSED" ? "Posiedzenie zostanie zamknięte bez kolejnej części. Zamknięcie można później cofnąć." : "Zamknięcie można później cofnąć.", confirmLabel: "Zamknij posiedzenie", danger: true }, "POST", "Posiedzenie zostało zamknięte.")}>Zamknij posiedzenie</button></li>
+              </ul>
+            </div>
           )}
           {state.status === "CLOSED" && (
             <button
@@ -850,6 +865,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         </div>
       </header>
 
+      {sittings.length > 1 && <SittingsCard meetingId={state.id} sittings={sittings} paused={state.status === "PAUSED"} />}
       {isPreparation ? (
         <PreparationView
           meetingId={state.id}
@@ -909,7 +925,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   Żaden punkt nie jest rozpatrywany.
                 </div>
               )}
-              {meetingLive && nextItem && (
+              {meetingLive && state.status !== "PAUSED" && nextItem && (
                 <button
                   type="button"
                   className="btn btn-primary next-item-btn"
@@ -1398,7 +1414,17 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
       {opinionVote && <OpinionFromVoteModal vote={opinionVote} onClose={() => setOpinionVote(null)} />}
       {votesReportOpen && (
         <VotesReportModal meetingId={state.id} onClose={() => setVotesReportOpen(false)}
-          votes={state.votes.filter((v) => v.status === "CLOSED")} agenda={state.agenda} />
+          votes={state.votes.filter((v) => v.status === "CLOSED")} agenda={state.agenda} sittings={state.sittings} />
+      )}
+      {sittingModal && (
+        <SittingModal
+          mode={sittingModal}
+          meetingId={state.id}
+          next={nextSitting}
+          defaultLocation={state.location ?? null}
+          onClose={() => setSittingModal(null)}
+          onDone={async () => { setSittingModal(null); await refetch(); }}
+        />
       )}
       {memosItemId && (() => { const it = state.agenda.find((x) => x.id === memosItemId); return it ? <AgendaMemosModal item={it} onClose={() => setMemosItemId(null)} /> : null; })()}
       {jointFromId && (
@@ -3783,5 +3809,95 @@ function EmailMeetingModal({ meetingId, participants, onClose }: {
         {error && <div className="alert alert-danger py-2 mb-0">{error}</div>}
       </div>
     </Modal>
+  );
+}
+
+/** Odroczenie dalszej części albo zmiana terminu zaplanowanej części (rozdz. 5). */
+function SittingModal({ mode, meetingId, next, defaultLocation, onClose, onDone }: {
+  mode: "adjourn" | "plan"; meetingId: string; next: SittingView | null; defaultLocation: string | null;
+  onClose: () => void; onDone: () => void | Promise<void>;
+}) {
+  const local = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); };
+  const [at, setAt] = useState(mode === "plan" ? local(next?.plannedAt ?? null) : "");
+  const [location, setLocation] = useState((mode === "plan" ? next?.location : null) ?? defaultLocation ?? "");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setBusy(true);
+    const iso = at ? new Date(at).toISOString() : null;
+    const r = mode === "adjourn"
+      ? await fetch(`/api/meetings/${meetingId}/adjourn`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nextAt: iso, location: location || null, note: note || null }) })
+      : await fetch(`/api/meetings/${meetingId}/sittings`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seq: next?.seq, plannedAt: iso, location: location || null }) });
+    setBusy(false);
+    if (!r.ok) { await notifyFailure(r); return; }
+    notify.success(mode === "adjourn" ? "Posiedzenie odroczone" : "Zapisano termin", iso ? new Date(iso).toLocaleString("pl-PL", { dateStyle: "long", timeStyle: "short" }) : undefined);
+    await onDone();
+  }
+  return (
+    <Modal title={mode === "adjourn" ? "Odrocz dalszą część posiedzenia" : `Termin części ${next?.seq ?? ""}`} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Anuluj</button>
+      <button className={`btn ${mode === "adjourn" ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={submit}>{mode === "adjourn" ? "Odrocz" : "Zapisz"}</button>
+    </>}>
+      <div className="row g-3">
+        <div className="col-12 col-md-6">
+          <label className="form-label" htmlFor="sit-at">Termin kontynuacji</label>
+          <input id="sit-at" type="datetime-local" className="form-control" value={at} onChange={(e) => setAt(e.target.value)} />
+        </div>
+        <div className="col-12 col-md-6">
+          <label className="form-label" htmlFor="sit-loc">Miejsce</label>
+          <input id="sit-loc" className="form-control" value={location} maxLength={300} onChange={(e) => setLocation(e.target.value)} />
+        </div>
+        {mode === "adjourn" && (
+          <div className="col-12">
+            <label className="form-label" htmlFor="sit-note">Podstawa odroczenia</label>
+            <input id="sit-note" className="form-control" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+          </div>
+        )}
+      </div>
+      {mode === "adjourn" && <div className="small text-body-secondary mt-3">Bieżąca część zostanie zakończona, rozpatrywany punkt zawieszony, a obecność zamknięta. Numer posiedzenia, porządek i numeracja głosowań pozostają.</div>}
+    </Modal>
+  );
+}
+
+const SIT_TZ = "Europe/Warsaw";
+const sitDate = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { timeZone: SIT_TZ, day: "numeric", month: "long", year: "numeric" });
+const sitTime = (iso: string) => new Date(iso).toLocaleTimeString("pl-PL", { timeZone: SIT_TZ, hour: "2-digit", minute: "2-digit" });
+
+/** Części posiedzenia: terminy, godziny, sposób zakończenia, dokumenty części. */
+function SittingsCard({ meetingId, sittings, paused }: { meetingId: string; sittings: SittingView[]; paused: boolean }) {
+  return (
+    <section className="card mb-3" aria-label="Części posiedzenia">
+      <div className="card-header d-flex align-items-center gap-2">
+        <strong className="me-auto">Części posiedzenia</strong>
+        {paused && <a className="btn btn-sm" href={`/meetings/${meetingId}/notices`}>Zawiadomienie o kontynuacji</a>}
+        <a className="btn btn-sm" href={`/api/meetings/${meetingId}/calendar`}>Kalendarz (ICS)</a>
+      </div>
+      <ul className="list-group list-group-flush">
+        {sittings.map((x) => (
+          <li key={x.seq} className="list-group-item d-flex flex-wrap align-items-baseline gap-3">
+            <span className="fw-semibold" style={{ minWidth: 70 }}>Część {x.seq}</span>
+            <span className="flex-grow-1">
+              {x.startedAt
+                ? <>{sitDate(x.startedAt)}, {sitTime(x.startedAt)}{x.endedAt ? ` - ${sitTime(x.endedAt)}` : ""}</>
+                : x.plannedAt ? <>planowana: {sitDate(x.plannedAt)}, {sitTime(x.plannedAt)}</> : <span className="text-body-secondary">termin nieustalony</span>}
+              {x.location && <span className="text-body-secondary">, {x.location}</span>}
+              {x.note && <div className="small text-body-secondary">{x.note}</div>}
+            </span>
+            <span className="small">
+              {!x.startedAt ? <span className="badge text-bg-light border">zaplanowana</span>
+                : !x.endedAt ? <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle">trwa</span>
+                : x.endKind === "ADJOURNED" ? <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">odroczono</span>
+                : <span className="badge text-bg-light border">zamknięto</span>}
+            </span>
+            {x.startedAt && (
+              <span className="small d-flex gap-2">
+                <a href={`/meetings/${meetingId}/attendance?czesc=${x.seq}`}>obecność</a>
+                <a href={`/api/meetings/${meetingId}/votes-report?czesc=${x.seq}&participation=1`}>głosowania (PDF)</a>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

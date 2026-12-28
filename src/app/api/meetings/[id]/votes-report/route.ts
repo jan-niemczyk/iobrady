@@ -21,9 +21,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     variant: q.get("variant") === "short" ? "short" : "full",
     participation: q.get("participation") === "1",
     organ: q.get("organ") || null,
+    sitting: /^\d{1,3}$/.test(q.get("czesc") ?? "") ? Number(q.get("czesc")) : null,
   });
   if (!r) return NextResponse.json({ error: "Nie znaleziono posiedzenia." }, { status: 404 });
-  const base = `Raport z głosowań - ${r.meetingNumber || r.meetingName}`.replace(/[\\/:*?"<>|]/g, "-");
+  const base = `Raport z głosowań - ${r.meetingNumber || r.meetingName}${q.get("czesc") ? ` - część ${q.get("czesc")}` : ""}`.replace(/[\\/:*?"<>|]/g, "-");
   if (q.get("format") === "docx") return fileResponse(await votesReportDocx(r), `${base}.docx`, MIME.docx);
   return fileResponse(await votesReportPdf(r), `${base}.pdf`, MIME.pdf);
 }

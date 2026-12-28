@@ -125,7 +125,7 @@ export function OverlayClient({ meetingId }: { meetingId: string }) {
   return (
     <div style={{ width: "100vw", height: "100vh", background: "transparent", fontFamily: font, overflow: "hidden", position: "relative" }}>
       {isBreak ? (
-        <BreakScreen text="Przerwa w obradach" org={data.organization} logo={data.presentation.logoLightUrl || data.presentation.logoUrl} clock={`${hh}:${mm}`} font={font} variant="break" />
+        <BreakScreen text={data.meeting.status === "PAUSED" ? "Obrady odroczone" : "Przerwa w obradach"} org={data.organization} logo={data.presentation.logoLightUrl || data.presentation.logoUrl} clock={`${hh}:${mm}`} font={font} variant="break" />
       ) : isMessage ? (
         <BreakScreen text={data.display.customMessage ?? ""} org={data.organization} logo={data.presentation.logoLightUrl || data.presentation.logoUrl} clock={`${hh}:${mm}`} font={font} variant="message" />
       ) : (
