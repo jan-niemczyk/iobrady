@@ -106,7 +106,7 @@ function route(req: AuthedRequest, next: () => NextResponse): NextResponse | Res
     return next();
   }
 
-  if (path === "/login" || path.startsWith("/api/auth") || path.startsWith("/display") || path.startsWith("/api/display") || path.startsWith("/overlay") || path.startsWith("/public") || path.startsWith("/api/uploads/")) {
+  if (path === "/login" || path.startsWith("/api/auth") || path.startsWith("/display") || path.startsWith("/api/display") || path.startsWith("/overlay") || path.startsWith("/screen/") || path.startsWith("/api/screen-target/") || path.startsWith("/public") || path.startsWith("/api/uploads/")) {
     if (isLoggedIn && path === "/login") {
       const target = role === "OPERATOR" ? "/dashboard" : role === "RESPONDER" ? "/odpowiedzi" : "/session";
       return NextResponse.redirect(new URL(target, nextUrl));

@@ -200,6 +200,7 @@ enum AuditAction {
   ATTACHMENT_DELETED
   VOTE_BALLOT_RESET // operator wyzerował głos tajny uczestnika (bez treści głosu)
   VOTE_SERIES_CHANGED // seria głosowań / wybory (rozdz. 15)
+  SCREEN_CHANGED // stałe ekrany i plansze (rozdz. 18.1)
   USER_CREATED
   USER_UPDATED // zmiana danych, roli, aktywności lub hasła konta (metadata: zmienione pola)
   USER_DEACTIVATED
@@ -569,6 +570,8 @@ model Meeting {
   /// Plansza reprezentacyjna na prezentacji (tylko tryb wyświetlania - przykrywa bieżący widok,
   /// po ukryciu prezentacja wraca do aktualnego stanu obrad).
   displayBoardVisible        Boolean   @default(false)
+  /// Plansza obrazkowa (rozdz. 18.1) pokazywana na żądanie; przykrywa widok, po ukryciu wraca bieżący stan.
+  displaySlideId             String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -588,6 +591,7 @@ model Meeting {
   attendanceNotes   AttendanceNote[]
   sittings          MeetingSitting[]
   voteSeries        VoteSeries[]
+  screens           DisplayScreen[]
   notices           Notice[]
   inquiries         InquiryCase[]
   /// Miejsce posiedzenia (zawiadomienia, nagłówek strony radnego).
@@ -2137,4 +2141,25 @@ model DiscussionProfile {
   active              Boolean  @default(true)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+}
+
+/// Stały adres ekranu sali albo nakładki transmisji (rozdz. 18.1). Operator wskazuje prezentowane posiedzenie.
+model DisplayScreen {
+  id        String   @id @default(cuid())
+  name      String
+  /// DISPLAY - ekran sali; OVERLAY - nakładka transmisji.
+  kind      String   @default("DISPLAY")
+  token     String   @unique
+  meetingId String?
+  meeting   Meeting? @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Plansza obrazkowa wgrana wcześniej (rozdz. 18.1); wgranie jej nie wyświetla.
+model DisplaySlide {
+  id        String   @id @default(cuid())
+  name      String
+  imageUrl  String
+  createdAt DateTime @default(now())
 }

@@ -39,6 +39,8 @@ const schema = z.object({
   displayPinVoteId: z.string().max(64).nullable().optional(),
   /** Plansza reprezentacyjna - wyłącznie tryb wyświetlania (nie dotyka głosowań ani obrad) */
   displayBoardVisible: z.boolean().optional(),
+  /** Plansza obrazkowa (rozdz. 18.1): id albo null (ukryj, powrót do bieżącego widoku) */
+  displaySlideId: z.string().max(64).nullable().optional(),
   /** Zdejmij konkretne głosowanie z widoku automatycznego */
   dismissLastVoteId: z.string().max(64).nullable().optional(),
 });
@@ -58,6 +60,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
   // Plansza reprezentacyjna jest jednym z trybów na liście: wybranie innego trybu ją zdejmuje.
   if (parsed.data.displayMode !== undefined && parsed.data.displayBoardVisible === undefined) data.displayBoardVisible = false;
+  // Plansza obrazkowa tak samo: inny tryb albo plansza reprezentacyjna ją zdejmuje.
+  if (parsed.data.displaySlideId !== undefined) {
+    if (parsed.data.displaySlideId && !(await prisma.displaySlide.findUnique({ where: { id: parsed.data.displaySlideId }, select: { id: true } })))
+      return new NextResponse("Nie znaleziono planszy.", { status: 400 });
+    data.displaySlideId = parsed.data.displaySlideId;
+    if (parsed.data.displaySlideId) data.displayBoardVisible = false;
+  } else if (parsed.data.displayMode !== undefined || parsed.data.displayBoardVisible === true) data.displaySlideId = null;
   if (parsed.data.breakUntil !== undefined) {
     data.breakUntil = parsed.data.breakUntil ? new Date(parsed.data.breakUntil) : null;
   }

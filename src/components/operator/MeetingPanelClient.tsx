@@ -133,6 +133,7 @@ export interface MeetingClientState {
     mode: string;
     /** Plansza reprezentacyjna przykrywa prezentację (tylko tryb wyświetlania). */
     boardVisible?: boolean;
+    slideId?: string | null;
     customMessage: string | null;
     messageOnOverlay: boolean;
     pinnedVoteId: string | null;

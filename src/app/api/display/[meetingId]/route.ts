@@ -305,6 +305,8 @@ async function buildDisplayPayload(meetingId: string) {
       logoLightUrl: settings?.presentationLogoLightUrl?.startsWith("/api/uploads/") ? settings.presentationLogoLightUrl : null,
       overtimeSound: settings?.speechOvertimeSound ?? false,
     },
+    // Plansza obrazkowa (rozdz. 18.1) pokazywana na żądanie - tylko ekran sali.
+    slide: m.displaySlideId ? await prisma.displaySlide.findUnique({ where: { id: m.displaySlideId }, select: { id: true, name: true, imageUrl: true } }) : null,
     // Plansza reprezentacyjna: widoczność per posiedzenie, treść z ustawień organizacji.
     // Kolor = kolor nagłówka prezentacji. Transmisja (overlay) tego pola nie używa.
     board: {

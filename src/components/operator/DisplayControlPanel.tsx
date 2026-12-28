@@ -2,13 +2,14 @@
 
 import { screenUrl } from "@/lib/screenUrl";
 import { CardHeader } from "@/components/operator/ui";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { notify, notifyFailure } from "@/lib/feedback";
 import { IconAuto, IconBoard, IconCheck, IconEmpty, IconHome, IconList, IconMessage, IconMic, IconPause } from "@/components/ui/Icon";
 
 interface DisplayState {
   mode: string;
   boardVisible?: boolean;
+  slideId?: string | null;
   customMessage: string | null;
   messageOnOverlay?: boolean;
   messageObsStyle?: boolean;
@@ -51,6 +52,13 @@ export function DisplayControlPanel({
   const [pickAgendaOpen, setPickAgendaOpen] = useState(false);
   const [pickVoteOpen, setPickVoteOpen] = useState(false);
   const [breakOpen, setBreakOpen] = useState(false);
+  // Plansze obrazkowe (rozdz. 18.1): przygotowane wcześniej, pokazywane na żądanie.
+  const [slides, setSlides] = useState<{ id: string; name: string; imageUrl: string }[]>([]);
+  const [pickSlideOpen, setPickSlideOpen] = useState(false);
+  useEffect(() => {
+    fetch("/api/display-slides", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { slides: [] })).then((d) => setSlides(d.slides ?? [])).catch(() => {});
+  }, [pickSlideOpen]);
+  const activeSlide = slides.find((s) => s.id === state.slideId);
   const [msgDraft, setMsgDraft] = useState(state.customMessage ?? "");
   // Ostatnie zamknięte głosowanie (do przycisku "Zdejmij z auto")
   const lastClosed = votes.find((v) => v.status === "CLOSED");
@@ -110,7 +118,9 @@ export function DisplayControlPanel({
     <div className="card">
       <CardHeader
         title="Ekran prezentacyjny"
-        sub={<span>Tryb: {state.boardVisible
+        sub={<span>Tryb: {state.slideId
+          ? <span className="fw-semibold text-warning-emphasis">Plansza: {activeSlide?.name ?? "obraz"}</span>
+          : state.boardVisible
           ? <span className="fw-semibold text-warning-emphasis">Plansza reprezentacyjna</span>
           : <span className={`fw-semibold ${b.cls}`}>{b.label}</span>}</span>}
         right={
@@ -149,6 +159,26 @@ export function DisplayControlPanel({
         >
           <span className="dcp-ico" aria-hidden><IconBoard size={14} /></span> Plansza reprezentacyjna
         </button>
+        <button type="button" className={`list-group-item list-group-item-action${state.slideId ? " active" : ""}`} aria-expanded={pickSlideOpen} onClick={() => setPickSlideOpen((v) => !v)}>
+          <span className="dcp-ico" aria-hidden><IconBoard size={14} /></span> Plansze{state.slideId && activeSlide ? `: ${activeSlide.name}` : ""}
+        </button>
+        {pickSlideOpen && (
+          <>
+            {state.slideId && (
+              <button type="button" className="list-group-item list-group-item-action ps-5" disabled={pending}
+                onClick={() => patch({ displaySlideId: null }, "Plansza została ukryta.")}>Ukryj planszę</button>
+            )}
+            {slides.map((sl) => (
+              <button key={sl.id} type="button" className={`list-group-item list-group-item-action ps-5 d-flex align-items-center gap-2${sl.id === state.slideId ? " fw-semibold" : ""}`} disabled={pending}
+                onClick={() => patch({ displaySlideId: sl.id === state.slideId ? null : sl.id }, sl.id === state.slideId ? "Plansza została ukryta." : "Plansza jest wyświetlana.")}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={sl.imageUrl} alt="" style={{ width: 48, height: 27, objectFit: "cover", borderRadius: 2 }} />
+                <span className="text-truncate">{sl.name}</span>
+              </button>
+            ))}
+            <a className="list-group-item list-group-item-action ps-5 small" href="/settings/screens">Zarządzaj planszami</a>
+          </>
+        )}
         <button type="button" className={`list-group-item list-group-item-action${!state.boardVisible && state.mode === "DEFAULT" ? " active" : ""}`} disabled={pending} onClick={() => patch({ displayMode: "DEFAULT" })}>
           <span className="dcp-ico" aria-hidden><IconHome size={14} /></span> Ekran domyślny (nazwa posiedzenia)
         </button>

@@ -15,6 +15,7 @@ interface DisplayData {
   meeting: { id: string; name: string; displayNameOverride?: string | null; number: string; scheduledAt: string; status: string; continuationAt?: string | null; agendaAutoMode?: string; autoOpenSpeakerList?: boolean };
   organization: string;
   presentation: { font: string; headerColor: string; logoUrl: string | null; logoLightUrl?: string | null; overtimeSound: boolean };
+  slide?: { id: string; name: string; imageUrl: string } | null;
   board?: { visible: boolean; backgroundUrl: string | null; logoUrl: string | null; text: string; overlayOpacity: number; font?: string | null; color?: string | null };
   counts: { eligible: number; present: number };
   attendanceCheckOpen?: boolean;
@@ -195,6 +196,15 @@ export function DisplayClient({ meetingId, bare }: { meetingId: string; bare?: b
   // Plansza reprezentacyjna przykrywa całą prezentację (bez nagłówka i paneli). To tylko tryb
   // wyświetlania: dane obrad nadal się odświeżają, więc po ukryciu widać aktualny stan.
   // Nigdy na transmisji (bare).
+  // Plansza obrazkowa na żądanie (rozdz. 18.1): cały ekran, nigdy na transmisji.
+  if (!bare && data.slide) {
+    return (
+      <div style={{ position: "fixed", inset: 0, overflow: "hidden", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={data.slide.imageUrl} alt={data.slide.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+      </div>
+    );
+  }
   if (!bare && data.board?.visible) {
     return (
       <div style={{ position: "fixed", inset: 0, overflow: "hidden" }}>

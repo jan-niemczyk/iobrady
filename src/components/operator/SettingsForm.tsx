@@ -227,6 +227,9 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
       {/* ─── PREZENTACJA ─────────────────────────────────────────── */}
       </div>
       <div className={tab === "screen" ? "d-flex flex-column gap-4" : "d-none"}>
+      <Section title="Stałe adresy ekranów i plansze">
+        <a className="btn btn-sm" href="/settings/screens">Zarządzaj ekranami i planszami</a>
+      </Section>
       <Section title="Prezentacja (ekran sali)">
         <p className="small text-body-secondary mb-2">
           Domyślne dla nowych posiedzeń (można zmienić per posiedzenie w panelu prezentacji):

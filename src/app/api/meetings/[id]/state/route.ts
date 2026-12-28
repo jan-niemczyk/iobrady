@@ -84,6 +84,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     display: {
       mode: meeting.displayMode,
       boardVisible: meeting.displayBoardVisible,
+      slideId: meeting.displaySlideId,
       customMessage: meeting.displayCustomMessage,
       messageOnOverlay: meeting.displayMessageOnOverlay,
       messageObsStyle: meeting.displayMessageObsStyle,
