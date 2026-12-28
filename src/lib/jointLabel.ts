@@ -30,7 +30,7 @@ export function listMatches(list: { agendaItemId?: string | null; jointLeadId?: 
  */
 export function jointLabel(numbers: string[]): string {
   const n = numbers.filter((x) => x && x.trim());
-  if (n.length === 0) return "Dyskusja łączna";
+  if (n.length === 0) return "Porządek obrad";
   const list = n.length === 1 ? n[0] : `${n.slice(0, -1).join(", ")} i ${n[n.length - 1]}`;
   return `Pkt ${list} porz. obrad`;
 }

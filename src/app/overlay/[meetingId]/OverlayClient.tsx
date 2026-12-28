@@ -28,6 +28,7 @@ interface VoteView {
 interface SpeakerEntry { userName: string; groupShort: string | null; speakerRole: string | null; status: string; startedAt: string | null; timeLimitSec: number | null; timeAdjustmentSec: number; }
 interface Voter { name: string; groupShort: string | null; choice: string | null; present: boolean }
 interface LiveBallot { userId: string; userName: string; choice: string | null }
+interface AgendaRef { number: string; title: string; unnumbered?: boolean; joint?: { label: string; items: { number: string | null; title: string }[] } | null }
 interface OverlayData {
   meeting: { name: string; number: string; status: string; scheduledAt?: string };
   organization: string;
@@ -35,8 +36,10 @@ interface OverlayData {
   overlay: { font: string; resultsMode: string; boardTiming: string; showSpeechClock: boolean };
   barColors: { item: string; speaker: string; vote: string; session: string };
   display: { mode: string; customMessage: string | null; messageOnOverlay?: boolean; showByName: boolean; summaryAfterClose: boolean };
-  currentAgendaItem: { number: string; title: string; unnumbered?: boolean; jointLabel?: string | null } | null;
-  pinnedAgendaItem: { number: string; title: string; unnumbered?: boolean; jointLabel?: string | null } | null;
+  currentAgendaItem: AgendaRef | null;
+  pinnedAgendaItem: AgendaRef | null;
+  /** Jednoczesne głosowania komisji (seria): wyniki każdej komisji z jej składem. */
+  parallelVotes?: (VoteView & { board?: { voters: { id: string; name: string; present: boolean; groupShort: string | null }[]; ballots: LiveBallot[] | null } })[] | null;
   activeVote: VoteView | null;
   lastClosedVote: VoteView | null;
   pinnedVote: VoteView | null;
@@ -117,6 +120,7 @@ export function OverlayClient({ meetingId }: { meetingId: string }) {
   const speaking = data.speakerList?.entries.find((e) => e.status === "SPEAKING") ?? null;
   const item = data.pinnedAgendaItem ?? data.currentAgendaItem;
   const large = (data.voters?.length ?? 0) >= LARGE_BODY;
+  const batch = data.parallelVotes ?? [];
 
   return (
     <div style={{ width: "100vw", height: "100vh", background: "transparent", fontFamily: font, overflow: "hidden", position: "relative" }}>
@@ -177,6 +181,18 @@ export function OverlayClient({ meetingId }: { meetingId: string }) {
 
             // BARS: tylko PO zamknięciu (w trakcie nie pokazujemy wyników - jest pasek „Trwa głosowanie").
             if (!recentClosed) return null;
+            // Seria głosowań komisji: wynik każdej komisji obok siebie, z jej składem imiennym.
+            if (batch.length > 1 && batch.some((v) => v.id === recentClosed!.id)) {
+              const closed = batch.filter((v) => v.status === "CLOSED");
+              return (
+                <div style={{ position: "absolute", top: 118, left: 44, right: 44, display: "grid", gridTemplateColumns: `repeat(${Math.min(closed.length, 3)}, minmax(0, 1fr))`, gap: 16, maxHeight: "calc(100vh - 210px)", overflow: "hidden", animation: `ovResult 360ms cubic-bezier(0.16,1,0.3,1)` }}>
+                  {closed.map((v) => {
+                    const named: Voter[] = (v.board?.ballots ?? []).map((b) => ({ name: b.userName, groupShort: v.board?.voters.find((x) => x.id === b.userId)?.groupShort ?? null, choice: b.choice, present: true }));
+                    return <ResultsBars key={v.id} vote={v} voters={data.display.showByName ? named : []} />;
+                  })}
+                </div>
+              );
+            }
             const groupByName = new Map((data.voters ?? []).map((v) => [v.name, v.groupShort]));
             const named: Voter[] = (data.liveBallots ?? []).map((b) => ({
               name: b.userName,
@@ -200,7 +216,7 @@ export function OverlayClient({ meetingId }: { meetingId: string }) {
               <Strip key={`vote-${openVote.id}`} color={data.barColors.vote} pulse>
                 <strong style={{ letterSpacing: "0.02em", flexShrink: 0 }}>
                   {openVote.type === "QUORUM" ? "Sprawdzanie kworum:" : "Trwa głosowanie:"}
-                </strong>&nbsp;<Marquee text={openVote.scopeLabel ? `${openVote.scopeLabel}: ${openVote.title}` : openVote.title} />
+                </strong>&nbsp;<Marquee text={batch.length > 1 ? `${openVote.title} (${batch.map((v) => v.scopeLabel).filter(Boolean).join(", ")})` : openVote.scopeLabel ? `${openVote.scopeLabel}: ${openVote.title}` : openVote.title} />
                 {openVote.visibility === "SECRET" && openVote.type !== "QUORUM" && <span style={{ opacity: 0.85, flexShrink: 0 }}>&nbsp;- tajne</span>}
               </Strip>
             )}
@@ -215,10 +231,9 @@ export function OverlayClient({ meetingId }: { meetingId: string }) {
             {!openVote && item && (
               <Strip key={`item-${item.number}-${item.title}`} color={data.barColors.item}>
                 {/* Punkt bez numeru (np. otwarcie, przerwa): sama nazwa, bez oznaczenia "Pkt ... porz. obrad". */}
-                {item.jointLabel
-                  ? <><strong style={{ flexShrink: 0 }}>Dyskusja łączna, {item.jointLabel}:</strong>&nbsp;</>
-                  : !item.unnumbered && item.number && <><strong style={{ flexShrink: 0 }}>Pkt {item.number}. porz. obrad:</strong>&nbsp;</>}
-                <Marquee text={item.title} />
+                {item.joint
+                  ? <><strong style={{ flexShrink: 0 }}>{item.joint.label}:</strong>&nbsp;<Marquee text={item.joint.items.map((i) => (i.number ? `${i.number}. ${i.title}` : i.title)).join("; ")} /></>
+                  : <>{!item.unnumbered && item.number && <><strong style={{ flexShrink: 0 }}>Pkt {item.number}. porz. obrad:</strong>&nbsp;</>}<Marquee text={item.title} /></>}
               </Strip>
             )}
 

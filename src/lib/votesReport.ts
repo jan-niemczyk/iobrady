@@ -29,6 +29,8 @@ export interface NameGroup { label: string; names: string[] }
 export interface ReportVote {
   id: string;
   number: number | null;
+  type: string;
+  secret: boolean;
   item: string;          // "Pkt 8." / "Pkt -" / "Poza porządkiem obrad"
   itemTitle: string | null;
   title: string;
@@ -44,6 +46,11 @@ export interface ReportVote {
   rows?: { label: string; cells: string[]; decision?: string | null }[];
   rowHeader?: string[];
   names: NameGroup[];
+  /** Siatka liczb: z lewej skład i obecność, z prawej głosy. */
+  grid: { left: [string, number][]; right: [string, number][] };
+  date: string;
+  times: string;
+  operator: string | null;
   notes: string[];
   batchId: string | null;
 }
@@ -137,6 +144,12 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     const quorumMet = v.resultQuorumMet ?? q.met;
     const quorum = v.type === "QUORUM" ? null : `obecnych ${bases.present} z ${bases.fullBody}, wymagane ${q.requiredCount} - ${quorumMet ? "kworum jest" : "brak kworum"}`;
 
+    const right: [string, number][] = v.type === "QUORUM"
+      ? [["Potwierdziło obecność", cast]]
+      : v.type === "STANDARD"
+        ? [["Za", v.resultYes ?? 0], ["Przeciw", v.resultNo ?? 0], ["Wstrzymało się", v.resultAbstain ?? 0], ["Nie głosowało", notVoted]]
+        : [["Głosowało", cast], ["Nie głosowało", notVoted]];
+    const left: [string, number][] = [["Uprawnionych", v.resultEligibleCount ?? 0], ["Obecnych", v.type === "QUORUM" ? cast : presentEligible], ["Nieobecnych", v.type === "QUORUM" ? Math.max(0, (v.resultEligibleCount ?? 0) - cast) : absent], ...(excluded ? [["Wyłączonych", excluded] as [string, number]] : [])];
     const names: NameGroup[] = [];
     if (variant === "full") {
       const push = (label: string, arr: string[]) => { if (arr.length) names.push({ label, names: arr }); };
@@ -176,11 +189,14 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     const opener = auditFor(v.id, "VOTE_OPENED")[0]?.user;
 
     out.push({
-      id: v.id, number: v.number,
+      id: v.id, number: v.number, type: v.type, secret,
       item: d.itemNumber ? `Pkt ${d.itemNumber}.` : d.itemTitle ? "Pkt -" : "Poza porządkiem obrad",
       itemTitle: d.itemTitle ?? (v.contextLabel?.trim() || null),
       title: v.title, description: v.description ?? null,
       organ: v.scopeLabel ?? organization,
+      grid: { left, right },
+      date: dmy(v.openedAt ?? v.closedAt), times: `${hms(v.openedAt)} - ${hms(v.closedAt)}`,
+      operator: opener ? `${opener.firstName} ${opener.lastName}` : null,
       when: `${dmy(v.openedAt ?? v.closedAt)}, godz. ${hms(v.openedAt)} - ${hms(v.closedAt)}${opener ? `, operator: ${opener.firstName} ${opener.lastName}` : ""}`,
       kind: `${secret ? "tajne" : "jawne"}, ${TYPE_LABEL[v.type] ?? v.type}`,
       majority, quorum,

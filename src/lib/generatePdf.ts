@@ -503,6 +503,9 @@ function docFrame(d: MetaBlock, label: string) {
   };
 }
 const unitLabel = (u: MeetingUnit) => u.shortName || u.name;
+/** Podział na komisje tylko na wspólnym posiedzeniu: kilka komisji i każdy uczestnik w którejś z nich. */
+const splitByUnits = (units: MeetingUnit[], people: { units?: string[] }[]) =>
+  units.length > 1 && people.length > 0 && people.every((p) => (p.units ?? []).some((id) => units.some((u) => u.id === id)));
 
 /**
  * Lista obecności DO PODPISU: Lp. | Nazwisko i imię | (Klub) | (Komisja) | Podpis.
@@ -516,7 +519,7 @@ export async function downloadSignatureList(data: MetaBlock & {
   const pdfMake = await loadPdfMake();
   const withClub = data.groupsEnabled;
   const units = data.units ?? [];
-  const withUnits = units.length > 1;
+  const withUnits = splitByUnits(units, data.people);
   const FS_TABLE = 11;
   const ROW_HEIGHT = 34;
   const cellM = [0, 11, 0, 0];
@@ -559,8 +562,8 @@ export async function downloadAttendanceMergedList(data: MetaBlock & {
   const pdfMake = await loadPdfMake();
   const withClub = data.groupsEnabled;
   const units = data.units ?? [];
-  const withUnits = units.length > 1;
   const L = data.mergedList;
+  const withUnits = splitByUnits(units, L);
   const presentCount = L.filter((p) => p.present).length;
 
   const head = [
@@ -588,7 +591,7 @@ export async function downloadAttendanceMergedList(data: MetaBlock & {
       sumRows.push([u.name, m.length, pr, m.length - pr]);
     }
   } else {
-    sumRows.push([units[0]?.name ?? data.organization, L.length, presentCount, L.length - presentCount]);
+    sumRows.push([units.length === 1 ? units[0].name : data.organization, L.length, presentCount, L.length - presentCount]);
   }
 
   pdfMake.createPdf({

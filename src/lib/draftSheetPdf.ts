@@ -37,7 +37,6 @@ export async function draftSheetPdf(d: DraftView, organization: string): Promise
     { text: organization, fontSize: 10, margin: [0, 0, 0, 10] },
     { text: `Metryczka projektu uchwały nr ${d.number}`, bold: true, fontSize: 14, margin: [0, 0, 0, 10] },
     { table: { widths: [130, "*"], body: kv.map(([k, v]) => [{ text: k, bold: true }, v]) }, layout: line },
-    ...section("Pliki", d.files.map((f) => [f.roleLabel, f.fileName + (f.description ? `\n${f.description}` : ""), f.draftVersion ? String(f.draftVersion) : "-", day(f.createdAt)]), [90, "*", 40, 60], ["Rodzaj", "Plik", "Wersja", "Dodano"]),
     ...section("Akceptacje i adnotacje", d.endorsements.map((e) => [e.kindLabel, e.person + (e.note ? `\n${e.note}` : ""), day(e.date)]), [100, "*", 60], ["Rodzaj", "Kto, uwagi", "Data"]),
     ...section("Opinie komisji", d.opinions.filter((o) => !o.superseded).map((o) => [
       o.organ, o.decision ? DECISION_LABEL[o.decision] : "-",

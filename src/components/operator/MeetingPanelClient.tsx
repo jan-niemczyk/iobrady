@@ -25,7 +25,8 @@ import { AttachmentsManager } from "@/components/operator/AttachmentsManager";
 import { IconArrowLeft, IconArrowRight, IconChevronDown, IconChevronRight, IconChevronsRight, IconChevronUp, IconClose, IconDownload, IconTrash, IconUsers } from "@/components/ui/Icon";
 import { copyPublicLink } from "@/components/PublicViewActions";
 import { downloadReportsPdf, downloadReportsZip, downloadSignatureList, downloadAttendanceMergedList, downloadAttendanceLog, downloadCheckReportPdf } from "@/lib/generatePdf";
-import { downloadAgendaPdf, downloadAgendaDocx, downloadProtocolPdf, downloadProtocolDocx, type ProtocolData } from "@/lib/generateProtocol";
+import { downloadAgendaPdf, downloadAgendaDocx, type ProtocolData } from "@/lib/generateAgenda";
+import Link from "next/link";
 import { downloadSpeechesReportPdf, downloadSpeechesReportDocx, type SpeechesReportData } from "@/lib/generateSpeechesReport";
 import type { ReportData } from "@/lib/reportTypes";
 import { groupOfItem, groupsOf, jointLabel, listMatches, type JointGroup } from "@/lib/jointLabel";
@@ -243,18 +244,15 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
     }
   }
 
-  async function exportProtocol(kind: "agenda-pdf" | "agenda-docx" | "protocol-pdf" | "protocol-docx") {
+  async function exportProtocol(kind: "agenda-pdf" | "agenda-docx") {
     setPdfBusy(kind);
     try {
       const r = await fetch(`/api/meetings/${state.id}/protocol-data`);
       if (!r.ok) { notify.error("Nie udało się pobrać danych porządku."); return; }
       const data = await r.json() as ProtocolData;
       const base = `porzadek-${state.number}`;
-      const baseP = `protokol-${state.number}`;
       if (kind === "agenda-pdf") await downloadAgendaPdf(data, base);
-      else if (kind === "agenda-docx") await downloadAgendaDocx(data, base);
-      else if (kind === "protocol-pdf") await downloadProtocolPdf(data, baseP);
-      else await downloadProtocolDocx(data, baseP);
+      else await downloadAgendaDocx(data, base);
     } catch (e) {
       void notifyFailure(e, "Nie udało się wygenerować dokumentu. Spróbuj ponownie.");
     } finally {
@@ -796,16 +794,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   {pdfBusy === "agenda-docx" ? "Generowanie…" : "Porządek obrad (DOCX)"}
                 </button>
               </li>
-              <li>
-                <button type="button" className="dropdown-item" disabled={pdfBusy === "protocol-pdf"} onClick={() => exportProtocol("protocol-pdf")}>
-                  {pdfBusy === "protocol-pdf" ? "Generowanie…" : "Protokół z posiedzenia - projekt (PDF)"}
-                </button>
-              </li>
-              <li>
-                <button type="button" className="dropdown-item" disabled={pdfBusy === "protocol-docx"} onClick={() => exportProtocol("protocol-docx")}>
-                  {pdfBusy === "protocol-docx" ? "Generowanie…" : "Protokół z posiedzenia - projekt (DOCX)"}
-                </button>
-              </li>
+              <li><Link className="dropdown-item" href={`/meetings/${state.id}/protocol`}>Protokół z posiedzenia</Link></li>
               <li>
                 <button type="button" className="dropdown-item" disabled={pdfBusy === "speeches-pdf"} onClick={() => exportSpeechesReport("pdf")}>
                   {pdfBusy === "speeches-pdf" ? "Generowanie…" : "Raport wystąpień (PDF)"}

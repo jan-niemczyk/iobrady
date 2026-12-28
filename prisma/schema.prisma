@@ -159,6 +159,8 @@ enum DiscussionClockScope {
 }
 
 enum AuditAction {
+  PROTOCOL_UPDATED
+  PROTOCOL_APPROVED
   JOINT_DISCUSSION_CREATED
   JOINT_DISCUSSION_REMOVED
   JOINT_DISCUSSION_CHANGED
@@ -568,6 +570,7 @@ model Meeting {
   attachments       Attachment[]
   emailLogs         EmailLog[]
   orgUnits          MeetingOrgUnit[]
+  protocol          MeetingProtocol?
   attendanceEvents  AttendanceEvent[]
   attendanceNotes   AttendanceNote[]
   notices           Notice[]
@@ -1922,4 +1925,74 @@ model DraftEndorsement {
   createdAt   DateTime        @default(now())
 
   @@index([draftId])
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Protokół z posiedzenia (rozdz. 17): projekt redagowany przez operatora; zatwierdzone wersje
+// utrwalają treść, kolejność, numery, tytuły i kopie plików załączników.
+// ─────────────────────────────────────────────────────────────────
+
+model MeetingProtocol {
+  id          String               @id @default(cuid())
+  meetingId   String               @unique
+  meeting     Meeting              @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  /// Redakcja: część wstępna i zakończenie (puste - tekst wygenerowany z zapisów).
+  intro       String?
+  closing     String?
+  /// Redakcja przy punktach: { [agendaItemId | "adhoc"]: { discussion?: string, findings?: string } }.
+  sections    Json                 @default("{}")
+  recorder    String?
+  chair       String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  attachments ProtocolAttachment[]
+  versions    ProtocolVersion[]
+}
+
+/// Załącznik protokołu: trwały identyfikator (odwołania w treści), miejsce w kolejności (numer
+/// nadawany automatycznie), wskazana wersja pliku. Jeden załącznik może dotyczyć kilku punktów.
+model ProtocolAttachment {
+  id            String          @id @default(cuid())
+  protocolId    String
+  protocol      MeetingProtocol @relation(fields: [protocolId], references: [id], onDelete: Cascade)
+  order         Int
+  title         String
+  /// GENERATED (dokument z iOBRADY), MATERIAL (istniejący plik), FILE (plik dodany do protokołu).
+  kind          String
+  /// GENERATED: ATTENDANCE, VOTES_REPORT, OPINION, RESOLUTION; MATERIAL: ATTACHMENT, REGISTER_FILE.
+  source        String?
+  sourceId      String?
+  fileName      String?
+  storedName    String?
+  mimeType      String?
+  sizeBytes     Int?
+  sha256        String?
+  agendaItemIds String[]        @default([])
+  /// Chroniony: w eksporcie dla odbiorcy bez tytułu i treści.
+  confidential  Boolean         @default(false)
+  createdById   String?
+  createdAt     DateTime        @default(now())
+
+  @@index([protocolId, order])
+}
+
+model ProtocolVersion {
+  id               String          @id @default(cuid())
+  protocolId       String
+  protocol         MeetingProtocol @relation(fields: [protocolId], references: [id], onDelete: Cascade)
+  version          Int
+  /// Utrwalona treść: dane posiedzenia, redakcja i spis z numerami oraz kopiami plików.
+  snapshot         Json
+  approvedAt       DateTime        @default(now())
+  approvedById     String?
+  /// Głosowanie, w którym przyjęto protokół (zwykle na kolejnym posiedzeniu).
+  approvalVoteId   String?
+  signedFileName   String?
+  signedStoredName String?
+  signedMimeType   String?
+  signedSizeBytes  Int?
+  signedSha256     String?
+  signedAt         DateTime?
+
+  @@unique([protocolId, version])
 }

@@ -8,7 +8,7 @@ import { meetingNameWithDate } from "@/lib/meetingName";
 import { RepresentationBoard } from "@/components/presentation/RepresentationBoard";
 import { IconCheck } from "@/components/ui/Icon";
 
-/** Dyskusja łączna: oznaczenie i punkty grupy (numer null - punkt bez numeru). */
+/** Punkty rozpatrywane razem: oznaczenie i punkty grupy (numer null - punkt bez numeru). */
 type JointView = { label: string; leadId?: string; items: { number: string | null; title: string }[] };
 
 interface DisplayData {
@@ -585,11 +585,18 @@ function AgendaListView({
         Porządek obrad
       </h2>
       <ol style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6, overflow: "auto", flex: 1, minHeight: 0 }}>
-        {agenda.map((a) => {
+        {agenda.map((a, idx) => {
           // Po id, nie po numerze - punkty bez numeru mają pusty numer i wszystkie byłyby "bieżące".
           const isCurrent = a.id != null && (a.id === currentId || (!!currentJointKey && a.jointKey === currentJointKey));
           const isDone = a.status === "COMPLETED";
           const isPaused = a.status === "PAUSED";
+          // Punkty rozpatrywane razem: sąsiednie łączą się w jeden blok, przy każdym numery pozostałych.
+          const prev = agenda[idx - 1], next = agenda[idx + 1];
+          const joinUp = !!a.jointKey && prev?.jointKey === a.jointKey;
+          const joinDown = !!a.jointKey && next?.jointKey === a.jointKey;
+          const others = a.jointKey ? agenda.filter((x) => x.jointKey === a.jointKey && x.id !== a.id).map((x) => (x.unnumbered ? x.title : x.number)) : [];
+          const othersText = others.length ? `razem z pkt ${others.length > 1 ? `${others.slice(0, -1).join(", ")} i ${others[others.length - 1]}` : others[0]}` : null;
+          const border = isCurrent ? `2px solid ${C.yes}` : `1px solid ${C.rule}`;
           return (
             <li
               key={a.id ?? `${a.number}-${a.title}`}
@@ -600,8 +607,10 @@ function AgendaListView({
                 gap: 16,
                 marginLeft: a.isSubItem ? 56 : 0,
                 padding: isCurrent ? "18px 22px" : "10px 22px",
-                borderRadius: 8,
-                border: isCurrent ? `2px solid ${C.yes}` : `1px solid ${C.rule}`,
+                borderRadius: `${joinUp ? 0 : 8}px ${joinUp ? 0 : 8}px ${joinDown ? 0 : 8}px ${joinDown ? 0 : 8}px`,
+                border,
+                borderTop: joinUp ? "none" : border,
+                marginTop: joinUp ? -6 : 0,
                 background: isCurrent ? C.highlightYes : "transparent",
                 fontSize: isCurrent ? 28 : a.isSubItem ? 20 : 22,
                 fontWeight: isCurrent ? 600 : 400,
@@ -619,9 +628,9 @@ function AgendaListView({
               </span>
               <span style={{ flex: 1 }}>
                 {antiOrphan(a.title)}
-                {a.jointLabel && (
+                {othersText && (
                   <span style={{ display: "block", fontSize: isCurrent ? 18 : 15, color: isCurrent ? C.yes : C.ink3, fontWeight: 600, marginTop: 2 }}>
-                    dyskusja łączna: {a.jointLabel}
+                    {othersText}
                   </span>
                 )}
                 {(a.presenter || a.committee) && !isCurrent && (
@@ -693,21 +702,19 @@ function SingleAgendaItem({ item }: { item: { number: string; title: string; unn
   );
 }
 
-// ─── DYSKUSJA ŁĄCZNA - osobny ekran z punktami grupy ────────────────────
+// ─── PUNKTY ROZPATRYWANE RAZEM - jak zwykły punkt: oznaczenie w rogu, punkty wyrównane do lewej ──
 
 function JointDiscussionView({ joint }: { joint: JointView }) {
-  const many = joint.items.length > 4;
+  const n = joint.items.length;
+  const size = n <= 2 ? 50 : n <= 3 ? 44 : n <= 5 ? 36 : 30;
   return (
-    <div style={{ position: "relative", width: "100%", flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", fontFamily: FONT, minHeight: 0, padding: "56px 48px 0" }}>
-      <div style={{ position: "absolute", top: 0, left: 0, fontSize: 40, fontWeight: 700, color: C.ink, whiteSpace: "nowrap" }}>
-        Dyskusja łączna
-        <span style={{ fontWeight: 500, color: C.ink3, marginLeft: 18, fontSize: 30 }}>{joint.label}</span>
-      </div>
-      <ol style={{ listStyle: "none", margin: "0 auto", padding: 0, maxWidth: 1600, width: "100%", display: "flex", flexDirection: "column", gap: many ? 14 : 24 }}>
+    <div style={{ position: "relative", width: "100%", flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", fontFamily: FONT, minHeight: 0, padding: "64px 48px 0" }}>
+      <div style={{ position: "absolute", top: 0, left: 0, fontSize: 40, fontWeight: 700, color: C.ink, whiteSpace: "nowrap" }}>{joint.label}</div>
+      <ol style={{ listStyle: "none", margin: 0, padding: 0, maxWidth: 1700, display: "flex", flexDirection: "column", gap: n > 4 ? 16 : 28 }}>
         {joint.items.map((it, i) => (
-          <li key={i} style={{ display: "flex", gap: 22, alignItems: "baseline", fontSize: many ? 32 : 42, lineHeight: 1.2, letterSpacing: "-0.01em" }}>
-            <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", minWidth: many ? 64 : 84, color: C.accent }}>{it.number ? `${it.number}.` : "-"}</span>
-            <span style={{ fontWeight: 500, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{antiOrphan(it.title)}</span>
+          <li key={i} style={{ display: "flex", gap: 24, alignItems: "baseline", fontSize: size, fontWeight: 500, lineHeight: 1.2, letterSpacing: "-0.015em", color: C.ink }}>
+            <span style={{ fontVariantNumeric: "tabular-nums", minWidth: size * 1.7, flexShrink: 0 }}>{it.number ? `${it.number}.` : "-"}</span>
+            <span style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{antiOrphan(it.title)}</span>
           </li>
         ))}
       </ol>
@@ -756,7 +763,7 @@ function CommitteeVotePanel({ vote: v, display }: { vote: VoteView; display: Dis
   const majLabel = majorityTileLabel(v.majorityKind);
   const showCast = open ? display.showCastCount && !v.castHidden : true;
   const board = v.board;
-  const showBoard = !!board?.ballots && display.showByName && v.visibility !== "SECRET" && (open || !display.summaryAfterClose) && (isStandard || isQuorum);
+  const showBoard = !!board?.ballots && display.showByName && v.visibility !== "SECRET" && (isStandard || isQuorum);
   const choiceByUser = new Map<string, string | null>();
   for (const b of board?.ballots ?? []) choiceByUser.set(b.userId, b.choice);
   const voters = board?.voters ?? [];
@@ -794,13 +801,6 @@ function CommitteeVotePanel({ vote: v, display }: { vote: VoteView; display: Dis
         <div style={{ fontSize: 18, color: C.ink3, fontWeight: 500 }}>
           {majLabel}: <span style={{ fontWeight: 700, color: C.ink }}>{v.majorityThreshold}</span>
         </div>
-      )}
-      {open ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 22, fontWeight: 600, color: C.no }}><PulseDot /> Trwa głosowanie</div>
-      ) : isStandard && v.resultPassed != null ? (
-        <div style={{ fontSize: 26, fontWeight: 700, color: v.resultPassed ? C.yes : C.no }}>{v.resultPassed ? "Przyjęto" : "Odrzucono"}</div>
-      ) : (
-        <div style={{ fontSize: 22, fontWeight: 600 }}>Zakończono</div>
       )}
       {showBoard && voters.length > 0 && (
         <NameGrid cols={cols} choiceByUser={choiceByUser} showIndividualVotes={isStandard && (!open || display.showIndividualVotes)} isQuorum={isQuorum} live={open} />
@@ -1784,7 +1784,7 @@ function SpeakerListView({ list, speaker, soundEnabled }: { list: NonNullable<Di
         <div style={{ minWidth: 0, flex: 1 }}>
           {list.joint ? (
             <>
-              <div style={{ fontSize: 32, fontWeight: 700, marginBottom: 4, color: C.ink }}>Dyskusja łączna <span style={{ fontWeight: 500, color: C.ink3, fontSize: 26, marginLeft: 10 }}>{list.joint.label}</span></div>
+              <div style={{ fontSize: 32, fontWeight: 700, marginBottom: 4, color: C.ink }}>{list.joint.label}</div>
               {list.joint.titles.map((t, i) => (
                 <div key={i} style={{ fontSize: 22, color: C.ink, lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t}</div>
               ))}

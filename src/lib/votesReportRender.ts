@@ -1,192 +1,227 @@
-import { AlignmentType, BorderStyle, Document, Footer, Header, Packer, PageNumber, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
+import { AlignmentType, BorderStyle, VerticalMergeType, Document, Footer, Header, Packer, PageNumber, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, VerticalAlign, WidthType } from "docx";
 import { renderPdf } from "@/lib/serverPdf";
 import type { ReportVote, VotesReport } from "@/lib/votesReport";
 
 /**
- * Wydruk raportu z głosowań: jeden przebieg, kolejne bloki pod sobą (bez wymuszania nowej strony).
- * Nagłówek, przedmiot i wynik bloku trzymane razem; wykaz imienny jako tabela z powtarzanym
- * nagłówkiem „Głosowanie nr N - organ - wykaz imienny”, dzielona między wierszami.
- * Wyłącznie czerń; PDF Lato, DOCX Arial.
+ * Raport z głosowań: każde głosowanie jako siatka (numer i organ, punkt i przedmiot, rodzaj i data,
+ * liczby w dwóch kolumnach, większość, kworum, rozstrzygnięcie), przy jawnych pod nią wykaz
+ * uprawnionych z głosem każdej osoby w dwóch kolumnach. Bloki ciągiem, bez wymuszania nowej strony;
+ * siatka nierozdzielna, wykaz dzielony między wierszami z powtarzanym nagłówkiem.
+ * Czerń i jasna szarość tła etykiet; PDF Lato, DOCX Arial.
  */
 
-const M = { l: 56, r: 50, t: 60, b: 56 };
-const thin = { hLineWidth: () => 0.5, vLineWidth: () => 0, hLineColor: () => "#000", paddingTop: () => 2, paddingBottom: () => 2, paddingLeft: () => 0, paddingRight: () => 6 };
-const grid = { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => "#000", vLineColor: () => "#000", paddingTop: () => 2, paddingBottom: () => 2 };
+const M = { l: 48, r: 48, t: 54, b: 50 };
+const W = 595.28 - M.l - M.r;
 const shortRef = (r: VotesReport) => `${r.meetingNumber ? `${r.meetingNumber} - ` : ""}${r.meetingName}`;
+const caps = (t: string, o: Record<string, unknown> = {}) => ({ text: t.toUpperCase(), fontSize: 6.8, bold: true, characterSpacing: 0.7, ...o });
+const none = { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 };
+const hair = (n: { table: { body: unknown[] } }, i: number) => (i === 0 || i === n.table.body.length ? 0 : 0.3);
 
-function voteHead(v: ReportVote, prev: ReportVote | null): unknown[] {
-  const sameBatch = !!v.batchId && prev?.batchId === v.batchId;
-  const out: unknown[] = [];
-  if (!sameBatch) {
-    out.push({ columns: [
-      { text: `Głosowanie nr ${v.number ?? "-"}`, bold: true, fontSize: 11 },
-      { text: `${v.item}${v.itemTitle ? ` ${v.itemTitle}` : ""}`, fontSize: 9, alignment: "right", width: "*" },
-    ], columnGap: 12, margin: [0, 0, 0, 3] });
-    out.push({ text: v.title, bold: true, fontSize: 11, margin: [0, 0, 0, 2] });
-    if (v.description) out.push({ text: v.description, fontSize: 9, margin: [0, 0, 0, 2] });
-  } else {
-    out.push({ text: `Głosowanie nr ${v.number ?? "-"}`, bold: true, fontSize: 10, margin: [0, 0, 0, 2] });
-  }
-  out.push({ text: [{ text: "Organ: ", bold: true }, v.organ], fontSize: 9 });
-  out.push({ text: `${v.when}; ${v.kind}`, fontSize: 8.5 });
-  out.push({ text: [{ text: "Większość: ", bold: true }, v.majority, ...(v.quorum ? [{ text: "   Kworum: ", bold: true }, v.quorum] : [])], fontSize: 8.5, margin: [0, 0, 0, 4] });
-  // Rozstrzygnięcie razem z liczbami (jedna tabela, nie dzielona).
-  out.push({
-    table: { widths: [v.decision ? 90 : 0, ...v.counts.map(() => "*")], body: [
-      [{ text: v.decision ? v.decision.toUpperCase() : "", bold: true, fontSize: 11, rowSpan: 2, margin: [0, 4, 0, 0] }, ...v.counts.map(([l]) => ({ text: l, fontSize: 8, alignment: "center" }))],
-      [{}, ...v.counts.map(([, n]) => ({ text: String(n), bold: true, fontSize: 11, alignment: "center" }))],
-    ] },
-    layout: { hLineWidth: (i: number) => (i === 0 || i === 2 ? 0.75 : 0), vLineWidth: () => 0, paddingTop: () => 2, paddingBottom: () => 2 },
-  });
-  return out;
-}
+function pdfVote(r: VotesReport, v: ReportVote, first: boolean): unknown[] {
+  // Pasek: numer posiedzenia, numer głosowania, rozstrzygnięcie.
+  const band = {
+    table: { widths: ["*", "auto"], body: [[
+      { text: [{ text: r.meetingNumber ? `${r.meetingNumber}   ` : "", fontSize: 8.5 }, { text: `Głosowanie nr ${v.number ?? "-"}`, bold: true, fontSize: 11 }], fillColor: "#e3e3e3", margin: [8, 5, 8, 4] },
+      { text: v.decision ? v.decision.toUpperCase() : "", bold: true, fontSize: 9.5, characterSpacing: 1.2, fillColor: "#e3e3e3", margin: [8, 6, 8, 4] },
+    ]] },
+    layout: none,
+  };
+  const meta = [v.organ, v.kind, `${v.date}, godz. ${v.times}`, ...(v.operator ? [`operator: ${v.operator}`] : [])].join(";  ");
+  const big = v.grid.right;
+  const counts = {
+    columns: [
+      { width: "*", table: { widths: big.map(() => "*"), body: [
+        big.map(([l]) => caps(l)),
+        big.map(([, n]) => ({ text: String(n), bold: true, fontSize: 20, lineHeight: 1 })),
+      ] }, layout: { ...none, vLineWidth: (i: number) => (i > 0 && i < big.length ? 0.4 : 0), vLineColor: () => "#000", paddingLeft: (i: number) => (i ? 8 : 0), paddingTop: (i: number) => (i ? 1 : 0) } },
+      { width: 118, table: { widths: ["*", 26], body: v.grid.left.map(([l, n]) => [{ text: l, fontSize: 8.5 }, { text: String(n), bold: true, alignment: "right", fontSize: 8.5 }]) },
+        layout: { ...none, hLineWidth: (i: number, n: { table: { body: unknown[] } }) => hair(n, i), paddingTop: () => 1.5, paddingBottom: () => 1.5 } },
+    ],
+    columnGap: 18, margin: [0, 10, 0, 0],
+  };
+  const head = { stack: [
+    band,
+    { text: `${v.item}${v.itemTitle ? ` ${v.itemTitle}` : ""}`, fontSize: 8.5, margin: [0, 7, 0, 1] },
+    { text: v.title, bold: true, fontSize: 12, lineHeight: 1.1 },
+    ...(v.description ? [{ text: v.description, fontSize: 8.5, margin: [0, 2, 0, 0] }] : []),
+    { text: meta, fontSize: 8, margin: [0, 4, 0, 0] },
+    counts,
+    { canvas: [{ type: "line", x1: 0, y1: 0, x2: W, y2: 0, lineWidth: 0.4 }], margin: [0, 8, 0, 4] },
+    { text: [{ text: "Większość: ", bold: true }, v.majority, ...(v.quorum ? [{ text: "     Kworum: ", bold: true }, v.quorum] : [])], fontSize: 8 },
+  ], unbreakable: true, margin: [0, first ? 0 : 20, 0, 0] };
+  const out: unknown[] = [head];
 
-function voteBlock(v: ReportVote, prev: ReportVote | null, idx: number): unknown[] {
-  const blocks: unknown[] = [{ stack: voteHead(v, prev), unbreakable: true, margin: [0, idx === 0 ? 0 : 10, 0, 0] }];
   if (v.rows?.length && v.rowHeader) {
-    blocks.push({
-      table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: ["*", ...v.rowHeader.slice(1).map(() => 50), ...(v.rows.some((r) => r.decision) ? [60] : [])], body: [
-        [...v.rowHeader.map((h) => ({ text: h, bold: true })), ...(v.rows.some((r) => r.decision) ? [{ text: "Wynik", bold: true }] : [])],
-        ...v.rows.map((r) => [r.label, ...r.cells.map((c) => ({ text: c, alignment: "center" })), ...(v.rows!.some((x) => x.decision) ? [r.decision ?? "-"] : [])]),
+    const dec = v.rows.some((x) => x.decision);
+    out.push({
+      table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: ["*", ...v.rowHeader.slice(1).map(() => 46), ...(dec ? [60] : [])], body: [
+        [...v.rowHeader.map((h, i) => caps(h, { alignment: i ? "right" : "left" })), ...(dec ? [caps("Wynik", { alignment: "right" })] : [])],
+        ...v.rows.map((x) => [x.label, ...x.cells.map((c) => ({ text: c, alignment: "right", bold: true })), ...(dec ? [{ text: x.decision ?? "-", alignment: "right" }] : [])]),
       ] },
-      layout: grid, fontSize: 9, margin: [0, 6, 0, 0],
+      layout: { ...none, hLineWidth: (i: number, n: { table: { body: unknown[] } }) => (i === 1 ? 0.6 : hair(n, i)), paddingTop: () => 2.5, paddingBottom: () => 2.5, paddingRight: () => 2 },
+      fontSize: 9, margin: [0, 10, 0, 0],
     });
   }
   if (v.names.length) {
-    blocks.push({
+    out.push({
       table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: [110, "*"], body: [
-        [{ text: `Głosowanie nr ${v.number ?? "-"} - ${v.organ} - wykaz imienny`, colSpan: 2, fontSize: 8, italics: true }, {}],
+        [caps(`Głosowanie nr ${v.number ?? "-"}: wykaz imienny`, { colSpan: 2, margin: [0, 0, 0, 2] }), {}],
         ...v.names.map((g) => [{ text: `${g.label} (${g.names.length})`, bold: true }, g.names.join(", ")]),
       ] },
-      layout: thin, fontSize: 9, margin: [0, 6, 0, 0],
+      layout: { ...none, hLineWidth: (i: number, n: { table: { body: unknown[] } }) => (i === 1 ? 0.6 : hair(n, i)), paddingTop: () => 2.5, paddingBottom: () => 2.5, paddingRight: () => 6 },
+      fontSize: 8.8, margin: [0, 10, 0, 0],
     });
   }
-  if (v.notes.length) blocks.push({ stack: v.notes.map((n) => ({ text: n, fontSize: 8.5 })), margin: [0, 4, 0, 0] });
-  blocks.push({ canvas: [{ type: "line", x1: 0, y1: 0, x2: 595.28 - M.l - M.r, y2: 0, lineWidth: 0.5 }], margin: [0, 8, 0, 0] });
-  return blocks;
+  if (v.notes.length) out.push({ stack: v.notes.map((n) => ({ text: n })), fontSize: 8, margin: [0, 5, 0, 0] });
+  return out;
 }
 
-function participationBlocks(r: VotesReport): unknown[] {
+function pdfParticipation(r: VotesReport): unknown[] {
   return r.participation.flatMap((t) => [
-    { text: `Udział w głosowaniach jawnych - ${t.organ}`, bold: true, fontSize: 11, margin: [0, 14, 0, 2], headlineLevel: 1 },
-    { text: `Głosowań jawnych w zakresie raportu: ${t.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, fontSize: 8.5, margin: [0, 0, 0, 4] },
-    { table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: [24, "*", 70, 70], body: [
-      [{ text: "Lp.", bold: true }, { text: "Nazwisko i imię", bold: true }, { text: "Głosował(a)", bold: true, alignment: "center" }, { text: "Uprawniony(a)", bold: true, alignment: "center" }],
-      ...t.rows.map((x, i) => [String(i + 1), x.name, { text: String(x.voted), alignment: "center" }, { text: String(x.eligible), alignment: "center" }]),
-    ] }, layout: grid, fontSize: 9 },
+    { text: `Udział w głosowaniach jawnych: ${t.organ}`, bold: true, fontSize: 12, margin: [0, 22, 0, 2], headlineLevel: 1 },
+    { text: `Głosowań jawnych w zakresie raportu: ${t.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, fontSize: 8.5, margin: [0, 0, 0, 6] },
+    { table: { headerRows: 1, dontBreakRows: true, widths: [20, "*", 64, 64, 50], body: [
+      ["Lp.", "Nazwisko i imię", "Głosował(a)", "Uprawniony(a)", "Udział"].map((h, i) => caps(h, { alignment: i >= 2 ? "right" : "left" })),
+      ...t.rows.map((x, i) => [{ text: `${i + 1}.`, alignment: "right" }, x.name, { text: String(x.voted), alignment: "right" }, { text: String(x.eligible), alignment: "right" },
+        { text: x.eligible ? `${Math.round((x.voted / x.eligible) * 100)}%` : "-", alignment: "right", bold: true }]),
+    ] }, layout: { ...none, hLineWidth: (i: number, n: { table: { body: unknown[] } }) => (i === 1 ? 0.6 : hair(n, i)), paddingTop: () => 2.5, paddingBottom: () => 2.5, paddingRight: () => 4 }, fontSize: 9 },
   ]);
 }
 
 export async function votesReportPdf(r: VotesReport): Promise<Buffer> {
   const content: unknown[] = [
-    { text: r.organization, fontSize: 10 },
-    { text: "Raport z głosowań", bold: true, fontSize: 18, margin: [0, 4, 0, 2] },
-    { text: `${shortRef(r)}${r.dateText ? `, ${r.dateText}` : ""}`, fontSize: 11 },
-    { text: r.variant === "short" ? "Wariant skrócony (bez wykazów imiennych)." : "", fontSize: 8.5, margin: [0, 2, 0, 0] },
-    { canvas: [{ type: "line", x1: 0, y1: 0, x2: 595.28 - M.l - M.r, y2: 0, lineWidth: 1 }], margin: [0, 8, 0, 10] },
+    caps(r.organization, { fontSize: 8, characterSpacing: 1.2 }),
+    { text: "Raport z głosowań", bold: true, fontSize: 22, margin: [0, 4, 0, 2] },
+    { text: `${shortRef(r)}${r.dateText ? `, ${r.dateText}` : ""}`, fontSize: 10.5 },
+    { canvas: [{ type: "line", x1: 0, y1: 0, x2: W, y2: 0, lineWidth: 1.6, lineColor: "#b5b5b5" }], margin: [0, 10, 0, 16] },
   ];
   if (!r.votes.length) content.push({ text: "Brak zamkniętych głosowań w wybranym zakresie." });
-  r.votes.forEach((v, i) => content.push(...voteBlock(v, i ? r.votes[i - 1] : null, i)));
-  content.push(...participationBlocks(r));
+  r.votes.forEach((v, i) => content.push(...pdfVote(r, v, i === 0)));
+  content.push(...pdfParticipation(r));
   return renderPdf({
     info: { title: `Raport z głosowań - ${shortRef(r)}` },
     pageSize: "A4",
     pageMargins: [M.l, M.t, M.r, M.b],
-    defaultStyle: { font: "Lato", fontSize: 9.5, lineHeight: 1.1 },
-    header: (page: number) => (page > 1 ? { text: `${shortRef(r)} - raport z głosowań`, fontSize: 8, margin: [M.l, 28, M.r, 0] } : null),
-    footer: (cp: number, pc: number) => ({ text: `Strona ${cp} z ${pc}`, alignment: "right", fontSize: 8, margin: [M.l, 20, M.r, 0] }),
-    // Nagłówek sekcji nie zostaje sam na dole strony.
+    defaultStyle: { font: "Lato", fontSize: 9, lineHeight: 1.1 },
+    header: (page: number) => (page > 1 ? { text: `${shortRef(r)} - raport z głosowań`, fontSize: 7.5, margin: [M.l, 24, M.r, 0] } : null),
+    footer: (cp: number, pc: number) => ({ text: `Strona ${cp} z ${pc}`, alignment: "right", fontSize: 7.5, margin: [M.l, 18, M.r, 0] }),
     pageBreakBefore: (node: { headlineLevel?: number; startPosition: { top: number; pageInnerHeight: number } }) =>
       node.headlineLevel === 1 && node.startPosition.top > node.startPosition.pageInnerHeight - 90,
     content,
   });
 }
 
-// ─── DOCX ─────────────────────────────────────────────────────────────
+// ─── DOCX: te same tabele jako rzeczywiste tabele Worda ─────────────────
 
 const FONT = "Arial";
-const run = (text: string, o: { bold?: boolean; size?: number; italics?: boolean } = {}) => new TextRun({ text, bold: o.bold, italics: o.italics, size: o.size ?? 19, font: FONT });
-const para = (children: TextRun[], o: { after?: number; before?: number; keepNext?: boolean; align?: (typeof AlignmentType)[keyof typeof AlignmentType] } = {}) =>
-  new Paragraph({ children, spacing: { after: o.after ?? 40, before: o.before ?? 0 }, keepNext: o.keepNext, keepLines: true, alignment: o.align });
-const NONE = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
 const LINE = { style: BorderStyle.SINGLE, size: 4, color: "000000" };
-const cell = (children: Paragraph[], o: { width?: number; span?: number; borders?: "grid" | "rows" } = {}) => new TableCell({
-  children, columnSpan: o.span,
-  width: o.width ? { size: o.width, type: WidthType.DXA } : undefined,
-  borders: o.borders === "grid" ? { top: LINE, bottom: LINE, left: LINE, right: LINE } : { top: LINE, bottom: LINE, left: NONE, right: NONE },
-});
+const BORDERS = { top: LINE, bottom: LINE, left: LINE, right: LINE };
+const run = (text: string, o: { bold?: boolean; size?: number } = {}) => new TextRun({ text, bold: o.bold, size: o.size ?? 17, font: FONT });
+const para = (text: string, o: { bold?: boolean; size?: number; center?: boolean; keepNext?: boolean } = {}) =>
+  new Paragraph({ alignment: o.center ? AlignmentType.CENTER : undefined, keepNext: o.keepNext, keepLines: true, spacing: { before: 30, after: 30 }, children: text.split("\n").flatMap((t, i) => (i ? [new TextRun({ break: 1 }), run(t, o)] : [run(t, o)])) });
+function c(text: string, o: { span?: number; grey?: boolean; bold?: boolean; center?: boolean; size?: number; w?: number; keepNext?: boolean; merge?: "start" | "cont"; paras?: Paragraph[] } = {}) {
+  return new TableCell({
+    columnSpan: o.span,
+    verticalMerge: o.merge === "start" ? VerticalMergeType.RESTART : o.merge === "cont" ? VerticalMergeType.CONTINUE : undefined, borders: BORDERS, verticalAlign: VerticalAlign.CENTER,
+    width: o.w ? { size: o.w, type: WidthType.DXA } : undefined,
+    shading: o.grey ? { type: ShadingType.CLEAR, color: "auto", fill: "E6E6E6" } : undefined,
+    margins: { left: 80, right: 80 },
+    children: o.paras ?? [para(text, { bold: o.bold, center: o.center, size: o.size, keepNext: o.keepNext })],
+  });
+}
+const row = (cells: TableCell[], o: { header?: boolean } = {}) => new TableRow({ cantSplit: true, tableHeader: o.header, children: cells });
+const table = (rows: TableRow[], cols: number[]) => new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: cols, rows });
 
-function docxVote(v: ReportVote, prev: ReportVote | null): (Paragraph | Table)[] {
+const NONE = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+const HAIR = { style: BorderStyle.SINGLE, size: 2, color: "000000" };
+const RULE = { style: BorderStyle.SINGLE, size: 6, color: "000000" };
+const nb = { top: NONE, bottom: NONE, left: NONE, right: NONE };
+function cell(children: Paragraph[], o: { span?: number; fill?: boolean; bottom?: typeof HAIR; left?: typeof HAIR; w?: number } = {}) {
+  return new TableCell({
+    columnSpan: o.span, verticalAlign: VerticalAlign.CENTER,
+    width: o.w ? { size: o.w, type: WidthType.DXA } : undefined,
+    borders: { ...nb, bottom: o.bottom ?? NONE, left: o.left ?? NONE },
+    shading: o.fill ? { type: ShadingType.CLEAR, color: "auto", fill: "E3E3E3" } : undefined,
+    margins: { left: 100, right: 100, top: 30, bottom: 30 },
+    children,
+  });
+}
+const p2 = (runs: TextRun[], o: { right?: boolean; keepNext?: boolean; after?: number; before?: number } = {}) =>
+  new Paragraph({ alignment: o.right ? AlignmentType.RIGHT : undefined, keepNext: o.keepNext ?? true, keepLines: true, spacing: { before: o.before ?? 0, after: o.after ?? 0 }, children: runs });
+const t = (text: string, o: { bold?: boolean; size?: number; white?: boolean; caps?: boolean } = {}) =>
+  new TextRun({ text: o.caps ? text.toUpperCase() : text, bold: o.bold, size: o.size ?? 17, font: FONT, color: o.white ? "FFFFFF" : undefined, characterSpacing: o.caps ? 14 : undefined });
+const plainTable = (rows: TableRow[], cols: number[]) => new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: cols, borders: { ...nb, insideHorizontal: NONE, insideVertical: NONE }, rows });
+
+function docxVote(r: VotesReport, v: ReportVote): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
-  const sameBatch = !!v.batchId && prev?.batchId === v.batchId;
-  out.push(para([run(`Głosowanie nr ${v.number ?? "-"}`, { bold: true, size: 22 }), ...(sameBatch ? [] : [run(`     ${v.item}${v.itemTitle ? ` ${v.itemTitle}` : ""}`, { size: 18 })])], { before: 200, keepNext: true }));
-  if (!sameBatch) out.push(para([run(v.title, { bold: true, size: 22 })], { keepNext: true }));
-  if (!sameBatch && v.description) out.push(para([run(v.description, { size: 18 })], { keepNext: true }));
-  out.push(para([run("Organ: ", { bold: true, size: 18 }), run(v.organ, { size: 18 })], { keepNext: true }));
-  out.push(para([run(`${v.when}; ${v.kind}`, { size: 17 })], { keepNext: true }));
-  out.push(para([run("Większość: ", { bold: true, size: 17 }), run(v.majority, { size: 17 }), ...(v.quorum ? [run("   Kworum: ", { bold: true, size: 17 }), run(v.quorum, { size: 17 })] : [])], { keepNext: true, after: 80 }));
-  out.push(new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    rows: [
-      new TableRow({ cantSplit: true, children: [cell([para([run(v.decision ? v.decision.toUpperCase() : "", { bold: true, size: 22 })], { keepNext: true })]), ...v.counts.map(([l]) => cell([para([run(l, { size: 16 })], { align: AlignmentType.CENTER, keepNext: true })]))] }),
-      new TableRow({ cantSplit: true, children: [cell([para([])]), ...v.counts.map(([, n]) => cell([para([run(String(n), { bold: true, size: 22 })], { align: AlignmentType.CENTER })]))] }),
-    ],
-  }));
+  out.push(plainTable([new TableRow({ cantSplit: true, children: [
+    cell([p2([t(r.meetingNumber ? `${r.meetingNumber}   ` : ""), t(`Głosowanie nr ${v.number ?? "-"}`, { bold: true, size: 22 })])], { fill: true, w: 7000 }),
+    cell([p2([t(v.decision ?? "", { bold: true, size: 19, caps: true })], { right: true })], { fill: true, w: 2600 }),
+  ] })], [7000, 2600]));
+  out.push(p2([t(`${v.item}${v.itemTitle ? ` ${v.itemTitle}` : ""}`, { size: 16 })], { before: 120 }));
+  out.push(p2([t(v.title, { bold: true, size: 23 })]));
+  if (v.description) out.push(p2([t(v.description, { size: 16 })], { before: 30 }));
+  out.push(p2([t([v.organ, v.kind, `${v.date}, godz. ${v.times}`, ...(v.operator ? [`operator: ${v.operator}`] : [])].join(";  "), { size: 15 })], { before: 60, after: 120 }));
+  const big = v.grid.right;
+  const bigW = Math.floor(6600 / big.length);
+  const left = v.grid.left;
+  const rows = Math.max(2, left.length);
+  const leftRows = Array.from({ length: rows }, (_, i) => left[i] ?? null);
+  out.push(plainTable(leftRows.map((x, i) => new TableRow({ cantSplit: true, children: [
+    ...(i === 0 ? big.map(([l], j) => cell([p2([t(l, { bold: true, size: 13, caps: true })])], { w: bigW, left: j ? HAIR : undefined }))
+      : i === 1 ? big.map(([, n], j) => cell([p2([t(String(n), { bold: true, size: 38 })])], { w: bigW, left: j ? HAIR : undefined }))
+      : big.map((_, j) => cell([p2([])], { w: bigW, left: j ? HAIR : undefined }))),
+    cell([p2([t(x?.[0] ?? "", { size: 16 })])], { w: 2000, bottom: x && i < rows - 1 ? HAIR : undefined }),
+    cell([p2([t(x ? String(x[1]) : "", { bold: true, size: 16 })], { right: true })], { w: 700, bottom: x && i < rows - 1 ? HAIR : undefined }),
+  ] })), [...big.map(() => bigW), 2000, 700]));
+  out.push(new Paragraph({ keepNext: true, border: { top: HAIR }, spacing: { before: 120, after: 60 }, children: [t("Większość: ", { bold: true, size: 16 }), t(v.majority, { size: 16 }), ...(v.quorum ? [t("     Kworum: ", { bold: true, size: 16 }), t(v.quorum, { size: 16 })] : [])] }));
+
+  const head = (text: string, span: number) => new TableRow({ tableHeader: true, cantSplit: true, children: [cell([p2([t(text, { bold: true, size: 13, caps: true })], { keepNext: false })], { span, bottom: RULE })] });
   if (v.rows?.length && v.rowHeader) {
-    const dec = v.rows.some((r) => r.decision);
-    out.push(new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      rows: [
-        new TableRow({ tableHeader: true, cantSplit: true, children: [...v.rowHeader, ...(dec ? ["Wynik"] : [])].map((h) => cell([para([run(h, { bold: true, size: 18 })])], { borders: "grid" })) }),
-        ...v.rows.map((r) => new TableRow({ cantSplit: true, children: [r.label, ...r.cells, ...(dec ? [r.decision ?? "-"] : [])].map((t) => cell([para([run(t, { size: 18 })])], { borders: "grid" })) })),
-      ],
-    }));
+    const dec = v.rows.some((x) => x.decision);
+    const hdr = [...v.rowHeader, ...(dec ? ["Wynik"] : [])];
+    out.push(plainTable([
+      new TableRow({ tableHeader: true, cantSplit: true, children: hdr.map((h, i) => cell([p2([t(h, { bold: true, size: 13, caps: true })], { right: i > 0, keepNext: false })], { bottom: RULE })) }),
+      ...v.rows.map((x) => new TableRow({ cantSplit: true, children: [x.label, ...x.cells, ...(dec ? [x.decision ?? "-"] : [])].map((c, i) => cell([p2([t(c, { bold: i > 0 && i <= x.cells.length, size: 17 })], { right: i > 0, keepNext: false })], { bottom: HAIR })) })),
+    ], [5600, ...v.rowHeader.slice(1).map(() => 900), ...(dec ? [1200] : [])]));
   }
   if (v.names.length) {
-    out.push(new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      rows: [
-        new TableRow({ tableHeader: true, cantSplit: true, children: [cell([para([run(`Głosowanie nr ${v.number ?? "-"} - ${v.organ} - wykaz imienny`, { italics: true, size: 16 })])], { span: 2 })] }),
-        ...v.names.map((g) => new TableRow({ cantSplit: true, children: [
-          cell([para([run(`${g.label} (${g.names.length})`, { bold: true, size: 18 })])], { width: 2200 }),
-          cell([para([run(g.names.join(", "), { size: 18 })])]),
-        ] })),
-      ],
-    }));
+    out.push(plainTable([
+      head(`Głosowanie nr ${v.number ?? "-"}: wykaz imienny`, 2),
+      ...v.names.map((g) => new TableRow({ cantSplit: true, children: [
+        cell([p2([t(`${g.label} (${g.names.length})`, { bold: true, size: 17 })], { keepNext: false })], { bottom: HAIR }),
+        cell([p2([t(g.names.join(", "), { size: 17 })], { keepNext: false })], { bottom: HAIR }),
+      ] })),
+    ], [2300, 7300]));
   }
-  for (const n of v.notes) out.push(para([run(n, { size: 17 })]));
+  for (const n of v.notes) out.push(p2([t(n, { size: 15 })], { before: 60, keepNext: false }));
+  out.push(new Paragraph({ spacing: { after: 320 }, children: [] }));
   return out;
 }
 
 export async function votesReportDocx(r: VotesReport): Promise<Buffer> {
   const body: (Paragraph | Table)[] = [
-    para([run(r.organization, { size: 20 })]),
-    para([run("Raport z głosowań", { bold: true, size: 36 })], { after: 60 }),
-    para([run(`${shortRef(r)}${r.dateText ? `, ${r.dateText}` : ""}`, { size: 22 })], { after: 200 }),
+    new Paragraph({ children: [t(r.organization, { bold: true, size: 15, caps: true })] }),
+    new Paragraph({ spacing: { before: 60, after: 40 }, children: [run("Raport z głosowań", { bold: true, size: 40 })] }),
+    new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 16, color: "B5B5B5", space: 8 } }, spacing: { after: 320 }, children: [run(`${shortRef(r)}${r.dateText ? `, ${r.dateText}` : ""}`, { size: 21 })] }),
   ];
-  if (r.variant === "short") body.push(para([run("Wariant skrócony (bez wykazów imiennych).", { size: 17 })]));
-  r.votes.forEach((v, i) => body.push(...docxVote(v, i ? r.votes[i - 1] : null)));
+  for (const v of r.votes) body.push(...docxVote(r, v));
   for (const t of r.participation) {
-    body.push(para([run(`Udział w głosowaniach jawnych - ${t.organ}`, { bold: true, size: 22 })], { before: 280, keepNext: true }));
-    body.push(para([run(`Głosowań jawnych w zakresie raportu: ${t.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, { size: 17 })], { keepNext: true }));
-    body.push(new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      rows: [
-        new TableRow({ tableHeader: true, cantSplit: true, children: ["Lp.", "Nazwisko i imię", "Głosował(a)", "Uprawniony(a)"].map((h) => cell([para([run(h, { bold: true, size: 18 })])], { borders: "grid" })) }),
-        ...t.rows.map((x, i) => new TableRow({ cantSplit: true, children: [String(i + 1), x.name, String(x.voted), String(x.eligible)].map((s) => cell([para([run(s, { size: 18 })])], { borders: "grid" })) })),
-      ],
-    }));
+    body.push(new Paragraph({ keepNext: true, spacing: { before: 280, after: 40 }, children: [run(`Udział w głosowaniach jawnych: ${t.organ}`, { bold: true, size: 22 })] }));
+    body.push(new Paragraph({ keepNext: true, spacing: { after: 80 }, children: [run(`Głosowań jawnych w zakresie raportu: ${t.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, { size: 16 })] }));
+    body.push(table([
+      row(["Lp.", "Nazwisko i imię", "Głosował(a)", "Uprawniony(a)", "Udział"].map((h, i) => c(h, { grey: true, center: i !== 1 })), { header: true }),
+      ...t.rows.map((x, i) => row([c(`${i + 1}.`, { center: true }), c(x.name), c(String(x.voted), { center: true }), c(String(x.eligible), { center: true }), c(x.eligible ? `${Math.round((x.voted / x.eligible) * 100)}%` : "-", { center: true, bold: true })])),
+    ], [600, 4400, 1400, 1400, 1200]));
   }
+  const pageNo = () => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], font: FONT, size: 15 })] });
   const doc = new Document({
     creator: "iOBRADY", title: `Raport z głosowań - ${shortRef(r)}`,
-    styles: { default: { document: { run: { font: FONT, size: 19 } } } },
+    styles: { default: { document: { run: { font: FONT, size: 17 } } } },
     sections: [{
-      properties: { page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1020, header: 567, footer: 567 } }, titlePage: true },
-      headers: { default: new Header({ children: [para([run(`${shortRef(r)} - raport z głosowań`, { size: 16 })])] }), first: new Header({ children: [para([])] }) },
-      footers: {
-        default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], font: FONT, size: 16 })] })] }),
-        first: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], font: FONT, size: 16 })] })] }),
-      },
+      properties: { titlePage: true, page: { margin: { top: 1077, bottom: 1000, left: 900, right: 900, header: 520, footer: 520 } } },
+      headers: { default: new Header({ children: [new Paragraph({ children: [run(`${shortRef(r)} - raport z głosowań`, { size: 15 })] })] }), first: new Header({ children: [new Paragraph({ children: [] })] }) },
+      footers: { default: new Footer({ children: [pageNo()] }), first: new Footer({ children: [pageNo()] }) },
       children: body,
     }],
   });
