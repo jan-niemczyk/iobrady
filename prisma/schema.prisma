@@ -199,6 +199,7 @@ enum AuditAction {
   ATTACHMENT_UPLOADED
   ATTACHMENT_DELETED
   VOTE_BALLOT_RESET // operator wyzerował głos tajny uczestnika (bez treści głosu)
+  VOTE_SERIES_CHANGED // seria głosowań / wybory (rozdz. 15)
   USER_CREATED
   USER_UPDATED // zmiana danych, roli, aktywności lub hasła konta (metadata: zmienione pola)
   USER_DEACTIVATED
@@ -586,6 +587,7 @@ model Meeting {
   attendanceEvents  AttendanceEvent[]
   attendanceNotes   AttendanceNote[]
   sittings          MeetingSitting[]
+  voteSeries        VoteSeries[]
   notices           Notice[]
   inquiries         InquiryCase[]
   /// Miejsce posiedzenia (zawiadomienia, nagłówek strony radnego).
@@ -943,8 +945,39 @@ model Vote {
   draftVersionId String?
   draftVersion   ResolutionDraftVersion? @relation(fields: [draftVersionId], references: [id], onDelete: SetNull)
 
+  /// Seria głosowań (rozdz. 15): kolejność w serii; kolejne głosowanie otwiera prowadzący.
+  seriesId  String?
+  series    VoteSeries? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  seriesPos Int?
+  /// Tura wyborów: "RUNOFF" - dogrywka przy równej liczbie głosów na granicy miejsc.
+  roundKind String?
+
   @@index([meetingId, status])
   @@index([batchId])
+  @@index([seriesId])
+}
+
+/// Seria głosowań albo wybory w kilku turach (rozdz. 15).
+model VoteSeries {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  title     String
+  /// SERIES - kolejne głosowania; ELECTION - tury wyborów na listę kandydatów.
+  kind      String   @default("SERIES")
+  /// Wybory: liczba miejsc do obsadzenia.
+  seats     Int?
+  /// Wybory: kto przechodzi do kolejnej tury - ALL (wszyscy niewybrani), DROP_LAST (bez kandydata
+  /// z najmniejszą liczbą głosów), TOP (najlepsi, advanceTop osób; remis na granicy przechodzi).
+  advanceRule String  @default("ALL")
+  advanceTop  Int?
+  /// Kandydatury wycofane w trakcie wyborów.
+  withdrawn String[] @default([])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  votes     Vote[]
+
+  @@index([meetingId])
 }
 
 // Anonimowy znacznik: dany uczestnik oddał głos w danym TAJNYM głosowaniu.

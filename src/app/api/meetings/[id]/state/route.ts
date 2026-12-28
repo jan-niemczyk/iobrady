@@ -8,6 +8,7 @@ import { getOnlineUserIds, getOnlineGlobalIds } from "@/lib/events";
 import { NextResponse } from "next/server";
 import { sittingsOf } from "@/lib/sittings";
 import { listStats } from "@/lib/discussionProfile";
+import { seriesElection } from "@/lib/voteSeries";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -136,6 +137,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     votes: meeting.votes.map(v => ({
       // Zakres grup (rozdz. 3): komisja, partia jednoczesnych głosowań, uprawnieni z migawki.
       scopeLabel: v.scopeLabel, batchId: v.batchId, orgUnitIds: v.orgUnitIds, scopeJoint: v.scopeJoint,
+      seriesId: v.seriesId, seriesPos: v.seriesPos, roundKind: v.roundKind,
       eligibleUserIds: v.orgUnitIds.length > 0 && v.status !== "READY" && v.status !== "DRAFT" ? v.roster.map((r) => r.userId).filter((x): x is string => !!x) : null,
       // Kworum głosowania z migawki (skład właściwego organu), dla trwających i zakończonych.
       voteQuorum: v.resultFullBodyCount != null || v.resultEligibleCount != null ? (() => {
@@ -165,6 +167,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       id: m.id, content: m.content, publishedAt: m.publishedAt.toISOString(),
       hidden: !!m.hiddenAt,
     })),
+    // Serie głosowań i wybory (rozdz. 15): kolejność, stan wyborów i propozycja kolejnej tury.
+    voteSeries: await Promise.all((await prisma.voteSeries.findMany({ where: { meetingId: meeting.id }, orderBy: { createdAt: "asc" } })).map(async (vs) => ({
+      id: vs.id, title: vs.title, kind: vs.kind, seats: vs.seats, advanceRule: vs.advanceRule, advanceTop: vs.advanceTop, withdrawn: vs.withdrawn,
+      election: vs.kind === "ELECTION" ? await seriesElection(prisma, vs.id) : null,
+    }))),
     speakerLists: await Promise.all(meeting.speakerLists.map(async (sl) => ({
       id: sl.id,
       // Profil dyskusji (rozdz. 9): wykorzystany i pozostały czas, liczba wystąpień.

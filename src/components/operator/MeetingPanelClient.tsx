@@ -17,6 +17,7 @@ import { ChairMessagesCard } from "@/components/operator/ChairMessagesCard";
 import { AgendaMemosModal } from "@/components/operator/AgendaMemosModal";
 import { OpinionFromVoteModal } from "@/components/operator/OpinionFromVoteModal";
 import { VotesReportModal } from "@/components/operator/VotesReportModal";
+import { SeriesModal, NextRoundModal, type SeriesState, type SeriesVote } from "@/components/operator/VoteSeriesModals";
 import { Modal } from "@/components/operator/Modal";
 import { AgendaEditorClient } from "@/components/operator/AgendaEditorClient";
 import { DisplayControlPanel } from "@/components/operator/DisplayControlPanel";
@@ -79,6 +80,9 @@ interface VoteState {
   /** Zakres grup (rozdz. 3). */
   scopeLabel?: string | null;
   batchId?: string | null;
+  seriesId?: string | null;
+  seriesPos?: number | null;
+  roundKind?: string | null;
   orgUnitIds?: string[];
   scopeJoint?: boolean;
   /** Uprawnieni z migawki (głosowanie z zakresem grup, po otwarciu). */
@@ -95,6 +99,7 @@ export interface MeetingClientState {
   status: MeetingStatus;
   scheduledAt: string;
   sittings?: SittingView[];
+  voteSeries?: SeriesState[];
   location?: string | null;
   nameInflected?: string | null;
   locationInflected?: string | null;
@@ -196,6 +201,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const evtRef = useRef<EventSource | null>(null);
   const [composerMode, setComposerMode] = useState<"item" | "adhoc" | "plan" | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [seriesModal, setSeriesModal] = useState<{ series: SeriesState | null; initialIds?: string[] } | null>(null);
+  const [nextRoundSeries, setNextRoundSeries] = useState<SeriesState | null>(null);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [justClosedId, setJustClosedId] = useState<string | null>(null);
   // Jednoczesne głosowania komisji: które z trwających jest pokazane w panelu głosowania.
@@ -535,28 +542,35 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
     const a = state.agenda.find((x) => x.id === itemId);
     return a ? a.order : 9998;
   };
-  const plannedVotes = allVotes.filter((v) => v.status === "READY").sort((a, b) => {
+  const seriesList = state.voteSeries ?? [];
+  const seriesVotes = (sid: string) => state.votes.filter((v) => v.seriesId === sid).sort((a, b) => (a.seriesPos ?? 0) - (b.seriesPos ?? 0));
+  const plannedVotes = allVotes.filter((v) => v.status === "READY" && !v.seriesId).sort((a, b) => {
     const oa = orderOfItem(a.agendaItemId), ob = orderOfItem(b.agendaItemId);
     if (oa !== ob) return oa - ob;                 // najpierw wg punktu porządku
     return (a.createdAt ?? "").localeCompare(b.createdAt ?? ""); // potem wg kolejności dodania
   });
-  const doneVotes = allVotes.filter((v) => v.status !== "READY");
+  const doneVotes = allVotes.filter((v) => v.status !== "READY" && !(v.seriesId && seriesList.some((s) => s.id === v.seriesId)));
+  const seriesVoteData = (): SeriesVote[] => state.votes.map((v) => ({ id: v.id, title: v.title, number: v.number, status: v.status, type: v.type, seriesId: v.seriesId, scope: scopeOf(v), options: v.options, maxSelections: v.maxSelections }));
 
   // Wiersz pojedynczego głosowania (używany w sekcjach: zaplanowane / przeprowadzone)
-  function voteRow(v: VoteState) {
+  function voteRow(v: VoteState, inSeries?: { pos: number; scopeChanged: string | null; next: boolean }) {
     const isCurrentItem = v.status === "READY" && !!v.agendaItemId && v.agendaItemId === state.currentAgendaItemId;
     return (
-      <li key={v.id} className={`list-group-item d-flex flex-column gap-2${isCurrentItem ? " vote-row-current" : ""}`}>
+      <li key={v.id} className={`list-group-item d-flex flex-column gap-2${isCurrentItem ? " vote-row-current" : ""}${inSeries ? " ps-4" : ""}`}>
                     <div className="d-flex align-items-start gap-2 min-w-0">
+                      {inSeries && <span className="row-num mono small">{inSeries.pos}.</span>}
                       {v.number != null && (
                         <span className="row-num mono small">#{v.number}</span>
                       )}
                       <div className="min-w-0 flex-grow-1">
                         <div className="fw-medium" style={{ overflowWrap: "anywhere" }}>
                           {isCurrentItem && <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-2">Bieżący punkt</span>}
+                          {inSeries?.next && <span className="badge text-bg-light border me-2">Następne w serii</span>}
+                          {v.roundKind === "RUNOFF" && <span className="badge text-bg-light border me-2">Dogrywka</span>}
                           {v.title}
                         </div>
-                        {scopeOf(v) && <div className="small fw-semibold mt-1">Głosuje: {scopeOf(v)}</div>}
+                        {(scopeOf(v) || inSeries) && <div className="small fw-semibold mt-1">Głosuje: {scopeOf(v) ?? "cały skład"}</div>}
+                        {inSeries?.scopeChanged && <div className="small mt-1"><span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Zmiana organu</span> <span className="text-body-secondary">poprzednio: {inSeries.scopeChanged}</span></div>}
                         {v.description && (
                           <div className="small text-body-secondary mt-1" style={{ overflowWrap: "anywhere" }}>{v.description}</div>
                         )}
@@ -653,6 +667,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                 Odśwież obecność w wydruku
                               </button>
                             </li>
+                          )}
+                          {v.status === "CLOSED" && v.type === "LIST" && !v.seriesId && state.status !== "CLOSED" && (
+                            <li><button type="button" className="dropdown-item" onClick={() => setSeriesModal({ series: null, initialIds: [v.id] })}>Wybory w turach…</button></li>
                           )}
                           {v.status === "CLOSED" && state.resolutionsEnabled && (
                             <li><button type="button" className="dropdown-item" onClick={() => setOpinionVote({ id: v.id, number: v.number, title: v.title })}>Dołącz wynik jako opinię komisji</button></li>
@@ -1166,15 +1183,52 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             <SectionHeader
               title={`Głosowania (${allVotes.length})`}
               right={state.status !== "CLOSED" && (
-                <button className="btn btn-sm" onClick={() => setImportOpen(true)}>
-                  Importuj z tekstu
-                </button>
+                <div className="d-flex gap-1">
+                  <button className="btn btn-sm" onClick={() => setImportOpen(true)}>
+                    Importuj z tekstu
+                  </button>
+                  <button className="btn btn-sm" onClick={() => setSeriesModal({ series: null })}>
+                    Seria…
+                  </button>
+                </div>
               )}
             />
             {allVotes.length === 0 ? (
               <div className="card-body small text-body-secondary">Brak głosowań.</div>
             ) : (
               <ul className="list-group list-group-flush overflow-y-auto" style={{ maxHeight: 640 }}>
+                {seriesList.map((sr) => {
+                  const vs = seriesVotes(sr.id);
+                  const nextId = vs.find((v) => v.status === "READY")?.id;
+                  const el = sr.election;
+                  const canNext = el && (el.proposal.kind === "ROUND" || el.proposal.kind === "RUNOFF");
+                  return [
+                    <li key={`s-${sr.id}`} className="list-group-item py-2 bg-body-tertiary d-flex flex-wrap align-items-center gap-2">
+                      <div className="flex-grow-1 min-w-0">
+                        <span className="small fw-semibold">{sr.kind === "ELECTION" ? "Wybory" : "Seria"}: {sr.title}</span>
+                        {el && <span className="small text-body-secondary"> - miejsc {el.seats}, wybrani: {el.elected.length ? el.elected.join(", ") : "-"}, pozostało {el.remainingSeats}</span>}
+                      </div>
+                      {el && state.status !== "CLOSED" && (
+                        <button className={`btn btn-sm${canNext ? " btn-primary" : ""}`} disabled={!canNext} onClick={() => setNextRoundSeries(sr)}>Kolejna tura…</button>
+                      )}
+                      {state.status !== "CLOSED" && (
+                        <div className="dropdown">
+                          <button className="btn btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label={`Seria ${sr.title}: czynności`}>Seria</button>
+                          <ul className="dropdown-menu dropdown-menu-end">
+                            <li><button type="button" className="dropdown-item" onClick={() => setSeriesModal({ series: sr })}>Kolejność i skład…</button></li>
+                            <li><button type="button" className="dropdown-item text-danger" onClick={() => act(`/api/vote-series/${sr.id}`, undefined, { title: "Rozwiązać serię?", message: "Głosowania zostaną jako zwykłe.", confirmLabel: "Rozwiąż" }, "DELETE", "Seria została rozwiązana.")}>Rozwiąż serię</button></li>
+                          </ul>
+                        </div>
+                      )}
+                    </li>,
+                    ...vs.filter((v) => v.status !== "OPEN").map((v) => {
+                      const i = vs.indexOf(v);
+                      const prev = i > 0 ? vs[i - 1] : null;
+                      const changed = prev && (scopeOf(prev) ?? "") !== (scopeOf(v) ?? "") ? (scopeOf(prev) ?? "cały skład") : null;
+                      return voteRow(v, { pos: i + 1, scopeChanged: changed, next: v.id === nextId });
+                    }),
+                  ];
+                })}
                 {plannedVotes.length > 0 && (
                   <li className="list-group-item py-1 small fw-semibold text-body-secondary bg-body-tertiary position-sticky top-0 z-1">
                     Zaplanowane ({plannedVotes.length})
@@ -1403,6 +1457,16 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         );
       })()}
 
+      {seriesModal && (
+        <SeriesModal meetingId={state.id} series={seriesModal.series} initialIds={seriesModal.initialIds} votes={seriesVoteData()}
+          onClose={() => setSeriesModal(null)} onDone={() => { setSeriesModal(null); void refetch(); }} />
+      )}
+      {nextRoundSeries && (() => {
+        const fresh = (state.voteSeries ?? []).find((x) => x.id === nextRoundSeries.id);
+        return fresh?.election ? (
+          <NextRoundModal series={fresh} votes={seriesVoteData()} onClose={() => setNextRoundSeries(null)} onDone={() => { setNextRoundSeries(null); void refetch(); }} />
+        ) : null;
+      })()}
       {importOpen && (
         <BulkImportModal
           meetingId={state.id}
