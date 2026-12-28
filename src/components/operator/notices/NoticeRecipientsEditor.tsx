@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { NoticeRecipient } from "@/lib/noticeText";
-import { notify, notifyFailure } from "@/lib/feedback";
+import { ask, notify, notifyFailure } from "@/lib/feedback";
 import { IconSearch, IconTrash } from "@/components/ui/Icon";
 
 interface Options {
@@ -11,6 +11,7 @@ interface Options {
   contacts: NoticeRecipient[];
   units: { id: string; name: string; userIds: string[] }[];
   participantIds: string[];
+  groups: { id: string; name: string; members: NoticeRecipient[] }[];
 }
 
 /**
@@ -20,12 +21,38 @@ interface Options {
  */
 export function NoticeRecipientsEditor({ meetingId, value, onChange }: { meetingId: string; value: NoticeRecipient[]; onChange: (v: NoticeRecipient[]) => void }) {
   const [opt, setOpt] = useState<Options | null>(null);
-  const [tab, setTab] = useState<"participants" | "users" | "units" | "guests" | "contacts" | "manual">("participants");
+  const [tab, setTab] = useState<"participants" | "users" | "units" | "groups" | "guests" | "contacts" | "manual">("participants");
+  const [groupName, setGroupName] = useState("");
   const [q, setQ] = useState("");
-  const [manual, setManual] = useState({ name: "", functionTitle: "", institution: "", address: "", salutation: "" });
+  const [manual, setManual] = useState({ name: "", functionTitle: "", institution: "", address: "", salutation: "", email: "" });
   const [saveContact, setSaveContact] = useState(false);
 
-  useEffect(() => { fetch(`/api/notices/recipient-options?meeting=${meetingId}`).then((r) => (r.ok ? r.json() : null)).then(setOpt); }, [meetingId]);
+  const loadOpt = () => fetch(`/api/notices/recipient-options?meeting=${meetingId}`).then((r) => (r.ok ? r.json() : null)).then(setOpt);
+  useEffect(() => { loadOpt(); }, [meetingId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Członkowie stałej grupy: konta, goście i kontakty z bieżącymi danymi słownika, reszta z zapisu grupy.
+  function groupMembers(g: Options["groups"][number]): NoticeRecipient[] {
+    if (!opt) return [];
+    const byKey = new Map([...opt.users, ...opt.guests, ...opt.contacts].map((r) => [r.key, r]));
+    return g.members.map((m) => byKey.get(m.key) ?? m).filter((m) => m.source === "manual" || byKey.has(m.key));
+  }
+  async function saveGroup(existing?: Options["groups"][number]) {
+    if (!value.length) return;
+    if (existing && !(await ask({ title: `Zastąpić skład grupy „${existing.name}”?`, message: `Grupa otrzyma bieżących adresatów dokumentu (${value.length}).`, confirmLabel: "Zastąp" }))) return;
+    const r = existing
+      ? await fetch(`/api/recipient-groups/${existing.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ members: value }) })
+      : await fetch("/api/recipient-groups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: groupName.trim(), members: value }) });
+    if (!r.ok) { await notifyFailure(r); return; }
+    notify.success(existing ? "Zapisano skład grupy" : "Utworzono grupę odbiorców");
+    setGroupName("");
+    await loadOpt();
+  }
+  async function deleteGroup(g: Options["groups"][number]) {
+    if (!(await ask({ title: `Usunąć grupę „${g.name}”?`, message: "Adresaci w dokumentach zostają.", confirmLabel: "Usuń", danger: true }))) return;
+    const r = await fetch(`/api/recipient-groups/${g.id}`, { method: "DELETE" });
+    if (!r.ok) { await notifyFailure(r); return; }
+    await loadOpt();
+  }
   const keys = useMemo(() => new Set(value.map((r) => r.key)), [value]);
 
   function addMany(list: NoticeRecipient[]) {
@@ -35,7 +62,7 @@ export function NoticeRecipientsEditor({ meetingId, value, onChange }: { meeting
     for (const r of list) {
       const k2 = `${r.name.trim().toLocaleLowerCase("pl")}|${r.institution.trim().toLocaleLowerCase("pl")}`;
       if (keys.has(r.key) || seen.has(k2)) { dup++; continue; }
-      seen.add(k2); add.push({ key: r.key, source: r.source, name: r.name, functionTitle: r.functionTitle, institution: r.institution, address: r.address, salutation: r.salutation });
+      seen.add(k2); add.push({ key: r.key, source: r.source, name: r.name, functionTitle: r.functionTitle, institution: r.institution, address: r.address, salutation: r.salutation, ...(r.email ? { email: r.email } : {}) });
     }
     onChange([...value, ...add]);
     if (dup) notify.info(`Pominięto duplikaty: ${dup}`);
@@ -58,11 +85,11 @@ export function NoticeRecipientsEditor({ meetingId, value, onChange }: { meeting
       notify.success("Zapisano adresata w kontaktach.");
     }
     addMany([{ key, source, ...manual }]);
-    setManual({ name: "", functionTitle: "", institution: "", address: "", salutation: "" });
+    setManual({ name: "", functionTitle: "", institution: "", address: "", salutation: "", email: "" });
     setSaveContact(false);
   }
 
-  const TABS: [typeof tab, string][] = [["participants", "Uczestnicy posiedzenia"], ["users", "Wszystkie konta"], ["units", "Grupy"], ["guests", "Goście"], ["contacts", "Kontakty"], ["manual", "Wpisz ręcznie"]];
+  const TABS: [typeof tab, string][] = [["participants", "Uczestnicy posiedzenia"], ["users", "Wszystkie konta"], ["units", "Grupy"], ["groups", "Stałe grupy"], ["guests", "Goście"], ["contacts", "Kontakty"], ["manual", "Wpisz ręcznie"]];
   return (
     <div className="row g-3">
       <div className="col-12 col-xl-5">
@@ -76,10 +103,29 @@ export function NoticeRecipientsEditor({ meetingId, value, onChange }: { meeting
               <input className="form-control form-control-sm" placeholder="Funkcja" aria-label="Funkcja" value={manual.functionTitle} onChange={(e) => setManual({ ...manual, functionTitle: e.target.value })} maxLength={200} />
               <input className="form-control form-control-sm" placeholder="Instytucja" aria-label="Instytucja" value={manual.institution} onChange={(e) => setManual({ ...manual, institution: e.target.value })} maxLength={300} />
               <textarea className="form-control form-control-sm" rows={2} placeholder="Adres (opcjonalnie)" aria-label="Adres" value={manual.address} onChange={(e) => setManual({ ...manual, address: e.target.value })} maxLength={1000} />
+              <input className="form-control form-control-sm" type="email" placeholder="E-mail (opcjonalnie)" aria-label="E-mail" value={manual.email} onChange={(e) => setManual({ ...manual, email: e.target.value })} maxLength={254} />
               <input className="form-control form-control-sm" placeholder="Zwrot grzecznościowy, np. Szanowny Panie" aria-label="Zwrot grzecznościowy" value={manual.salutation} onChange={(e) => setManual({ ...manual, salutation: e.target.value })} maxLength={120} />
               <div className="form-check small"><input className="form-check-input" type="checkbox" id="nr-save" checked={saveContact} onChange={(e) => setSaveContact(e.target.checked)} /><label className="form-check-label" htmlFor="nr-save">Zapisz także w słowniku kontaktów</label></div>
               <button type="button" className="btn btn-sm btn-primary" disabled={!manual.name.trim()} onClick={addManual}>Dodaj adresata</button>
             </div>
+          ) : tab === "groups" ? (
+            <ul className="list-unstyled mb-0 d-flex flex-column gap-1">
+              {opt.groups.length === 0 && <li className="text-body-secondary small">Brak stałych grup.</li>}
+              {opt.groups.map((g) => (
+                <li key={g.id} className="d-flex justify-content-between align-items-center gap-2">
+                  <span>{g.name} <span className="text-body-secondary small">({groupMembers(g).length})</span></span>
+                  <span className="d-flex gap-1">
+                    <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => addMany(groupMembers(g))}>Dodaj członków</button>
+                    <button type="button" className="btn btn-sm" disabled={!value.length} title="Zastąp skład bieżącymi adresatami" onClick={() => saveGroup(g)}>Zastąp skład</button>
+                    <button type="button" className="btn btn-sm agenda-del" aria-label={`Usuń grupę ${g.name}`} onClick={() => deleteGroup(g)}><IconTrash /></button>
+                  </span>
+                </li>
+              ))}
+              <li className="d-flex gap-2 mt-2">
+                <input className="form-control form-control-sm" placeholder="Nazwa nowej grupy" aria-label="Nazwa nowej grupy" maxLength={120} value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+                <button type="button" className="btn btn-sm btn-outline-primary text-nowrap" disabled={!groupName.trim() || !value.length} onClick={() => saveGroup()}>Zapisz adresatów jako grupę</button>
+              </li>
+            </ul>
           ) : tab === "units" ? (
             <ul className="list-unstyled mb-0 d-flex flex-column gap-1">
               {opt.units.length === 0 && <li className="text-body-secondary small">Brak grup organizacyjnych.</li>}
@@ -123,8 +169,8 @@ export function NoticeRecipientsEditor({ meetingId, value, onChange }: { meeting
                   <button type="button" className="btn btn-sm agenda-del" aria-label={`Usuń adresata ${r.name}`} onClick={(e) => { e.preventDefault(); onChange(value.filter((_, j) => j !== i)); }}><IconTrash /></button>
                 </summary>
                 <div className="row g-2 mt-1">
-                  {([["name", "Nazwa / imię i nazwisko"], ["functionTitle", "Funkcja"], ["institution", "Instytucja"], ["salutation", "Zwrot grzecznościowy"]] as const).map(([k, l]) => (
-                    <div key={k} className="col-12 col-md-6"><label className="form-label small mb-0" htmlFor={`nr-${i}-${k}`}>{l}</label><input id={`nr-${i}-${k}`} className="form-control form-control-sm" value={r[k]} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} /></div>
+                  {([["name", "Nazwa / imię i nazwisko"], ["functionTitle", "Funkcja"], ["institution", "Instytucja"], ["salutation", "Zwrot grzecznościowy"], ["email", "E-mail"]] as const).map(([k, l]) => (
+                    <div key={k} className="col-12 col-md-6"><label className="form-label small mb-0" htmlFor={`nr-${i}-${k}`}>{l}</label><input id={`nr-${i}-${k}`} className="form-control form-control-sm" value={r[k] ?? ""} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} /></div>
                   ))}
                   <div className="col-12"><label className="form-label small mb-0" htmlFor={`nr-${i}-addr`}>Adres</label><textarea id={`nr-${i}-addr`} className="form-control form-control-sm" rows={2} value={r.address} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, address: e.target.value } : x)))} /></div>
                 </div>

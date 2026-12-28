@@ -20,9 +20,10 @@ export async function sendMail(params: {
   to: string | string[];
   subject: string;
   html: string;
-  kind: "welcome" | "password_reset" | "meeting_adhoc" | "public_link" | "custom";
+  kind: "welcome" | "password_reset" | "meeting_adhoc" | "public_link" | "custom" | "notice" | "notification";
   meetingId?: string;
   sentByUserId?: string;
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 }) {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
   const recipients = Array.isArray(params.to) ? params.to : [params.to];
@@ -47,6 +48,7 @@ export async function sendMail(params: {
       ...(recipients.length > 1 ? { bcc: recipients.join(", ") } : { to: recipients[0] }),
       subject: params.subject,
       html: params.html,
+      ...(params.attachments?.length ? { attachments: params.attachments } : {}),
     });
     await logEmail({ ...params, recipients, success: true });
   } catch (e) {

@@ -199,6 +199,8 @@ export interface NoticeRecipient {
   institution: string;
   address: string;
   salutation: string;
+  /** Adres e-mail do wysyłki (opcjonalny - adresat bez e-maila dostaje dokument inną drogą). */
+  email?: string;
 }
 
 export function normalizeRecipients(raw: unknown): NoticeRecipient[] {
@@ -210,6 +212,8 @@ export function normalizeRecipients(raw: unknown): NoticeRecipient[] {
     const str = (k: string, max: number) => (typeof o[k] === "string" ? (o[k] as string).slice(0, max) : "");
     const source = (["user", "guest", "contact", "manual"] as const).find((s) => s === o.source) ?? "manual";
     const r: NoticeRecipient = { key: str("key", 80) || `manual:${out.length}`, source, name: str("name", 200), functionTitle: str("functionTitle", 200), institution: str("institution", 300), address: str("address", 1000), salutation: str("salutation", 120) };
+    const email = str("email", 254).trim().toLowerCase();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) r.email = email;
     if (!r.name.trim()) continue;
     // Usuwanie duplikatów: ten sam klucz źródła albo identyczna nazwa i instytucja (adresat ręczny).
     const dup = r.key;

@@ -3949,7 +3949,6 @@ function SittingsCard({ meetingId, sittings, paused }: { meetingId: string; sitt
       <div className="card-header d-flex align-items-center gap-2">
         <strong className="me-auto">Części posiedzenia</strong>
         {paused && <a className="btn btn-sm" href={`/meetings/${meetingId}/notices`}>Zawiadomienie o kontynuacji</a>}
-        <a className="btn btn-sm" href={`/api/meetings/${meetingId}/calendar`}>Kalendarz (ICS)</a>
       </div>
       <ul className="list-group list-group-flush">
         {sittings.map((x) => (

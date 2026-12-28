@@ -61,3 +61,25 @@ export function meetingAdHocEmail(opts: { orgName: string; subject: string; body
     `),
   };
 }
+
+/** Zawiadomienie o posiedzeniu: treść, dokument w załączniku i odnośnik do tego samego dokumentu. */
+export function noticeEmail(opts: { orgName: string; subject: string; bodyText: string; link: string }): { subject: string; html: string } {
+  const paragraphs = opts.bodyText.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br/>")}</p>`).join("");
+  return {
+    subject: subjectLine(opts.subject),
+    html: wrap(opts.orgName, `
+      ${paragraphs}
+      <p>Dokument w załączniku. Można go też pobrać: <a href="${safeHref(opts.link)}">${esc(opts.link)}</a></p>
+    `),
+  };
+}
+
+/** Powiadomienia z aplikacji - pojedyncze albo zestawienie dzienne. */
+export function notificationsEmail(opts: { orgName: string; origin: string; items: { title: string; link: string; at: Date }[]; digest: boolean }): { subject: string; html: string } {
+  const one = opts.items.length === 1 && !opts.digest;
+  const rows = opts.items.map((n) => `<li><a href="${safeHref(opts.origin + n.link)}">${esc(n.title)}</a>${opts.digest ? ` <span style="color:#666">(${esc(n.at.toLocaleString("pl-PL", { timeZone: "Europe/Warsaw" }))})</span>` : ""}</li>`).join("");
+  return {
+    subject: subjectLine(one ? opts.items[0].title : opts.digest ? `Zestawienie powiadomień (${opts.items.length})` : `Nowe powiadomienia (${opts.items.length})`),
+    html: wrap(opts.orgName, `<ul>${rows}</ul><p style="color:#666;font-size:12px">Ustawienia powiadomień: ${esc(opts.origin)}/account</p>`),
+  };
+}

@@ -9,6 +9,7 @@ import { NoticeContentEditor } from "./NoticeContentEditor";
 import { NoticeAgendaEditor } from "./NoticeAgendaEditor";
 import { NoticeRecipientsEditor } from "./NoticeRecipientsEditor";
 import { NoticePreview } from "./NoticePreview";
+import { NoticeSendPanel } from "./NoticeSendPanel";
 import { IconArrowLeft, IconDownload } from "@/components/ui/Icon";
 
 interface Loaded {
@@ -33,7 +34,7 @@ export function NoticeEditorClient({ meetingId, noticeId, logoUrl }: { meetingId
   const [recipients, setRecipients] = useState<NoticeRecipient[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState<"content" | "agenda" | "recipients">("content");
+  const [tab, setTab] = useState<"content" | "agenda" | "recipients" | "send">("content");
   const [previewFor, setPreviewFor] = useState<string>("");
 
   const load = useCallback(async () => {
@@ -126,7 +127,7 @@ export function NoticeEditorClient({ meetingId, noticeId, logoUrl }: { meetingId
             <input id="ne-name" className="form-control" value={name} onChange={(e) => mark(setName)(e.target.value)} maxLength={200} />
           </div>
           <ul className="nav nav-tabs" role="tablist">
-            {([["content", "Treść dokumentu"], ["agenda", `Porządek obrad (${agenda.length})${d.agendaEdited ? " - zmieniony" : ""}`], ["recipients", `Adresaci (${recipients.length})`]] as const).map(([k, l]) => (
+            {([["content", "Treść dokumentu"], ["agenda", `Porządek obrad (${agenda.length})${d.agendaEdited ? " - zmieniony" : ""}`], ["recipients", `Adresaci (${recipients.length})`], ["send", "Wysyłka"]] as const).map(([k, l]) => (
               <li key={k} className="nav-item"><button type="button" role="tab" aria-selected={tab === k} className={`nav-link${tab === k ? " active" : ""}`} onClick={() => setTab(k)}>{l}</button></li>
             ))}
           </ul>
@@ -147,6 +148,7 @@ export function NoticeEditorClient({ meetingId, noticeId, logoUrl }: { meetingId
                 </>
               )}
               {tab === "recipients" && <NoticeRecipientsEditor meetingId={meetingId} value={recipients} onChange={mark(setRecipients)} />}
+              {tab === "send" && <NoticeSendPanel noticeId={noticeId} meetingNumber={d.meeting.number} recipients={d.recipients} dirty={dirty} />}
             </div>
           </div>
         </div>

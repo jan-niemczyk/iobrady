@@ -219,6 +219,7 @@ enum AuditAction {
   NOTICE_TEMPLATE_CHANGED // szablon tekstu zawiadomienia
   NOTICE_SAVED // zapis wersji roboczej zawiadomienia
   NOTICE_GENERATED // wygenerowanie DOCX zawiadomienia (nie oznacza wysłania)
+  NOTICE_SENT // wysyłka zawiadomienia e-mailem (wynik dla każdego adresata osobno)
   INFO_POST_CHANGED // moduł Informacje: zmiana, publikacja, archiwizacja
   INQUIRY_RIGHT_GRANTED // nadanie prawa składania interpelacji i zapytań
   INQUIRY_RIGHT_REVOKED // odebranie prawa składania interpelacji i zapytań
@@ -250,6 +251,11 @@ model User {
   femaleForms        Boolean  @default(false)
   /// Podwójne zatwierdzenie oddania głosu włączone przez samego użytkownika.
   voteConfirm        Boolean  @default(false)
+  calendarFeeds      CalendarFeed[]
+  /// Rodzaje powiadomień wysyłane także e-mailem: MEETING, INQUIRY, INFO (w aplikacji zawsze).
+  notifyEmail        String[] @default([])
+  /// Zamiast osobnych wiadomości - jedno zestawienie dziennie (rano).
+  notifyDigest       Boolean  @default(false)
   active             Boolean  @default(true)
   /// Hasło startowe / nadane przez operatora - przy najbliższym logowaniu trzeba je zmienić.
   mustChangePassword Boolean  @default(false)
@@ -1536,8 +1542,35 @@ model Notice {
   lastGeneratedAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+  deliveries      NoticeDelivery[]
 
   @@index([meetingId])
+}
+
+/// Wysyłka zawiadomienia do jednego adresata. Rozróżnia wygenerowanie dokumentu, wysłanie
+/// i błąd wysyłki; otwarcie odnośnika jest tylko ewidencją otwarcia, nie dowodem zapoznania się.
+model NoticeDelivery {
+  id            String    @id @default(cuid())
+  noticeId      String
+  notice        Notice    @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  recipientKey  String
+  name          String
+  email         String
+  /// GENERATED | SENT | FAILED
+  status        String    @default("GENERATED")
+  error         String?
+  token         String    @unique
+  subject       String
+  /// Dokument w postaci wysłanej (PDF) - odnośnik w wiadomości pobiera dokładnie ten plik.
+  pdf           Bytes?
+  generatedAt   DateTime  @default(now())
+  sentAt        DateTime?
+  firstOpenedAt DateTime?
+  lastOpenedAt  DateTime?
+  openCount     Int       @default(0)
+  sentById      String?
+
+  @@index([noticeId])
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -1613,8 +1646,12 @@ model Notification {
   link      String
   createdAt DateTime  @default(now())
   readAt    DateTime?
+  /// Kanał e-mail: wysłano (pojedynczo albo w zestawieniu) / pominięto (bez zgody, bez adresu, wysłano inną drogą).
+  emailedAt    DateTime?
+  emailSkipped Boolean   @default(false)
 
   @@index([userId, readAt])
+  @@index([emailedAt, emailSkipped, createdAt])
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -2215,4 +2252,29 @@ model RoomLayout {
   meetings   Meeting[]
 
   @@index([roomId])
+}
+
+/// Subskrypcja kalendarza posiedzeń (adres z tokenem). Zakres: ALL - wszystkie dostępne danej
+/// osobie, ORG_UNIT - posiedzenia organu (w granicach jej dostępu), MINE - posiedzenia, w których uczestniczy.
+model CalendarFeed {
+  id           String    @id @default(cuid())
+  token        String    @unique
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scope        String    @default("ALL")
+  orgUnitId    String?
+  createdAt    DateTime  @default(now())
+  lastAccessAt DateTime?
+
+  @@index([userId])
+}
+
+/// Stała grupa odbiorców zawiadomień, niezależna od składu organu (kontakt nie musi mieć konta).
+/// Członkowie: migawka adresatów; konta i kontakty są przy użyciu odświeżane ze słownika.
+model RecipientGroup {
+  id        String   @id @default(cuid())
+  name      String
+  members   Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

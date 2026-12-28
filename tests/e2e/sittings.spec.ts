@@ -84,9 +84,13 @@ test("odroczenie, blokady między częściami, wznowienie, obecność i raporty 
   expect((await op.req("PATCH", `/api/meetings/${MID}/sittings`, { seq: 2, location: "Sala B" })).status).toBe(200);
   expect((await op.req("PATCH", `/api/meetings/${MID}/sittings`, { seq: 1, location: "Sala B" })).status).toBe(409);
 
-  // Kalendarz: osobne wydarzenie dla każdej części, dostępny dla uczestnika.
-  const ics = await radny.req("GET", `/api/meetings/${MID}/calendar`);
+  // Subskrypcja kalendarza uczestnika: osobne wydarzenie dla każdej części, bez sesji (sam adres).
+  expect((await radny.req("POST", "/api/account/calendar-feeds", { scope: "MINE" })).status).toBe(200);
+  const feedUrl = new URL((await radny.req("GET", "/api/account/calendar-feeds")).json.feeds[0].url as string);
+  const anon = await fetch(new URL(feedUrl.pathname, process.env.E2E_BASE_URL ?? "http://localhost:3000"));
+  const ics = { status: anon.status, text: await anon.text() };
   expect(ics.status).toBe(200);
+  expect((await fetch(new URL("/api/calendar/zly-token-abcdefghijklmnop.ics", process.env.E2E_BASE_URL ?? "http://localhost:3000"))).status).toBe(404);
   expect(ics.text).toContain(`UID:${MID}-1@iobrady`);
   expect(ics.text).toContain(`UID:${MID}-2@iobrady`);
   expect(ics.text).toContain("LOCATION:Sala B");
