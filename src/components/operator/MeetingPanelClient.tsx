@@ -1003,10 +1003,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                   <li><button type="button" className="dropdown-item" onClick={() => { setPlanningItem({ id: a.id, title: a.title }); setComposerMode("plan"); }}>Zaplanuj głosowanie</button></li>
                                 )}
                                 <li><button type="button" className="dropdown-item" onClick={() => setMemosItemId(a.id)}>Ściąga i notatki</button></li>
-                                {a.status !== "COMPLETED" && a.status !== "SKIPPED" && (
+                                {a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN" && (
                                   <li><button type="button" className="dropdown-item" onClick={() => setJointFromId(a.id)}>{joint ? "Zmień dyskusję łączną" : "Dyskusja łączna"}</button></li>
                                 )}
-                                {joint && a.status !== "COMPLETED" && a.status !== "SKIPPED" && (
+                                {joint && a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN" && (
                                   <li>
                                     <button type="button" className="dropdown-item" onClick={() => act(`/api/meetings/${state.id}/joint-discussion`, { itemId: a.id, separate: !a.separateDiscussion }, undefined, "PATCH",
                                       a.separateDiscussion ? "Punkt wrócił do dyskusji łącznej." : "W punkcie otwarto osobną dyskusję.")}>
@@ -2099,7 +2099,7 @@ function JointDiscussionModal({ meetingId, fromId, agenda, groups, speakerLists,
   const [selected, setSelected] = useState<string[]>(start ? start.items.map((i) => i.id) : [fromId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const selectable = agenda.filter((a) => a.status !== "COMPLETED" && a.status !== "SKIPPED");
+  const selectable = agenda.filter((a) => a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN");
   const chosen = agenda.filter((a) => selected.includes(a.id)).sort((x, y) => x.order - y.order);
   const label = jointLabel(chosen.filter((a) => !a.unnumbered).map((a) => a.number));
   // Kolejność po połączeniu (jak na serwerze): dla każdego punktu w porządku obrad wspólna lista
@@ -3049,6 +3049,7 @@ function AgendaStatusPill({ status }: { status: AgendaItemStatus }) {
   if (status === "COMPLETED") return <span className="badge bg-success-subtle text-success-emphasis border border-success-subtle">Zakończony</span>;
 
   if (status === "SKIPPED") return <span className="badge text-bg-light border">Pominięty</span>;
+  if (status === "WITHDRAWN") return <span className="badge text-bg-light border">Zdjęty z porządku</span>;
   return <span className="badge text-bg-light border">Oczekuje</span>;
 }
 

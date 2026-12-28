@@ -15,6 +15,7 @@ const patchSchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   presenter: z.string().max(200).nullable().optional(),
   committee: z.string().max(300).nullable().optional(),
+  proposer: z.string().max(300).nullable().optional(),
   notes: z.string().max(5000).nullable().optional(),
   isSubItem: z.boolean().optional(),
   hiddenFromDisplay: z.boolean().optional(),
@@ -77,14 +78,18 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     return new NextResponse("Unauthorized", { status: 401 });
 
   const { id } = await ctx.params;
-  const item = await prisma.agendaItem.findUnique({ where: { id } });
+  const item = await prisma.agendaItem.findUnique({ where: { id }, include: { votes: { select: { status: true } } } });
   if (!item) return new NextResponse("Not found", { status: 404 });
+  // Usuwa się wyłącznie punkt roboczy; punkt z przebiegiem obrad można jedynie zdjąć z porządku (rozdz. 7).
+  if (item.status !== "CURRENT" && (item.status !== "PENDING" || item.startedAt || item.manuallyCompleted || item.votes.some((v) => v.status !== "DRAFT" && v.status !== "READY" && v.status !== "CANCELLED")))
+    return new NextResponse("Punkt ma przebieg obrad. Zdejmij go z porządku zamiast usuwać.", { status: 409 });
 
   // nie pozwalamy usunąć aktualnie rozpatrywanego punktu
   if (item.status === "CURRENT")
     return new NextResponse("Nie można usunąć punktu, który jest właśnie rozpatrywany", { status: 400 });
 
   await prisma.$transaction(async (tx) => {
+    await tx.vote.deleteMany({ where: { agendaItemId: id, status: { in: ["DRAFT", "READY", "CANCELLED"] } } });
     await tx.agendaItem.delete({ where: { id } });
     // Przesuń pozostałe pozycje w górę, aby nie było luk - pojedynczo i rosnąco. Masowe
     // updateMany(order - 1) łamało unikalny indeks (meetingId, order) w trakcie aktualizacji,

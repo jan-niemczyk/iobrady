@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { PageContainer, PageHeader } from "@/components/operator/ui";
 import { applyOrgUnitsToMeeting } from "@/lib/orgUnits";
+import { applyBlueprint, applySettings, blueprintOf, cleanBlueprint, cleanSettings, copySources, type CopyParts } from "@/lib/meetingCopy";
+import { NewMeetingSource } from "@/components/operator/NewMeetingSource";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +23,16 @@ async function createMeeting(formData: FormData) {
   const attendanceMode = (String(formData.get("attendanceMode")) === "SELF_CONFIRMATION" ? "SELF_CONFIRMATION" : "MANUAL") as "MANUAL" | "SELF_CONFIRMATION";
   const description = String(formData.get("description") ?? "").trim() || null;
   const location = String(formData.get("location") ?? "").trim().slice(0, 300) || null;
-  const orgUnitIds = formData.getAll("orgUnitIds").map(String).filter(Boolean).slice(0, 50);
+  let orgUnitIds = formData.getAll("orgUnitIds").map(String).filter(Boolean).slice(0, 50);
+  // Źródło przebiegu: szablon ("t:id") albo posiedzenie ("m:id"); obecność, głosy i czasy nie są przenoszone.
+  const source = String(formData.get("source") ?? "");
+  const parts: CopyParts = {
+    content: formData.get("copyContent") === "on", materials: formData.get("copyMaterials") === "on",
+    settings: formData.get("copySettings") === "on", votes: formData.get("copyVotes") === "on",
+  };
+  const template = source.startsWith("t:") ? await prisma.proceedingTemplate.findUnique({ where: { id: source.slice(2) } }) : null;
+  const sourceMeeting = source.startsWith("m:") ? await prisma.meeting.findUnique({ where: { id: source.slice(2) }, include: { orgUnits: { select: { orgUnitId: true } } } }) : null;
+  if (!orgUnitIds.length) orgUnitIds = template?.orgUnitIds ?? sourceMeeting?.orgUnits.map((u) => u.orgUnitId) ?? [];
 
   if (!number || !name || isNaN(scheduledAt.getTime())) {
     throw new Error("Niepełne dane");
@@ -34,7 +45,9 @@ async function createMeeting(formData: FormData) {
     data: {
       id: newMeetingId(),
       displayToken: newDisplayToken(),
-      number, name, description, location, meetingType, scheduledAt, attendanceMode, status: "PREPARED",
+      number, name, description, scheduledAt, attendanceMode, status: "PREPARED", sourceTemplateId: template?.id ?? null,
+      location: location ?? template?.location ?? sourceMeeting?.location ?? null,
+      meetingType: meetingType ?? template?.meetingType ?? sourceMeeting?.meetingType ?? null,
       quorumRule: settings?.defaultQuorumRule ?? undefined,
       quorumValue: settings?.defaultQuorumValue ?? undefined,
       // Domyślne dla prezentacji głosowań z ustawień globalnych (operator może zmienić per posiedzenie).
@@ -55,6 +68,16 @@ async function createMeeting(formData: FormData) {
     });
   }
 
+  if (template || sourceMeeting) {
+    const items = template ? cleanBlueprint(template.agenda) : await blueprintOf(sourceMeeting!.id, { withMaterials: parts.materials });
+    const settingsSrc = template ? cleanSettings(template.settings) : cleanSettings(sourceMeeting);
+    await prisma.$transaction(async (tx) => {
+      const r = await applyBlueprint(tx, m.id, items, parts, { userId: session.user.id });
+      if (parts.settings) await applySettings(tx, m.id, settingsSrc);
+      await audit({ action: "MEETING_COPIED", description: `Utworzono z ${template ? `szablonu „${template.name}”` : `posiedzenia ${sourceMeeting!.number}`}: ${r.items} pkt, ${r.votes} głos., ${r.materials} mat.${parts.settings ? ", ustawienia" : ""}`, meetingId: m.id, userId: session.user.id, metadata: { templateId: template?.id ?? null, sourceMeetingId: sourceMeeting?.id ?? null, parts, ...r } }, tx);
+    }, { timeout: 60000 });
+  }
+
   redirect(`/meetings/${m.id}`);
 }
 
@@ -64,6 +87,7 @@ export default async function NewMeetingPage() {
 
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
   const defaultAttMode = settings?.defaultAttendanceMode === "SELF_CONFIRMATION" ? "SELF_CONFIRMATION" : "MANUAL";
+  const sources = await copySources();
   const orgUnits = await prisma.orgUnit.findMany({ where: { active: true }, orderBy: { name: "asc" }, include: { _count: { select: { members: true } } } });
 
   return (
@@ -76,6 +100,7 @@ export default async function NewMeetingPage() {
       <form action={createMeeting} className="card">
         <div className="card-body">
           <div className="row g-3">
+            {(sources.templates.length > 0 || sources.meetings.length > 0) && <NewMeetingSource templates={sources.templates} meetings={sources.meetings} />}
             <div className="col-12 col-sm-6">
               <label className="form-label" htmlFor="number">Numer posiedzenia</label>
               <input className="form-control" id="number" name="number" required placeholder="np. II/2026" />

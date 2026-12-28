@@ -267,6 +267,8 @@ export async function buildProtocolData(id: string) {
     isSubItem: a.isSubItem,
     unnumbered: a.unnumbered,
     presenter: a.presenter ?? null,
+    proposer: a.proposer ?? null,
+    withdrawn: a.status === "WITHDRAWN" ? { note: a.withdrawnNote ?? null, vote: (() => { const v = mtg.votes.find((x) => x.id === a.withdrawnVoteId); return v?.number ? `głosowanie nr ${v.number}` : null; })() } : null,
     committee: (a as { committee?: string | null }).committee ?? null,
     openTime: a.startedAt ? formatTime(a.startedAt) : null,
     closeTime: a.completedAt ? formatTime(a.completedAt) : null,

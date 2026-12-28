@@ -33,6 +33,7 @@ export const AGENDA_ITEM_STATUS_LABEL: Record<AgendaItemStatus, string> = {
   PAUSED: "Zawieszony",
   COMPLETED: "Zakończony",
   SKIPPED: "Pominięty",
+  WITHDRAWN: "Zdjęty z porządku",
 };
 
 export const ATTENDANCE_STATUS_LABEL: Record<AttendanceStatus, string> = {

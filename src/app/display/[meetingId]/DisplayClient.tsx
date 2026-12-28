@@ -589,6 +589,7 @@ function AgendaListView({
           // Po id, nie po numerze - punkty bez numeru mają pusty numer i wszystkie byłyby "bieżące".
           const isCurrent = a.id != null && (a.id === currentId || (!!currentJointKey && a.jointKey === currentJointKey));
           const isDone = a.status === "COMPLETED";
+          const isWithdrawn = a.status === "WITHDRAWN";
           const isPaused = a.status === "PAUSED";
           // Punkty rozpatrywane razem: sąsiednie łączą się w jeden blok, przy każdym numery pozostałych.
           const prev = agenda[idx - 1], next = agenda[idx + 1];
@@ -614,7 +615,7 @@ function AgendaListView({
                 background: isCurrent ? C.highlightYes : "transparent",
                 fontSize: isCurrent ? 28 : a.isSubItem ? 20 : 22,
                 fontWeight: isCurrent ? 600 : 400,
-                opacity: isDone ? 0.55 : 1,
+                opacity: isDone || isWithdrawn ? 0.55 : 1,
               }}
             >
               <span style={{
@@ -627,7 +628,8 @@ function AgendaListView({
                 {a.unnumbered ? "-" : `${a.number}.`}
               </span>
               <span style={{ flex: 1 }}>
-                {antiOrphan(a.title)}
+                <span style={{ textDecoration: isWithdrawn ? "line-through" : undefined }}>{antiOrphan(a.title)}</span>
+                {isWithdrawn && <span style={{ display: "block", fontSize: 15, color: C.ink3, fontWeight: 600, marginTop: 2 }}>zdjęty z porządku obrad</span>}
                 {othersText && (
                   <span style={{ display: "block", fontSize: isCurrent ? 18 : 15, color: isCurrent ? C.yes : C.ink3, fontWeight: 600, marginTop: 2 }}>
                     {othersText}

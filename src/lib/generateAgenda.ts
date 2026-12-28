@@ -1,8 +1,8 @@
 /** Wydruk porządku obrad (PDF i DOCX) z danych protocol-data. Protokół: lib/meetingProtocolRender. */
 
 interface Point {
-  number: string; title: string; isSubItem: boolean; unnumbered?: boolean;
-  presenter: string | null; committee: string | null;
+  number: string; title: string; isSubItem: boolean; unnumbered?: boolean; withdrawn?: { note: string | null; vote?: string | null } | null;
+  presenter: string | null; proposer?: string | null; committee: string | null;
   draftNumber?: string | null;
 }
 export interface ProtocolData {
@@ -32,7 +32,7 @@ const FS = 10;
 const agendaRef = (d: ProtocolData) => `${d.meetingNumber ? `${d.meetingNumber} - ` : ""}${d.meetingName}`;
 const agendaWhen = (d: ProtocolData) => [d.dateText, d.startTime ? `godz. ${d.startTime}` : "", d.location ?? ""].filter(Boolean).join(", ");
 function agendaMeta(p: Point): string {
-  return [p.draftNumber ? `projekt uchwały nr ${p.draftNumber}` : "", p.presenter ? `referuje: ${p.presenter}` : "", p.committee ? `opinia: ${p.committee}` : ""].filter(Boolean).join("; ");
+  return [p.withdrawn ? `zdjęty z porządku obrad${p.withdrawn.note ? ` (${p.withdrawn.note})` : ""}` : "", p.draftNumber ? `projekt uchwały nr ${p.draftNumber}` : "", p.proposer ? `wnioskodawca: ${p.proposer}` : "", p.presenter ? `referuje: ${p.presenter}` : "", p.committee ? `opinia: ${p.committee}` : ""].filter(Boolean).join("; ");
 }
 const agendaNum = (p: Point) => (p.unnumbered || !p.number.trim() ? "" : `${p.number.replace(/\.$/, "")}.`);
 function agendaPdfContent(d: ProtocolData): Record<string, unknown>[] {

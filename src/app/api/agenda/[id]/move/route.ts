@@ -1,83 +1,45 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
-import { NextResponse } from "next/server";
-import { z } from "zod";
-import { isAutoNumbered, renumberIfAuto } from "@/lib/agendaNumbering";
+import { applyOrder, ORDER_PROTECTED } from "@/lib/agendaNumbering";
+import { moveStep, moveTo } from "@/lib/agendaOrder";
 
 const schema = z.object({
   direction: z.enum(["up", "down"]).optional(),
-  afterId: z.string().max(64).optional(), // przenieś TEN punkt tuż za wskazanym punktem (null-owy sens: na początek)
+  afterId: z.string().max(64).optional(), // przenieś TEN punkt (z podpunktami) tuż za wskazanym punktem
   toStart: z.boolean().optional(),
 });
 
+/**
+ * Przeniesienie punktu przed obradami. Punkt zwykły przenosi się razem z podpunktami, podpunkt
+ * w obrębie swojego punktu. Po rozpoczęciu obrad - 409: kolejność zmienia się w trybie edycji
+ * z zatwierdzeniem (POST /api/meetings/[id]/agenda/reorder).
+ */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR")
     return new NextResponse("Unauthorized", { status: 401 });
 
   const { id } = await ctx.params;
-  const body = await req.json().catch(() => ({}));
-  const parsed = schema.safeParse(body);
+  const parsed = schema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return new NextResponse("Bad request", { status: 400 });
 
-  const item = await prisma.agendaItem.findUnique({ where: { id } });
+  const item = await prisma.agendaItem.findUnique({ where: { id }, include: { meeting: { select: { status: true } } } });
   if (!item) return new NextResponse("Not found", { status: 404 });
+  if (ORDER_PROTECTED.has(item.meeting.status))
+    return new NextResponse("Obrady trwają: zmień kolejność w trybie edycji i zatwierdź ją.", { status: 409 });
 
-  // Tryb "przenieś za punktem" / "na początek" - przebudowa kolejności.
-  if (parsed.data.afterId !== undefined || parsed.data.toStart) {
-    const all = await prisma.agendaItem.findMany({ where: { meetingId: item.meetingId }, orderBy: { order: "asc" } });
-    const without = all.filter((a) => a.id !== item.id);
-    let insertIdx = 0; // domyślnie na początek
-    if (parsed.data.afterId) {
-      const idx = without.findIndex((a) => a.id === parsed.data.afterId);
-      insertIdx = idx >= 0 ? idx + 1 : without.length;
-    }
-    const ordered = [...without.slice(0, insertIdx), item, ...without.slice(insertIdx)];
-    const wasAuto = isAutoNumbered(all);
-    await prisma.$transaction(async (tx) => {
-      // najpierw wartości tymczasowe (unikalny constraint), potem docelowe
-      for (let i = 0; i < ordered.length; i++) {
-        await tx.agendaItem.update({ where: { id: ordered[i].id }, data: { order: -1 * (i + 1) - 1000 } });
-      }
-      for (let i = 0; i < ordered.length; i++) {
-        await tx.agendaItem.update({ where: { id: ordered[i].id }, data: { order: i } });
-      }
-      await renumberIfAuto(tx, item.meetingId, wasAuto);
-    });
+  const all = await prisma.agendaItem.findMany({ where: { meetingId: item.meetingId }, orderBy: { order: "asc" }, select: { id: true, isSubItem: true } });
+  let next = all;
+  if (parsed.data.afterId !== undefined || parsed.data.toStart) next = moveTo(all, [id], parsed.data.toStart ? null : parsed.data.afterId ?? null);
+  else if (parsed.data.direction) next = moveStep(all, id, parsed.data.direction === "up" ? -1 : 1);
+  else return new NextResponse("Bad request", { status: 400 });
+
+  if (next.some((x, i) => x.id !== all[i].id)) {
+    await prisma.$transaction((tx) => applyOrder(tx, item.meetingId, next.map((x) => x.id)));
     publishToMeeting(item.meetingId, { type: "agenda.changed" });
-    return NextResponse.json({ ok: true });
   }
-
-  if (!parsed.data.direction) return new NextResponse("Bad request", { status: 400 });
-
-  const neighbor = await prisma.agendaItem.findFirst({
-    where: {
-      meetingId: item.meetingId,
-      order: parsed.data.direction === "up" ? { lt: item.order } : { gt: item.order },
-    },
-    orderBy: { order: parsed.data.direction === "up" ? "desc" : "asc" },
-  });
-
-  if (!neighbor) return NextResponse.json({ ok: true }); // już na krańcu
-
-  const wasAuto = isAutoNumbered(await prisma.agendaItem.findMany({ where: { meetingId: item.meetingId } }));
-
-  // Swap orderów przez tymczasową wartość (żeby ominąć unique constraint na [meetingId, order])
-  await prisma.$transaction(async (tx) => {
-    // Wartość tymczasowa musi mieścić się w kolumnie Int (32 bity) - wcześniej -Date.now()
-    // przekraczało zakres i każde przesunięcie strzałką kończyło się błędem 500.
-    const tmp = -1_000_000 - Math.floor(Math.random() * 1_000_000);
-    await tx.agendaItem.update({ where: { id: item.id }, data: { order: tmp } });
-    await tx.agendaItem.update({ where: { id: neighbor.id }, data: { order: item.order } });
-    await tx.agendaItem.update({ where: { id: item.id }, data: { order: neighbor.order } });
-
-    // Renumeracja: gdy porządek był numerowany automatycznie (1, 2, 3…, podpunkty 2.1…), po
-    // przesunięciu odświeżamy numery wg nowej kolejności. Numeracji ręcznej (np. "3a") nie ruszamy.
-    // Punkty bez numeru są pomijane i nie blokują renumeracji.
-    await renumberIfAuto(tx, item.meetingId, wasAuto);
-  });
-
-  publishToMeeting(item.meetingId, { type: "agenda.changed" });
   return NextResponse.json({ ok: true });
 }

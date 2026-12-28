@@ -51,6 +51,7 @@ function ItemStatus({ it, current }: { it: Item; current: boolean }) {
   if (it.status === "COMPLETED") return <span className="pt-badge">Zakończony{it.startedAt && it.completedAt ? `, ${fmtTime(it.startedAt)} - ${fmtTime(it.completedAt)}` : ""}</span>;
   if (it.status === "PAUSED") return <span className="pt-badge pt-badge-warn">Zawieszony</span>;
   if (it.status === "SKIPPED") return <span className="pt-badge">Pominięty</span>;
+  if (it.status === "WITHDRAWN") return <span className="pt-badge">Zdjęty z porządku</span>;
   return null;
 }
 

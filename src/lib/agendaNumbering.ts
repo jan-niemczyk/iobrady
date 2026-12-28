@@ -38,3 +38,15 @@ export async function renumberIfAuto(tx: Prisma.TransactionClient, meetingId: st
     await tx.agendaItem.update({ where: { id: u.id }, data: { number: u.number } });
   }
 }
+
+/** Po rozpoczęciu obrad kolejność zmienia się wyłącznie w trybie edycji z zatwierdzeniem (rozdz. 7). */
+export const ORDER_PROTECTED: ReadonlySet<string> = new Set(["OPEN", "IN_PROGRESS", "PAUSED"]);
+
+/** Zapis nowej kolejności (pełna lista ids) i odświeżenie numerów, gdy porządek był numerowany automatycznie. */
+export async function applyOrder(tx: Prisma.TransactionClient, meetingId: string, ids: string[]) {
+  const all = await tx.agendaItem.findMany({ where: { meetingId }, orderBy: { order: "asc" } });
+  const wasAuto = isAutoNumbered(all);
+  for (let i = 0; i < ids.length; i++) await tx.agendaItem.update({ where: { id: ids[i] }, data: { order: -1000 - i } });
+  for (let i = 0; i < ids.length; i++) await tx.agendaItem.update({ where: { id: ids[i] }, data: { order: i } });
+  await renumberIfAuto(tx, meetingId, wasAuto);
+}

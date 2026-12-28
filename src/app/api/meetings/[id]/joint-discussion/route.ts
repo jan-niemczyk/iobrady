@@ -70,7 +70,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   const items = await prisma.agendaItem.findMany({ where: { meetingId, id: { in: ids } }, orderBy: { order: "asc" } });
   if (items.length !== ids.length) return new NextResponse("Punkt nie należy do posiedzenia.", { status: 400 });
-  if (items.some((i) => i.status === "COMPLETED" || i.status === "SKIPPED"))
+  if (items.some((i) => i.status === "COMPLETED" || i.status === "SKIPPED" || i.status === "WITHDRAWN"))
     return new NextResponse("Nie można połączyć punktu zakończonego lub pominiętego.", { status: 400 });
 
   const lead = items[0];

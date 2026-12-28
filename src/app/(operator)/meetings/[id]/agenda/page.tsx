@@ -10,7 +10,7 @@ export default async function AgendaEditPage({ params }: { params: Promise<{ id:
     where: { id },
     include: {
       agenda: { orderBy: { order: "asc" }, include: { resolutionDraft: { select: { id: true, number: true } } } },
-      votes: { select: { id: true, title: true, agendaItemId: true, status: true } },
+      votes: { select: { id: true, title: true, agendaItemId: true, status: true, number: true } },
     },
   });
   if (!meeting) notFound();
@@ -20,6 +20,7 @@ export default async function AgendaEditPage({ params }: { params: Promise<{ id:
       meetingId={meeting.id}
       meetingName={meeting.name}
       meetingNumber={meeting.number}
+      meetingStatus={meeting.status}
       initialAgenda={meeting.agenda.map((a) => ({
         id: a.id,
         order: a.order,
@@ -27,7 +28,9 @@ export default async function AgendaEditPage({ params }: { params: Promise<{ id:
         title: a.title,
         description: a.description,
         presenter: a.presenter,
+        proposer: a.proposer,
         committee: a.committee,
+        withdrawnNote: a.withdrawnNote,
         speechLimitSec: a.speechLimitSec,
         status: a.status,
         isSubItem: a.isSubItem,

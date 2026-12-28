@@ -82,7 +82,7 @@ export function ChairMessagesCard({ meetingId, agenda }: {
           <textarea className="form-control" rows={2} maxLength={1000} aria-label="Treść komunikatu" placeholder="np. Pozostała poprawka nr 3" value={text} onChange={(e) => setText(e.target.value)} />
           <select className="form-select form-select-sm" aria-label="Pokaż po rozpoczęciu punktu" value={itemId} onChange={(e) => setItemId(e.target.value)}>
             <option value="">Wyślij teraz</option>
-            {agenda.filter((a) => a.status !== "COMPLETED" && a.status !== "SKIPPED").map((a) => (
+            {agenda.filter((a) => a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN").map((a) => (
               <option key={a.id} value={a.id}>Po rozpoczęciu: {a.unnumbered ? a.title.slice(0, 40) : `pkt ${a.number}`}</option>
             ))}
           </select>

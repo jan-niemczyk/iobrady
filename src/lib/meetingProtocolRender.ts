@@ -130,6 +130,12 @@ function buildNodes(m: ProtocolModel, o: Opts, spis: SpisRow[]): Node[] {
     const meta = [p.draftNumber ? `Projekt uchwały nr ${p.draftNumber}.` : "", p.presenter ? `Referuje: ${p.presenter}.` : "", p.openTime ? `Godz. ${p.openTime}${p.closeTime ? ` - ${p.closeTime}` : ""}.` : ""].filter(Boolean).join(" ");
     if (meta) nodes.push({ k: "p", text: meta, small: true });
     const s = t.sections[p.id];
+    if (p.withdrawn) {
+      const w = p.withdrawn;
+      nodes.push({ k: "p", text: `Punkt zdjęty z porządku obrad${w.note ? `: ${w.note}` : ""}${w.vote ? ` (${w.vote})` : ""}.` });
+      if (s?.discussion?.trim()) for (const x of paras(withRefs(s.discussion, atts))) nodes.push({ k: "p", text: x });
+      continue;
+    }
     const disc = s?.discussion?.trim() ? paras(withRefs(s.discussion, atts)) : discussionDefault(p);
     for (const x of disc) nodes.push({ k: "p", text: x });
     for (const op of p.opinions ?? []) {

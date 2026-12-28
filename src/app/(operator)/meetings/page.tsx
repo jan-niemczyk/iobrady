@@ -22,7 +22,7 @@ export default async function MeetingsListPage({ searchParams }: { searchParams:
     <PageContainer size="lg">
       <PageHeader
         title="Posiedzenia"
-        actions={<Link href="/meetings/new" className="btn btn-primary">+ Nowe posiedzenie</Link>}
+        actions={<><Link href="/meetings/templates" className="btn">Szablony</Link><Link href="/meetings/new" className="btn btn-primary">+ Nowe posiedzenie</Link></>}
       />
 
       {units.length > 0 && (

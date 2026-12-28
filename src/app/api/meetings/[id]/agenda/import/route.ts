@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { validationError } from "@/lib/http";
+import { parseAgendaText } from "@/lib/agendaImport";
 
 /**
  * POST /api/meetings/[id]/agenda/import
@@ -35,16 +36,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const meeting = await prisma.meeting.findUnique({ where: { id } });
   if (!meeting) return new NextResponse("Not found", { status: 404 });
 
-  // Parsuj linie. Podpunkt = linia z wcięciem (tab lub 2+ spacje) LUB z prefiksem -, *, -, ›.
-  const rawLines = parsed.data.text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const parsedLines = rawLines.map((raw) => {
-    const indented = /^(\t| {2,})/.test(raw);
-    let text = raw.trim();
-    let bulleted = false;
-    const m = text.match(/^[-*-›]\s+(.*)$/);
-    if (m) { text = m[1].trim(); bulleted = true; }
-    return { title: text, isSubItem: indented || bulleted };
-  }).filter((l) => l.title.length > 0);
+  const parsedLines = parseAgendaText(parsed.data.text);
 
   if (parsedLines.length === 0) {
     return new NextResponse("Brak punktów do zaimportowania (pusta zawartość)", { status: 400 });

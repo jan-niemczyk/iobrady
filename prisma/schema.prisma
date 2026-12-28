@@ -56,6 +56,7 @@ enum AgendaItemStatus {
   PAUSED // zawieszony - można wrócić, w międzyczasie operator przeszedł do innego
   COMPLETED // zakończony
   SKIPPED // pominięty
+  WITHDRAWN // zdjęty z porządku obrad (pozostaje w dokumentacji z oznaczeniem)
 }
 
 enum VoteType {
@@ -220,6 +221,9 @@ enum AuditAction {
   INQUIRY_RIGHT_REVOKED // odebranie prawa składania interpelacji i zapytań
   INQUIRY_CHANGED // interpelacje i zapytania: czynności w sprawie i korespondencji
   RESOLUTION_REGISTER // rejestry projektów uchwał i uchwał, opinie komisji
+  MEETING_TEMPLATE_CHANGED // szablon przebiegu posiedzenia: utworzenie, zmiana, usunięcie
+  AGENDA_CHANGED // operacje zbiorcze, zdjęcie z porządku, zatwierdzenie nowej kolejności
+  MEETING_COPIED // przeniesienie porządku, materiałów, ustawień lub głosowań z szablonu albo posiedzenia
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -441,6 +445,8 @@ model Meeting {
   displayNameOverride String?
   description         String?
   meetingType         String? // np. "sesja zwyczajna", "komisja"
+  /// Szablon przebiegu, z którego utworzono posiedzenie (podpowiedź szablonu zawiadomienia).
+  sourceTemplateId    String?
   scheduledAt         DateTime
   openedAt            DateTime?
   closedAt            DateTime?
@@ -631,6 +637,8 @@ model AgendaItem {
   title              String
   description        String?
   presenter          String? // osoba referująca
+  /// Wnioskodawca (np. Burmistrz, Komisja Budżetu, grupa radnych); słownik albo wpis ręczny.
+  proposer           String?
   committee          String? // opinia/komisja (np. "Komisja ds. Finansów")
   notes              String? // uwagi operatora
   /**
@@ -668,6 +676,10 @@ model AgendaItem {
    * są w dzienniku (AuditLog), nie są godziną rozpatrywania punktu.
    */
   manuallyCompleted  Boolean          @default(false)
+  /// Zdjęcie z porządku (rozdz. 7): moment, podstawa (np. „wniosek wnioskodawcy”) i opcjonalne głosowanie.
+  withdrawnAt        DateTime?
+  withdrawnNote      String?
+  withdrawnVoteId    String?
 
   votes         Vote[]
   opinionsHere  CommitteeOpinion[]
@@ -1171,6 +1183,28 @@ model MeetingTemplate {
   members MeetingTemplateMember[]
 
   @@index([name])
+}
+
+/**
+ * Szablon przebiegu posiedzenia (rozdz. 6): powtarzalny porządek, ustawienia dyskusji i prezentacji,
+ * przygotowane głosowania, grupy i szablon zawiadomienia. Nie określa składu organu - skład wynika
+ * z grup (OrgUnit). Nie zawiera obecności, głosów, czasów ani stanów punktów.
+ */
+model ProceedingTemplate {
+  id               String   @id @default(cuid())
+  name             String   @unique
+  description      String?
+  meetingType      String?
+  location         String?
+  orgUnitIds       String[] @default([])
+  noticeTemplateId String?
+  /// Ustawienia posiedzenia (kworum, dyskusja, prezentacja) - patrz lib/meetingCopy.ts.
+  settings         Json     @default("{}")
+  /// Punkty porządku z przygotowanymi głosowaniami - patrz lib/meetingCopy.ts (BlueprintItem[]).
+  agenda           Json     @default("[]")
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 }
 
 model MeetingTemplateMember {

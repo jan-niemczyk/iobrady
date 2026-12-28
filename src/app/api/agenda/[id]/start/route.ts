@@ -13,6 +13,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
 
   const item = await prisma.agendaItem.findUnique({ where: { id }, include: { meeting: true } });
   if (!item) return new NextResponse("Not found", { status: 404 });
+  if (item.status === "WITHDRAWN") return new NextResponse("Punkt zdjęto z porządku obrad. Przywróć go, aby rozpocząć.", { status: 409 });
 
   // Jeśli aktualny "current" istnieje i to nie jest ten sam punkt - ZAMYKAMY go (COMPLETED).
   // Operator może świadomie ZAWIESIĆ punkt osobnym przyciskiem (endpoint /pause).
