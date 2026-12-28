@@ -12,6 +12,8 @@ const patchSchema = z.object({
   kind: z.enum(["UNCLASSIFIED", "BODY", "COMMITTEE", "TEAM", "OTHER"]).optional(),
   parentId: z.string().max(64).optional().nullable(),
   active: z.boolean().optional(),
+  /** Domyślny profil dyskusji posiedzeń grupy (rozdz. 9). */
+  discussionProfileId: z.string().max(64).optional().nullable(),
 });
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -47,6 +49,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         ...(d.shortName !== undefined ? { shortName: d.shortName || null } : {}),
         ...(d.description !== undefined ? { description: d.description || null } : {}),
         ...(d.parentId !== undefined ? { parentId: d.parentId || null } : {}),
+        ...(d.discussionProfileId !== undefined ? { discussionProfileId: d.discussionProfileId || null } : {}),
         ...(d.active !== undefined ? { archivedAt: d.active ? null : new Date() } : {}),
       },
     });

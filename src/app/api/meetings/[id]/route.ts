@@ -32,6 +32,8 @@ const schema = z.object({
   speakerDefaultAdVocem: z.boolean().optional(),
   speakerDefaultFormalMotion: z.boolean().optional(),
   publicEnabled: z.boolean().optional(),
+  /** Profil dyskusji posiedzenia (rozdz. 9); null - profil grupy albo bez profilu. */
+  discussionProfileId: z.string().max(64).nullable().optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -66,6 +68,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (parsed.data.speakerDefaultFormalMotion !== undefined) data.speakerDefaultFormalMotion = parsed.data.speakerDefaultFormalMotion;
   if (parsed.data.publicEnabled !== undefined) data.publicEnabled = parsed.data.publicEnabled;
   if (parsed.data.autoCloseVotes !== undefined) data.autoCloseVotes = parsed.data.autoCloseVotes;
+  if (parsed.data.discussionProfileId !== undefined) {
+    if (parsed.data.discussionProfileId && !(await prisma.discussionProfile.findUnique({ where: { id: parsed.data.discussionProfileId }, select: { id: true } })))
+      return new NextResponse("Nie znaleziono profilu dyskusji.", { status: 400 });
+    data.discussionProfileId = parsed.data.discussionProfileId;
+  }
 
   await prisma.meeting.update({ where: { id }, data });
 

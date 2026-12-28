@@ -7,6 +7,7 @@ import { voteBases } from "@/lib/voteBases";
 import { getOnlineUserIds, getOnlineGlobalIds } from "@/lib/events";
 import { NextResponse } from "next/server";
 import { sittingsOf } from "@/lib/sittings";
+import { listStats } from "@/lib/discussionProfile";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -77,6 +78,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       displaySummaryAfterClose: meeting.displaySummaryAfterClose,
       agendaAutoDisplayMode: meeting.agendaAutoDisplayMode,
       publicEnabled: meeting.publicEnabled,
+      discussionProfileId: meeting.discussionProfileId,
     },
     display: {
       mode: meeting.displayMode,
@@ -163,8 +165,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       id: m.id, content: m.content, publishedAt: m.publishedAt.toISOString(),
       hidden: !!m.hiddenAt,
     })),
-    speakerLists: meeting.speakerLists.map(sl => ({
+    speakerLists: await Promise.all(meeting.speakerLists.map(async (sl) => ({
       id: sl.id,
+      // Profil dyskusji (rozdz. 9): wykorzystany i pozostały czas, liczba wystąpień.
+      stats: await listStats(prisma, sl),
       agendaItemId: sl.agendaItemId,
       jointLeadId: sl.jointLeadId,
       selfSignupEnabled: sl.selfSignupEnabled,
@@ -192,7 +196,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         startedAt: e.startedAt?.toISOString() ?? null,
         endedAt: e.endedAt?.toISOString() ?? null,
         consumedSec: e.consumedSec,
+        ordinal: e.ordinal,
+        limitWarning: e.limitWarning,
       })),
-    })),
+    }))),
   });
 }

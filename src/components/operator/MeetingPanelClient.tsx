@@ -120,6 +120,7 @@ export interface MeetingClientState {
     displaySummaryAfterClose: boolean;
     agendaAutoDisplayMode: string;
     publicEnabled: boolean;
+    discussionProfileId?: string | null;
   };
   display: {
     mode: string;

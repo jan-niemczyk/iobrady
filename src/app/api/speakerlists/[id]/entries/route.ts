@@ -7,6 +7,9 @@ import { z } from "zod";
 import { serverError } from "@/lib/http";
 import { canManageMeeting } from "@/lib/canManage";
 import { meetingFunctionTitle } from "@/lib/orgUnits";
+import { decide, listEntries, profileForList } from "@/lib/discussionProfile";
+import { audit } from "@/lib/audit";
+import type { SpeakerEntryType, SpeakerListKind } from "@prisma/client";
 
 const schema = z.object({
   /** opcjonalne - operator może zapisać innego uczestnika; bez tego = zapisuje siebie */
@@ -19,7 +22,30 @@ const schema = z.object({
   entryType: z.enum(["REGULAR", "FORMAL_MOTION", "AD_VOCEM"]).optional().default("REGULAR"),
   /** zgłoszenie z priorytetem - dozwolone tylko dla osób z prawem (hasPriorityRight) */
   priority: z.boolean().optional().default(false),
+  /** prowadzący świadomie dopuszcza wypowiedź ponad limit profilu dyskusji (rozdz. 9) */
+  override: z.boolean().optional().default(false),
 });
+
+/**
+ * Profil dyskusji (rozdz. 9): limit wystąpienia i ocena zgłoszenia. W trybie blokowania
+ * zgłoszenie ponad limit wymaga świadomego dopuszczenia przez prowadzącego (override).
+ */
+async function profileCheck(list: { id: string; meetingId: string; agendaItemId: string | null; jointLeadId: string | null; kind: SpeakerListKind },
+  who: { userId: string | null; guestId: string | null; speakerName: string | null; club: string | null }, entryType: SpeakerEntryType, manager: boolean, override: boolean) {
+  const profile = await profileForList(prisma, list);
+  if (!profile || entryType === "FORMAL_MOTION") return { ok: true as const, fields: {} };
+  const d = decide(profile, await listEntries(prisma, list.id), who, entryType);
+  if (d.violations.length && profile.enforcement === "BLOCK" && !(manager && override)) {
+    return { ok: false as const, response: NextResponse.json({
+      error: `Zgłoszenie ponad limit (${profile.name}): ${d.violations.join("; ")}.${manager ? "" : " Prowadzący może dopuścić wypowiedź."}`,
+      violations: d.violations, canOverride: manager,
+    }, { status: 409 }) };
+  }
+  return { ok: true as const, profile, decision: d, overridden: d.violations.length > 0 && override && manager, fields: {
+    ordinal: d.ordinal,
+    limitWarning: d.violations.length ? d.violations.join("; ") : null,
+  } };
+}
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -59,9 +85,15 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
       orderBy: { order: "desc" },
     });
     const nextOrder = lastInType ? lastInType.order + 1 : typeOrderBase + 1;
+    const pc = await profileCheck(list, { userId: null, guestId: guest.id, speakerName: `${guest.firstName} ${guest.lastName}`, club: guest.clubShort ?? null }, parsed.data.entryType, true, parsed.data.override);
+    if (!pc.ok) return pc.response;
+    const gLimit = parsed.data.timeLimitSec ?? pc.decision?.limitSec ?? (await defaultLimitFor(list, parsed.data.entryType));
 
     const entry = await prisma.speakerListEntry.create({
       data: {
+        ...pc.fields,
+        limitSource: parsed.data.timeLimitSec == null && pc.decision?.limitSec != null ? "PROFILE" : null,
+        overrideById: pc.overridden ? session.user.id : null,
         speakerListId: listId,
         guestId: guest.id,
         speakerName: `${guest.firstName} ${guest.lastName}`,
@@ -69,10 +101,11 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
         speakerRole: guest.role ?? null,
         order: nextOrder,
         entryType: parsed.data.entryType,
-        ...newEntryLimitFields(await listLimitEnabled(list), parsed.data.timeLimitSec ?? (await defaultLimitFor(list, parsed.data.entryType))),
+        ...newEntryLimitFields(await listLimitEnabled(list), gLimit),
         status: "WAITING",
       },
     });
+    if (pc.overridden) await audit({ action: "DISCUSSION_LIMIT_OVERRIDE", description: `Dopuszczono wypowiedź ponad limit: ${entry.speakerName} (${pc.fields.limitWarning})`, meetingId: list.meetingId, userId: session.user.id, metadata: { entryId: entry.id } });
     publishToMeeting(list.meetingId, { type: "speakerlist.updated" });
     return NextResponse.json({ ok: true, entryId: entry.id });
   }
@@ -163,11 +196,18 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
 
   // Limit: podany dla wpisu, albo limit listy, albo ustawienie globalne dla typu zgłoszenia;
   // przy wyłączonym limicie (przełącznik listy) wartość czeka na ponowne włączenie.
-  const effectiveLimit = parsed.data.timeLimitSec ?? (await defaultLimitFor(list, parsed.data.entryType));
+  const isManager = await canManageMeeting(session, list.meetingId);
+  const pc = await profileCheck(list, { userId: targetUserId, guestId: null, speakerName: u ? `${u.firstName} ${u.lastName}` : null, club: u?.group?.shortName ?? null },
+    parsed.data.entryType, isManager, parsed.data.override);
+  if (!pc.ok) return pc.response;
+  const effectiveLimit = parsed.data.timeLimitSec ?? pc.decision?.limitSec ?? (await defaultLimitFor(list, parsed.data.entryType));
   const limitFields = newEntryLimitFields(await listLimitEnabled(list), effectiveLimit);
 
   const entry = await prisma.speakerListEntry.create({
     data: {
+      ...pc.fields,
+      limitSource: parsed.data.timeLimitSec == null && pc.decision?.limitSec != null ? "PROFILE" : null,
+      overrideById: pc.overridden ? session.user.id : null,
       speakerListId: listId,
       userId: targetUserId,
       speakerName: u ? `${u.firstName} ${u.lastName}` : null,
@@ -181,8 +221,9 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
     },
   });
 
+  if (pc.overridden) await audit({ action: "DISCUSSION_LIMIT_OVERRIDE", description: `Dopuszczono wypowiedź ponad limit: ${entry.speakerName} (${pc.fields.limitWarning})`, meetingId: list.meetingId, userId: session.user.id, metadata: { entryId: entry.id } });
   publishToMeeting(list.meetingId, { type: "speakerlist.updated" });
-  return NextResponse.json({ ok: true, entryId: entry.id });
+  return NextResponse.json({ ok: true, entryId: entry.id, warning: pc.fields.limitWarning ?? null });
 }
 
 // Wypisanie się z listy: DELETE ?mine=1 usuwa oczekujący wpis bieżącego użytkownika.

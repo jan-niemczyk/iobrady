@@ -436,6 +436,10 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
         </div>
       </Section>
 
+      <Section title="Profile dyskusji">
+        <a className="btn btn-sm" href="/settings/discussion-profiles">Zarządzaj profilami</a>
+      </Section>
+
       <Section title="Materiały posiedzeń" sub="Wartości domyślne przy wgrywaniu materiału - edytowalne indywidualnie przy każdym pliku.">
         <div className="d-flex flex-column gap-2">
           <Check id="set-matp" checked={s.defaultMaterialsVisibleToParticipants} onChange={(v) => update("defaultMaterialsVisibleToParticipants", v)}

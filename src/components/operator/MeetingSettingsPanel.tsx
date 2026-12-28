@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CardHeader } from "./ui";
 import { readUserError } from "@/lib/feedback";
@@ -14,6 +14,7 @@ interface Props {
     displaySummaryAfterClose: boolean;
     agendaAutoDisplayMode: string;
     publicEnabled: boolean;
+    discussionProfileId?: string | null;
   };
 }
 
@@ -35,6 +36,11 @@ export function MeetingSettingsPanel({ meetingId, settings }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const activeRule = QUORUM_RULES.find((r) => r.value === rule);
+  const [profiles, setProfiles] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  const [profileId, setProfileId] = useState(settings.discussionProfileId ?? "");
+  useEffect(() => {
+    fetch("/api/discussion-profiles", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { profiles: [] })).then((d) => setProfiles(d.profiles ?? [])).catch(() => {});
+  }, []);
 
   function patch(body: Record<string, unknown>) {
     setError(null);
@@ -140,6 +146,17 @@ export function MeetingSettingsPanel({ meetingId, settings }: Props) {
             W trybie automatycznym: pokazywać całą listę porządku obrad, czy tylko bieżący punkt.
           </p>
         </div>
+
+        {(profiles.length > 0 || profileId) && (
+          <div>
+            <label className="form-label" htmlFor="mspDiscussionProfile">Profil dyskusji</label>
+            <select id="mspDiscussionProfile" className="form-select" style={{ maxWidth: 300 }} value={profileId} disabled={pending}
+              onChange={(e) => { setProfileId(e.target.value); patch({ discussionProfileId: e.target.value || null }); }}>
+              <option value="">Profil grupy (domyślny)</option>
+              {profiles.filter((p) => p.active || p.id === profileId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+        )}
 
         <div className="form-check">
           <input

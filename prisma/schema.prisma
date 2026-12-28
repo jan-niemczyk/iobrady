@@ -221,6 +221,8 @@ enum AuditAction {
   INQUIRY_RIGHT_REVOKED // odebranie prawa składania interpelacji i zapytań
   INQUIRY_CHANGED // interpelacje i zapytania: czynności w sprawie i korespondencji
   RESOLUTION_REGISTER // rejestry projektów uchwał i uchwał, opinie komisji
+  DISCUSSION_PROFILE_CHANGED // profil dyskusji: utworzenie, zmiana, usunięcie, przypisanie
+  DISCUSSION_LIMIT_OVERRIDE // dopuszczenie wypowiedzi ponad limit profilu
   MEETING_ADJOURNED // odroczenie dalszej części posiedzenia
   MEETING_RESUMED // rozpoczęcie kolejnej części posiedzenia
   MEETING_TEMPLATE_CHANGED // szablon przebiegu posiedzenia: utworzenie, zmiana, usunięcie
@@ -471,6 +473,8 @@ model Meeting {
   // Przełącznik "limit / bez limitu" zapamiętywany na całe posiedzenie: lista mówców w punktach
   // oraz kolejka wniosków formalnych. Nowe wpisy dostają ten stan; bez limitu czas liczy się w górę.
   speechLimitEnabled         Boolean @default(true)
+  /// Profil dyskusji posiedzenia (rozdz. 9); pierwszeństwo przed profilem grupy.
+  discussionProfileId        String?
   // Automatyczne zamknięcie głosowania, gdy zagłosują wszyscy obecni uprawnieni (pamięć na posiedzenie).
   autoCloseVotes             Boolean @default(false)
   formalMotionLimitEnabled   Boolean @default(true)
@@ -671,6 +675,8 @@ model AgendaItem {
    * Planowany limit wypowiedzi w tym punkcie (s); null = limit z ustawień. Trafia do listy mówców punktu.
    */
   speechLimitSec     Int?
+  /// Profil dyskusji punktu (rozdz. 9); pierwszeństwo przed profilem posiedzenia i grupy.
+  discussionProfileId String?
   startedAt          DateTime?
   completedAt        DateTime?
   /**
@@ -1138,6 +1144,13 @@ model SpeakerListEntry {
   startedAt         DateTime?
   endedAt           DateTime?
   consumedSec       Int?
+  /// Która to wypowiedź osoby w dyskusji (1, 2, ...) wg profilu dyskusji.
+  ordinal           Int?
+  /// PROFILE - limit wyliczony z profilu (przeliczany przy rozpoczęciu wystąpienia).
+  limitSource       String?
+  /// Zgłoszenie ponad limit profilu: ostrzeżenie albo świadome dopuszczenie przez prowadzącego.
+  limitWarning      String?
+  overrideById      String?
 
   @@unique([speakerListId, order])
   @@index([userId])
@@ -1281,6 +1294,8 @@ model OrgUnit {
   name             String
   shortName        String?
   description      String?
+  /// Domyślny profil dyskusji posiedzeń tej grupy (rozdz. 9).
+  discussionProfileId String?
   kind             OrgUnitKind @default(UNCLASSIFIED)
   /// Organ nadrzędny (np. komisja rady).
   parentId         String?
@@ -2056,4 +2071,35 @@ model MeetingSitting {
 
   @@unique([meetingId, seq])
   @@index([meetingId])
+}
+
+/// Profil dyskusji (rozdz. 9): limity wystąpień, łącznego czasu, liczby zgłoszeń i budżetu dyskusji.
+/// Przypisywany do grupy, posiedzenia albo punktu. Wartość null = bez limitu.
+model DiscussionProfile {
+  id                  String   @id @default(cuid())
+  name                String   @unique
+  description         String?
+  /// Czas pierwszej, drugiej i kolejnych wypowiedzi zwykłych (s).
+  firstSec            Int?
+  secondSec           Int?
+  nextSec             Int?
+  /// Czas ad vocem (s).
+  adVocemSec          Int?
+  /// Ad vocem wliczane do liczby i łącznego czasu wypowiedzi zwykłych (wspólny limit).
+  adVocemShared       Boolean  @default(false)
+  /// Liczba zgłoszeń osoby w dyskusji: zwykłych i ad vocem.
+  maxRegular          Int?
+  maxAdVocem          Int?
+  /// Łączny czas osoby w dyskusji (s).
+  personTotalSec      Int?
+  /// Budżet czasu całej dyskusji (s) i każdego klubu w dyskusji (s).
+  discussionBudgetSec Int?
+  clubBudgetSec       Int?
+  /// WARN - ostrzeżenie; BLOCK - kolejne zgłoszenie wymaga świadomego dopuszczenia przez prowadzącego.
+  enforcement         String   @default("WARN")
+  /// Goście objęci limitami (domyślnie nie: wypowiadają się na zaproszenie prowadzącego).
+  guestsCounted       Boolean  @default(false)
+  active              Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 }

@@ -32,6 +32,7 @@ export default async function AgendaEditPage({ params }: { params: Promise<{ id:
         committee: a.committee,
         withdrawnNote: a.withdrawnNote,
         speechLimitSec: a.speechLimitSec,
+        discussionProfileId: a.discussionProfileId,
         status: a.status,
         isSubItem: a.isSubItem,
         unnumbered: a.unnumbered,

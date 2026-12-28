@@ -45,6 +45,7 @@ export interface BlueprintItem {
   unnumbered: boolean;
   hiddenFromDisplay: boolean;
   speechLimitSec: number | null;
+  discussionProfileId?: string | null;
   /** Numer kolejny pierwszego punktu grupy dyskusji łącznej w obrębie kopiowanych punktów. */
   jointWith: number | null;
   resolutionDraftId: string | null;
@@ -59,7 +60,7 @@ const SETTING_KEYS = [
   "speakerDefaultRegular", "speakerDefaultAdVocem", "speakerDefaultFormalMotion",
   "speechLimitEnabled", "formalMotionLimitEnabled", "autoCloseVotes",
   "discussionClockEnabled", "discussionClockMode", "discussionClockScope", "discussionBudgetSec",
-  "quorumRule", "quorumValue",
+  "quorumRule", "quorumValue", "discussionProfileId",
   "displayMessageOnOverlay", "displayMessageObsStyle", "displayShowCastCount", "displayShowByName",
   "displaySummaryAfterClose", "displayShowIndividualVotes", "displayCandidateSort",
 ] as const;
@@ -88,7 +89,7 @@ export async function blueprintOf(meetingId: string, opts: { itemIds?: string[];
   const pos = new Map(items.map((it, i) => [it.id, i]));
   return items.map((it) => ({
     title: it.title, description: it.description, presenter: it.presenter, proposer: it.proposer, committee: it.committee,
-    isSubItem: it.isSubItem, unnumbered: it.unnumbered, hiddenFromDisplay: it.hiddenFromDisplay, speechLimitSec: it.speechLimitSec,
+    isSubItem: it.isSubItem, unnumbered: it.unnumbered, hiddenFromDisplay: it.hiddenFromDisplay, speechLimitSec: it.speechLimitSec, discussionProfileId: it.discussionProfileId,
     jointWith: it.discussionLeadId && pos.has(it.discussionLeadId) && it.discussionLeadId !== it.id ? pos.get(it.discussionLeadId)! : it.discussionLeadId === it.id ? pos.get(it.id)! : null,
     resolutionDraftId: it.resolutionDraftId,
     votes: it.votes.filter((v) => !v.adHoc).map((v) => ({
@@ -112,6 +113,7 @@ export function cleanBlueprint(x: unknown): BlueprintItem[] {
       title: String(i.title).slice(0, 1000), description: str(i.description, 20000), presenter: str(i.presenter, 300), proposer: str(i.proposer, 300), committee: str(i.committee, 300),
       isSubItem: !!i.isSubItem, unnumbered: !!i.unnumbered, hiddenFromDisplay: !!i.hiddenFromDisplay,
       speechLimitSec: typeof i.speechLimitSec === "number" && i.speechLimitSec > 0 ? Math.round(i.speechLimitSec) : null,
+      discussionProfileId: str(i.discussionProfileId, 64),
       jointWith: typeof i.jointWith === "number" ? i.jointWith : null,
       resolutionDraftId: null,
       votes: Array.isArray(i.votes) ? (i.votes as BlueprintVote[]).filter((v) => v && typeof v.title === "string").slice(0, 50) : [],
@@ -143,12 +145,14 @@ export async function applyBlueprint(
   let votes = 0, materials = 0;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
+    const profileOk = it.discussionProfileId ? !!(await tx.discussionProfile.findUnique({ where: { id: it.discussionProfileId }, select: { id: true } })) : false;
     const draftOk = it.resolutionDraftId ? !!(await tx.resolutionDraft.findUnique({ where: { id: it.resolutionDraftId }, select: { id: true } })) : false;
     const row = await tx.agendaItem.create({
       data: {
         meetingId, order: startOrder + i, number: it.unnumbered ? "" : "0", title: it.title, description: it.description,
         presenter: it.presenter, proposer: it.proposer, committee: it.committee, isSubItem: it.isSubItem, unnumbered: it.unnumbered,
         hiddenFromDisplay: it.hiddenFromDisplay, speechLimitSec: it.speechLimitSec, resolutionDraftId: draftOk ? it.resolutionDraftId : null,
+        discussionProfileId: profileOk ? it.discussionProfileId : null,
         status: "PENDING",
       },
     });
@@ -199,6 +203,8 @@ export async function applyBlueprint(
 /** Ustawienia przepisu na posiedzenie docelowe. */
 export async function applySettings(tx: Prisma.TransactionClient, meetingId: string, s: MeetingSettings) {
   const data = cleanSettings(s);
+  // Profil dyskusji z szablonu mógł zostać usunięty.
+  if (typeof data.discussionProfileId === "string" && !(await tx.discussionProfile.findUnique({ where: { id: data.discussionProfileId }, select: { id: true } }))) delete data.discussionProfileId;
   if (Object.keys(data).length) await tx.meeting.update({ where: { id: meetingId }, data: data as Prisma.MeetingUpdateInput });
 }
 

@@ -27,6 +27,7 @@ interface AgendaItem {
   hiddenFromDisplay?: boolean;
   /** Planowany limit wypowiedzi w punkcie (s); null = limit z ustawień. */
   speechLimitSec?: number | null;
+  discussionProfileId?: string | null;
   resolutionDraftId?: string | null;
   draftNumber?: string | null;
   withdrawnNote?: string | null;
@@ -39,6 +40,15 @@ function useDraftOptions(): DraftOption[] {
   const [list, setList] = useState<DraftOption[]>([]);
   useEffect(() => {
     fetch("/api/resolutions/options", { cache: "no-store" }).then(async (r) => { if (r.ok) setList((await r.json()).drafts ?? []); }).catch(() => {});
+  }, []);
+  return list;
+}
+
+/** Profile dyskusji do wyboru przy punkcie (pusta lista, gdy brak profili). */
+function useProfileOptions(): { id: string; name: string; active: boolean }[] {
+  const [list, setList] = useState<{ id: string; name: string; active: boolean }[]>([]);
+  useEffect(() => {
+    fetch("/api/discussion-profiles", { cache: "no-store" }).then(async (r) => { if (r.ok) setList((await r.json()).profiles ?? []); }).catch(() => {});
   }, []);
   return list;
 }
@@ -852,9 +862,11 @@ function ItemEditor({
 }: {
   item?: AgendaItem;
   onCancel: () => void;
-  onSave: (data: { number: string; title: string; committee: string | null; presenter: string | null; proposer: string | null; isSubItem: boolean; unnumbered: boolean; speechLimitSec: number | null; resolutionDraftId?: string | null }) => void;
+  onSave: (data: { number: string; title: string; committee: string | null; presenter: string | null; proposer: string | null; isSubItem: boolean; unnumbered: boolean; speechLimitSec: number | null; resolutionDraftId?: string | null; discussionProfileId?: string | null }) => void;
 }) {
   const drafts = useDraftOptions();
+  const profiles = useProfileOptions();
+  const [profileId, setProfileId] = useState(item?.discussionProfileId ?? "");
   const dict = useAgendaDictionary();
   const [proposer, setProposer] = useState(item?.proposer ?? "");
   const [draftId, setDraftId] = useState(item?.resolutionDraftId ?? "");
@@ -869,7 +881,7 @@ function ItemEditor({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const sec = parseInt(limit, 10);
-    onSave({ number: unnumbered ? "" : number, title, committee: committee || null, presenter: presenter || null, proposer: proposer || null, isSubItem, unnumbered, speechLimitSec: Number.isFinite(sec) && sec > 0 ? sec : null, ...(drafts.length || item?.resolutionDraftId ? { resolutionDraftId: draftId || null } : {}) });
+    onSave({ number: unnumbered ? "" : number, title, committee: committee || null, presenter: presenter || null, proposer: proposer || null, isSubItem, unnumbered, speechLimitSec: Number.isFinite(sec) && sec > 0 ? sec : null, ...(drafts.length || item?.resolutionDraftId ? { resolutionDraftId: draftId || null } : {}), ...(profiles.length || item?.discussionProfileId ? { discussionProfileId: profileId || null } : {}) });
   }
 
   const uid = item?.id ?? "new";
@@ -919,6 +931,15 @@ function ItemEditor({
           <span className="input-group-text">s</span>
         </div>
       </div>
+      {(profiles.length > 0 || item?.discussionProfileId) && (
+        <div className="col-12 col-md-6">
+          <label className="form-label" htmlFor={`ai-prof-${uid}`}>Profil dyskusji</label>
+          <select id={`ai-prof-${uid}`} className="form-select" value={profileId} onChange={(e) => setProfileId(e.target.value)}>
+            <option value="">Profil posiedzenia</option>
+            {profiles.filter((p) => p.active || p.id === profileId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
+      )}
       <div className="col-12">
         <div className="form-check">
           <input className="form-check-input" type="checkbox" id={`ai-unnum-${uid}`} checked={unnumbered} onChange={(e) => setUnnumbered(e.target.checked)} />

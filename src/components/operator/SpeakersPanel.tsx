@@ -5,7 +5,10 @@ import { IconArrowUp, IconArrowDown } from "@/components/ui/Icon";
 import { useEffect, useState, useTransition } from "react";
 import { useHotkeys } from "@/lib/useHotkeys";
 import type { SpeakerStatus, SpeakerEntryType } from "@prisma/client";
-import { notifyFailure } from "@/lib/feedback";
+import { ask, notify, notifyFailure } from "@/lib/feedback";
+import type { DiscussionStats } from "@/lib/discussionProfile";
+
+const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 interface SpeakerEntry {
   id: string;
@@ -24,6 +27,8 @@ interface SpeakerEntry {
   startedAt: string | null;
   endedAt: string | null;
   consumedSec: number | null;
+  ordinal?: number | null;
+  limitWarning?: string | null;
 }
 
 interface SpeakerListData {
@@ -38,6 +43,8 @@ interface SpeakerListData {
   /** Przełącznik limitu listy - stan zapamiętany na całe posiedzenie, domyślny dla nowych wpisów. */
   limitEnabled: boolean;
   entries: SpeakerEntry[];
+  /** Profil dyskusji (rozdz. 9) - gdy przypisany. */
+  stats?: DiscussionStats | null;
 }
 
 export function SpeakersPanel({
@@ -155,10 +162,27 @@ export function SpeakersPanel({
   // - to lepsze UX niż znikanie nazwiska, które dezorientuje operatora.
   const availableParticipants = participants;
 
+  // Zgłoszenie z oceną profilu: w trybie blokowania prowadzący świadomie dopuszcza wypowiedź ponad limit.
+  const addWithProfile = (body: Record<string, unknown>) => startTransition(async () => {
+    const send = (extra: object = {}) => fetch(`/api/speakerlists/${list.id}/entries`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, ...extra }) });
+    let r = await send();
+    if (r.status === 409) {
+      const j = await r.clone().json().catch(() => null) as { violations?: string[]; canOverride?: boolean } | null;
+      if (j?.canOverride && j.violations?.length) {
+        if (!(await ask({ title: "Dopuścić wypowiedź ponad limit?", message: `${j.violations.join("; ")}.`, confirmLabel: "Dopuść" }))) return;
+        r = await send({ override: true });
+      }
+    }
+    if (!r.ok) { await notifyFailure(r); return; }
+    const j = await r.json().catch(() => null) as { warning?: string | null } | null;
+    if (j?.warning) notify.warning("Zgłoszenie ponad limit", j.warning);
+    onUpdate();
+  });
   const addEntry = (entryType: SpeakerEntryType, priority?: boolean) => {
-    act("POST", `/api/speakerlists/${list.id}/entries`, { userId: addingUserId, entryType, ...(priority ? { priority: true } : {}) });
+    addWithProfile({ userId: addingUserId, entryType, ...(priority ? { priority: true } : {}) });
     setAddingUserId("");
   };
+  const st = list.stats ?? null;
 
   return (
     <div className="card">
@@ -233,6 +257,8 @@ export function SpeakersPanel({
         )}
       </div>
 
+      {st?.profile && <ProfileStats st={st} />}
+
       {/* AKTUALNIE PRZEMAWIAJĄCY */}
       {speaking && (
         <div className="card-body bg-danger-subtle border-bottom border-danger-subtle">
@@ -267,6 +293,8 @@ export function SpeakersPanel({
                 {e.entryType === "AD_VOCEM" && <span className="badge bg-danger-subtle text-danger-emphasis">Ad vocem</span>}
                 {e.entryType === "FORMAL_MOTION" && <span className="badge bg-warning-subtle text-warning-emphasis">Wniosek formalny</span>}
                 {e.priority && <span className="badge bg-success-subtle text-success-emphasis">Priorytet</span>}
+                {st?.profile && e.ordinal && e.ordinal > 1 && <span className="badge text-bg-light border">{e.ordinal}. wypowiedź</span>}
+                {e.limitWarning && <span className="badge bg-warning-subtle text-warning-emphasis" title={e.limitWarning}>ponad limit</span>}
               </div>
               <div className="d-flex align-items-center gap-1 ms-auto">
                 <EntryLimitSwitch entry={e} disabled={pending} onChange={(v) => act("PATCH", `/api/speaker-entries/${e.id}`, { limitEnabled: v })} />
@@ -340,7 +368,7 @@ export function SpeakersPanel({
             <button
               className="btn btn-sm"
               disabled={pending || !addingGuestId}
-              onClick={() => { act("POST", `/api/speakerlists/${list.id}/entries`, { guestId: addingGuestId, entryType: "REGULAR" }); setAddingGuestId(""); }}
+              onClick={() => { addWithProfile({ guestId: addingGuestId, entryType: "REGULAR" }); setAddingGuestId(""); }}
               title="Gość zabiera głos - nie jest radnym"
             >
               + Gość
@@ -449,3 +477,43 @@ function formatDuration(sec: number, forceNegative = false): string {
 
 // Alias dla zachowania kompatybilności w pozostałej części pliku.
 const formatLimit = formatDuration;
+
+/** Profil dyskusji: wykorzystany i pozostały czas dyskusji, osób i klubów, liczba wystąpień. */
+function ProfileStats({ st }: { st: DiscussionStats }) {
+  const [open, setOpen] = useState(false);
+  const people = [...st.people].sort((a, b) => b.usedSec - a.usedSec);
+  return (
+    <div className="card-body border-bottom py-2 small">
+      <div className="d-flex flex-wrap align-items-center gap-3">
+        <span><span className="text-body-secondary">Profil:</span> <strong>{st.profile!.name}</strong> <span className="text-body-secondary">({st.profile!.enforcement === "BLOCK" ? "blokowanie" : "ostrzeganie"})</span></span>
+        <span><span className="text-body-secondary">Dyskusja:</span> <span className="mono">{mmss(st.usedSec)}</span>{st.budgetSec != null && <> z <span className="mono">{mmss(st.budgetSec)}</span>, pozostało <strong className={`mono${st.remainingSec === 0 ? " text-danger" : ""}`}>{mmss(st.remainingSec ?? 0)}</strong></>}</span>
+        <span><span className="text-body-secondary">Zgłoszenia:</span> {st.people.reduce((a, p) => a + p.regular + p.adVocem, 0)}</span>
+        {people.length > 0 && <button type="button" className="btn btn-link btn-sm p-0 ms-auto" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Ukryj osoby" : "Osoby i kluby"}</button>}
+      </div>
+      {open && (
+        <div className="row g-3 mt-1">
+          <div className="col-12 col-xl-8">
+            <table className="table table-sm mb-0">
+              <thead><tr><th>Osoba</th><th className="text-end">Zwykłe</th><th className="text-end">Ad vocem</th><th className="text-end">Czas</th><th className="text-end">Pozostało</th></tr></thead>
+              <tbody>{people.map((p) => (
+                <tr key={p.key}><td>{p.name}{p.club ? <span className="text-body-secondary"> ({p.club})</span> : null}{p.guest ? <span className="text-body-secondary"> gość</span> : null}</td>
+                  <td className="text-end mono">{p.regular}</td><td className="text-end mono">{p.adVocem}</td><td className="text-end mono">{mmss(p.usedSec)}</td>
+                  <td className={`text-end mono${p.remainingSec === 0 ? " text-danger" : ""}`}>{p.remainingSec != null ? mmss(p.remainingSec) : "-"}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          {st.clubs.length > 0 && (
+            <div className="col-12 col-xl-4">
+              <table className="table table-sm mb-0">
+                <thead><tr><th>Klub</th><th className="text-end">Czas</th><th className="text-end">Pozostało</th></tr></thead>
+                <tbody>{st.clubs.map((c) => (
+                  <tr key={c.club}><td>{c.club}</td><td className="text-end mono">{mmss(c.usedSec)}</td><td className={`text-end mono${c.remainingSec === 0 ? " text-danger" : ""}`}>{c.remainingSec != null ? mmss(c.remainingSec) : "-"}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

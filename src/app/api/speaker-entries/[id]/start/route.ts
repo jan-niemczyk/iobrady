@@ -3,6 +3,7 @@ import { canManageBySpeakerEntry } from "@/lib/canManage";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { NextResponse } from "next/server";
+import { decide, listEntries, profileForList } from "@/lib/discussionProfile";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -48,9 +49,19 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
         }
       }
     }
+    // Profil dyskusji (rozdz. 9): limit z profilu przeliczany w chwili rozpoczęcia - pozostały
+    // czas osoby, klubu i dyskusji mógł się zmienić od zgłoszenia.
+    let profileLimit: { timeLimitSec: number | null } | Record<string, never> = {};
+    if (entry.limitSource === "PROFILE" && entry.limitEnabled) {
+      const profile = await profileForList(tx, entry.list);
+      if (profile) {
+        const d = decide(profile, await listEntries(tx, entry.speakerListId), { userId: entry.userId, guestId: entry.guestId, speakerName: entry.speakerName, club: entry.speakerClubShort }, entry.entryType, entry.id);
+        if (d.limitSec != null) profileLimit = { timeLimitSec: d.limitSec };
+      }
+    }
     await tx.speakerListEntry.update({
       where: { id: entry.id },
-      data: { status: "SPEAKING", startedAt: new Date() },
+      data: { status: "SPEAKING", startedAt: new Date(), ...profileLimit },
     });
     // Znacznik startu bieżącej wypowiedzi - do naliczania na żywo po stronie prezentacji.
     await tx.meeting.update({
