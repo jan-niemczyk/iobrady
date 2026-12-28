@@ -41,6 +41,13 @@ const schema = z.object({
   displayBoardVisible: z.boolean().optional(),
   /** Plansza obrazkowa (rozdz. 18.1): id albo null (ukryj, powrót do bieżącego widoku) */
   displaySlideId: z.string().max(64).nullable().optional(),
+  /** Plan sali (rozdz. 18.2): użycie i parametry prezentacji; nie dotyka głosowania. */
+  displayRoomPlan: z.boolean().optional(),
+  displayPlanTiles: z.enum(["AUTO", "LEFT", "TOP"]).optional(),
+  displayPlanScale: z.number().int().min(40).max(100).optional(),
+  displayPlanDot: z.number().int().min(20).max(100).optional(),
+  displayPlanNumbers: z.boolean().optional(),
+  displayPlanTables: z.boolean().optional(),
   /** Zdejmij konkretne głosowanie z widoku automatycznego */
   dismissLastVoteId: z.string().max(64).nullable().optional(),
 });
@@ -55,7 +62,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!parsed.success) return validationError(parsed.error);
 
   const data: Record<string, unknown> = { displayUpdatedAt: new Date() };
-  for (const k of ["displayMode", "displayPinnedVoteId", "displayPinnedAgendaItemId", "displayCustomMessage", "displayMessageOnOverlay", "displayMessageObsStyle", "displayShowCastCount", "displayShowByName", "displayShowIndividualVotes", "displayCandidatePage", "displayCandidateSort", "displayPinVoteId", "displayBoardVisible"] as const) {
+  for (const k of ["displayMode", "displayPinnedVoteId", "displayPinnedAgendaItemId", "displayCustomMessage", "displayMessageOnOverlay", "displayMessageObsStyle", "displayShowCastCount", "displayShowByName", "displayShowIndividualVotes", "displayCandidatePage", "displayCandidateSort", "displayPinVoteId", "displayBoardVisible", "displayRoomPlan", "displayPlanTiles", "displayPlanScale", "displayPlanDot", "displayPlanNumbers", "displayPlanTables"] as const) {
     if (parsed.data[k] !== undefined) data[k] = parsed.data[k];
   }
   // Plansza reprezentacyjna jest jednym z trybów na liście: wybranie innego trybu ją zdejmuje.

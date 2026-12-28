@@ -51,6 +51,7 @@ interface Settings {
   overlayBoardTiming: string;
   overlayShowSpeechClock: boolean;
   defaultShowCastCount: boolean;
+  roomPlanEnabled: boolean;
   defaultShowByName: boolean;
   defaultShowIndividualVotes: boolean;
   colorItemBar: string;
@@ -229,6 +230,13 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
       <div className={tab === "screen" ? "d-flex flex-column gap-4" : "d-none"}>
       <Section title="Stałe adresy ekranów i plansze">
         <a className="btn btn-sm" href="/settings/screens">Zarządzaj ekranami i planszami</a>
+      </Section>
+      <Section title="Sale i plany">
+        <div className="d-flex flex-column gap-2">
+          <Check id="set-roomplan" checked={s.roomPlanEnabled} onChange={(v) => update("roomPlanEnabled", v)}
+            label="Pokazuj plan sali podczas głosowania" />
+          <div><a className="btn btn-sm" href="/settings/rooms">Sale i projektant sali</a></div>
+        </div>
       </Section>
       <Section title="Prezentacja (ekran sali)">
         <p className="small text-body-secondary mb-2">

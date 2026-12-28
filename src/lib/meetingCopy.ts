@@ -64,6 +64,7 @@ const SETTING_KEYS = [
   "quorumRule", "quorumValue", "discussionProfileId",
   "displayMessageOnOverlay", "displayMessageObsStyle", "displayShowCastCount", "displayShowByName",
   "displaySummaryAfterClose", "displayShowIndividualVotes", "displayCandidateSort",
+  "displayRoomPlan", "displayPlanTiles", "displayPlanScale", "displayPlanDot", "displayPlanNumbers", "displayPlanTables",
 ] as const;
 export type MeetingSettings = Partial<Record<(typeof SETTING_KEYS)[number], unknown>>;
 

@@ -1,8 +1,9 @@
+import { planSnapshotFor } from "@/lib/roomPlanServer";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { comparePl } from "@/lib/sortPl";
-import { VoteStatus } from "@prisma/client";
+import { Prisma, VoteStatus } from "@prisma/client";
 import { lockMeetingRow, VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
 import { HttpError, lockVoteRow } from "@/lib/booth";
 import { checkVoteScope, hasRightInScope, inScope, scopeLabelOf, votingUnitsInScope } from "@/lib/voteScope";
@@ -114,6 +115,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
       where: { id },
       data: {
         draftVersionId,
+        roomPlanSnapshot: ((await planSnapshotFor(tx, vote.meetingId, vote.visibility)) as unknown as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
         status: VoteStatus.OPEN,
         openedAt: new Date(),
         number: assignedNumber,

@@ -48,6 +48,7 @@ const schema = z.object({
   overlayBoardTiming: z.enum(["FROM_START", "AFTER_CLOSE"]).optional(),
   overlayShowSpeechClock: z.boolean().optional(),
   defaultShowCastCount: z.boolean().optional(),
+  roomPlanEnabled: z.boolean().optional(),
   defaultShowByName: z.boolean().optional(),
   defaultShowIndividualVotes: z.boolean().optional(),
   colorItemBar: z.string().max(20).optional(),

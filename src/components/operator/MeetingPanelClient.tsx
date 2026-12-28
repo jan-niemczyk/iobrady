@@ -134,6 +134,10 @@ export interface MeetingClientState {
     /** Plansza reprezentacyjna przykrywa prezentację (tylko tryb wyświetlania). */
     boardVisible?: boolean;
     slideId?: string | null;
+    roomPlanAvailable?: boolean;
+    roomPlan?: boolean;
+    planPrefs?: { tiles: string; scale: number; dot: number; numbers: boolean; tables: boolean };
+    roomId?: string | null;
     customMessage: string | null;
     messageOnOverlay: boolean;
     pinnedVoteId: string | null;
@@ -753,6 +757,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               ) : <li><span className="dropdown-item-text small text-body-secondary">Posiedzenie nieopublikowane</span></li>}
               <li><hr className="dropdown-divider" /></li>
               <li><a className="dropdown-item" href={`/meetings/${state.id}/notices`}>Utwórz zawiadomienie</a></li>
+              <li><a className="dropdown-item" href={`/meetings/${state.id}/seating`}>Sala i rozmieszczenie</a></li>
               <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => setEditingMeeting(true)}>Edytuj dane posiedzenia</button></li>
               {(state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED" || state.status === "CLOSED") && (
                 <li>

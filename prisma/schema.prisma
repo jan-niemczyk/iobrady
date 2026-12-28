@@ -201,6 +201,7 @@ enum AuditAction {
   VOTE_BALLOT_RESET // operator wyzerował głos tajny uczestnika (bez treści głosu)
   VOTE_SERIES_CHANGED // seria głosowań / wybory (rozdz. 15)
   SCREEN_CHANGED // stałe ekrany i plansze (rozdz. 18.1)
+  ROOM_CHANGED // sale, plany i rozmieszczenie (rozdz. 18.3-18.4)
   USER_CREATED
   USER_UPDATED // zmiana danych, roli, aktywności lub hasła konta (metadata: zmienione pola)
   USER_DEACTIVATED
@@ -338,6 +339,8 @@ model Settings {
   // przekierowuje każde żądanie na /setup (poza samym /setup i /api/setup).
   setupComplete                    Boolean        @default(false)
   organizationName                 String         @default("Organizacja")
+  /// Rozdz. 18.2: „Pokazuj plan sali podczas głosowania” (ustawienie instancji).
+  roomPlanEnabled                  Boolean        @default(false)
   groupsEnabled                    Boolean        @default(false) // sekcja 15.2 - tryb bez przynależności
   defaultQuorumRule                QuorumRule     @default(AT_LEAST_HALF)
   defaultQuorumValue               Float? // dla PERCENTAGE/COUNT
@@ -572,6 +575,21 @@ model Meeting {
   displayBoardVisible        Boolean   @default(false)
   /// Plansza obrazkowa (rozdz. 18.1) pokazywana na żądanie; przykrywa widok, po ukryciu wraca bieżący stan.
   displaySlideId             String?
+  /// Plan sali na ekranie podczas głosowania jawnego (rozdz. 18.2); działa tylko przy włączonym ustawieniu instancji.
+  displayRoomPlan            Boolean   @default(true)
+  /// Rozmieszczenie kafelków: AUTO | LEFT | TOP. Skala planu i średnica kół w %.
+  displayPlanTiles           String    @default("AUTO")
+  displayPlanScale           Int       @default(100)
+  displayPlanDot             Int       @default(60)
+  displayPlanNumbers         Boolean   @default(false)
+  displayPlanTables          Boolean   @default(true)
+  /// Sala posiedzenia i wybrany wariant planu (null = domyślny plan sali).
+  roomId                     String?
+  room                       Room?       @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  roomLayoutId               String?
+  roomLayout                 RoomLayout? @relation(fields: [roomLayoutId], references: [id], onDelete: SetNull)
+  /// Przydział miejsc: { seats: { [seatId]: userId }, locked: seatId[], blocked: seatId[] }.
+  seatAssignments            Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -957,6 +975,8 @@ model Vote {
   seriesPos Int?
   /// Tura wyborów: "RUNOFF" - dogrywka przy równej liczbie głosów na granicy miejsc.
   roundKind String?
+  /// Plan sali użyty przy głosowaniu (rozdz. 18.3): geometria i przydział miejsc z chwili otwarcia.
+  roomPlanSnapshot Json?
 
   @@index([meetingId, status])
   @@index([batchId])
@@ -2162,4 +2182,33 @@ model DisplaySlide {
   name      String
   imageUrl  String
   createdAt DateTime @default(now())
+}
+
+/// Sala obrad (rozdz. 18.3). Plany zapisane przy sali są dostępne na wszystkich stanowiskach obsługi.
+model Room {
+  id              String       @id @default(cuid())
+  name            String
+  defaultLayoutId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  layouts         RoomLayout[]
+  meetings        Meeting[]
+}
+
+/// Wariant planu sali. `items` - ostatnia zatwierdzona wersja (używana na ekranie), `draftItems` - szkic.
+/// Element: { id, k: seat|desk|oval|podium, x, y, a, w, h, label?, noVote?, sector? }.
+model RoomLayout {
+  id         String    @id @default(cuid())
+  roomId     String
+  room       Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  name       String
+  items      Json?
+  draftItems Json?
+  version    Int       @default(0)
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  meetings   Meeting[]
+
+  @@index([roomId])
 }

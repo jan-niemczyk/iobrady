@@ -67,6 +67,7 @@ export default async function SettingsPage() {
         overlayBoardTiming: s.overlayBoardTiming,
         overlayShowSpeechClock: s.overlayShowSpeechClock,
         defaultShowCastCount: s.defaultShowCastCount,
+        roomPlanEnabled: s.roomPlanEnabled,
         defaultShowByName: s.defaultShowByName,
         defaultShowIndividualVotes: s.defaultShowIndividualVotes,
         colorItemBar: s.colorItemBar,

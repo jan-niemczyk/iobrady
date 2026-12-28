@@ -97,6 +97,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       showIndividualVotes: meeting.displayShowIndividualVotes,
       candidatePage: meeting.displayCandidatePage,
       candidateSort: meeting.displayCandidateSort,
+      // Plan sali (rozdz. 18.2): dostępny tylko przy włączonym ustawieniu instancji.
+      roomPlanAvailable: (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { roomPlanEnabled: true } }))?.roomPlanEnabled === true,
+      roomPlan: meeting.displayRoomPlan,
+      planPrefs: { tiles: meeting.displayPlanTiles, scale: meeting.displayPlanScale, dot: meeting.displayPlanDot, numbers: meeting.displayPlanNumbers, tables: meeting.displayPlanTables },
+      roomId: meeting.roomId,
     },
     agenda: meeting.agenda.map(a => ({ id: a.id, order: a.order, number: a.number, title: a.title, status: a.status, manuallyCompleted: a.manuallyCompleted, hasRun: !!a.startedAt, isSubItem: a.isSubItem, unnumbered: a.unnumbered, hiddenFromDisplay: a.hiddenFromDisplay, description: a.description, presenter: a.presenter, proposer: a.proposer, committee: a.committee, withdrawnNote: a.withdrawnNote, speechLimitSec: a.speechLimitSec, discussionLeadId: a.discussionLeadId, separateDiscussion: a.separateDiscussion, resolutionDraftId: a.resolutionDraftId, draftNumber: a.resolutionDraft?.number ?? null, opinionCount: a.opinionsHere.length })),
     counts: {

@@ -2,7 +2,9 @@
 
 import { screenUrl } from "@/lib/screenUrl";
 import { CardHeader } from "@/components/operator/ui";
-import { useEffect, useState, useTransition } from "react";
+import { RoomPlanPreview, type PlanPrefs } from "@/components/operator/RoomPlanPreview";
+import type { PlanItem } from "@/lib/roomPlan";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { notify, notifyFailure } from "@/lib/feedback";
 import { IconAuto, IconBoard, IconCheck, IconEmpty, IconHome, IconList, IconMessage, IconMic, IconPause } from "@/components/ui/Icon";
 
@@ -10,6 +12,10 @@ interface DisplayState {
   mode: string;
   boardVisible?: boolean;
   slideId?: string | null;
+  roomPlanAvailable?: boolean;
+  roomPlan?: boolean;
+  planPrefs?: PlanPrefs;
+  roomId?: string | null;
   customMessage: string | null;
   messageOnOverlay?: boolean;
   messageObsStyle?: boolean;
@@ -59,6 +65,23 @@ export function DisplayControlPanel({
     fetch("/api/display-slides", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { slides: [] })).then((d) => setSlides(d.slides ?? [])).catch(() => {});
   }, [pickSlideOpen]);
   const activeSlide = slides.find((s) => s.id === state.slideId);
+  // Podgląd planu sali z przykładowymi danymi; ustawienia prezentacji zapisywane przy posiedzeniu.
+  const [planItems, setPlanItems] = useState<PlanItem[] | null>(null);
+  async function openPlanPreview() {
+    const r = await fetch(`/api/meetings/${meetingId}/seating`, { cache: "no-store" });
+    if (!r.ok) { await notifyFailure(r); return; }
+    const d = await r.json();
+    if (!d.layout?.items?.length) { notify.warning("Brak planu sali", "Wybierz salę z zatwierdzonym planem."); return; }
+    setPlanItems(d.layout.items);
+  }
+  const prefTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function savePlanPrefs(p: PlanPrefs) {
+    if (prefTimer.current) clearTimeout(prefTimer.current);
+    prefTimer.current = setTimeout(() => {
+      void fetch(`/api/meetings/${meetingId}/display`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ displayPlanTiles: p.tiles, displayPlanScale: p.scale, displayPlanDot: p.dot, displayPlanNumbers: p.numbers, displayPlanTables: p.tables }) })
+        .then(async (r) => { if (!r.ok) await notifyFailure(r); else onUpdate(); });
+    }, 400);
+  }
   const [msgDraft, setMsgDraft] = useState(state.customMessage ?? "");
   // Ostatnie zamknięte głosowanie (do przycisku "Zdejmij z auto")
   const lastClosed = votes.find((v) => v.status === "CLOSED");
@@ -395,7 +418,25 @@ export function DisplayControlPanel({
             <label className="form-check-label small" htmlFor="dcpShowIndividual">Pokazuj indywidualne stanowiska (za/przeciw/wstrz.)</label>
           </div>
         )}
+        {state.roomPlanAvailable && (
+          <div className="d-flex align-items-center gap-2 mt-1">
+            <div className="form-check mb-0">
+              <input type="checkbox" className="form-check-input" id="dcpRoomPlan" checked={!!state.roomPlan}
+                onChange={(e) => patch({ displayRoomPlan: e.target.checked })} />
+              <label className="form-check-label small" htmlFor="dcpRoomPlan">Plan sali podczas głosowania jawnego</label>
+            </div>
+            <button type="button" className="btn btn-sm ms-auto" onClick={openPlanPreview}>Podgląd planu</button>
+          </div>
+        )}
       </div>
+      {planItems && (
+        <RoomPlanPreview
+          items={planItems}
+          prefs={state.planPrefs ?? { tiles: "AUTO", scale: 100, dot: 60, numbers: false, tables: true }}
+          onPrefs={(p) => savePlanPrefs(p)}
+          onClose={() => setPlanItems(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { RoomPlanView, planTiles, type PlanSeat, type PlanDesk } from "@/components/presentation/RoomPlanView";
 import { reloadOnNewVersion } from "@/components/presentation/ScreenGuard";
 import { fontStack } from "@/lib/presentationFonts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ interface DisplayData {
   organization: string;
   presentation: { font: string; headerColor: string; logoUrl: string | null; logoLightUrl?: string | null; overtimeSound: boolean };
   slide?: { id: string; name: string; imageUrl: string } | null;
+  roomPlan?: RoomPlanData | null;
   board?: { visible: boolean; backgroundUrl: string | null; logoUrl: string | null; text: string; overlayOpacity: number; font?: string | null; color?: string | null };
   counts: { eligible: number; present: number };
   attendanceCheckOpen?: boolean;
@@ -117,6 +119,33 @@ const C = {
 const FONT = `var(--pres-font, 'Outfit', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif)`;
 // Stos czcionek: wspólna lista w lib/presentationFonts.ts
 
+type RoomPlanData = {
+  voteId: string; tiles: string; scale: number; dot: number; numbers: boolean; tables: boolean;
+} & ({ hidden: true } | { hidden: false; detail: string; seats: PlanSeat[]; desks: PlanDesk[] });
+
+/** Plan sali podczas głosowania jawnego i po jego zamknięciu (rozdz. 18.5). */
+function RoomPlanForVote({ vote, plan }: { vote: VoteView; plan: RoomPlanData }) {
+  const open = vote.status === "OPEN";
+  const seats = plan.hidden ? [] : plan.seats;
+  const count = (st: string) => seats.filter((s) => s.st === st).length;
+  // Wyniki: po zamknięciu z wyniku głosowania; w trakcie tylko przy widocznych odpowiedziach (z miejsc).
+  const results = !open || (!plan.hidden && plan.detail === "CHOICES");
+  const tiles = planTiles({
+    results,
+    eligible: vote.eligibleCount, present: vote.presentCount, cast: vote.resultCastCount,
+    yes: open ? count("YES") : vote.resultYes, no: open ? count("NO") : vote.resultNo, abstain: open ? count("ABSTAIN") : vote.resultAbstain,
+    majLabel: majorityTileLabel(vote.majorityKind), majValue: vote.majorityThreshold,
+    showCast: !plan.hidden,
+  });
+  return (
+    <RoomPlanView
+      live={open} number={vote.number} title={vote.title} scopeLabel={vote.scopeLabel}
+      tiles={tiles} seats={seats} desks={plan.hidden ? [] : plan.desks} showPlan={!plan.hidden}
+      tilesMode={plan.tiles} scale={plan.scale} dot={plan.dot} numbers={plan.numbers} tables={plan.tables}
+    />
+  );
+}
+
 function antiOrphan(text: string): string {
   const shortWords = /(^|\s)(a|i|o|u|w|z|A|I|O|U|W|Z|do|na|we|po|za|ze|od|by|aż|iż|że|to|nr|im|tj|m|pkt|Pkt)\s/g;
   return text.replace(shortWords, "$1$2\u00A0");
@@ -188,6 +217,10 @@ export function DisplayClient({ meetingId, bare }: { meetingId: string; bare?: b
     else view = "default";
   }
 
+  // Plan sali (rozdz. 18.2): tylko ekran sali, tylko dla głosowania, którego dotyczy wyliczony plan.
+  const planCandidate = view === "vote-active" ? data.activeVote : view === "vote-results" ? data.pinnedVote : null;
+  const planVote = !bare && data.roomPlan && planCandidate && data.roomPlan.voteId === planCandidate.id ? planCandidate : null;
+
   // W trybie komunikatu OBS na prezentacji chowamy górny pasek (zostaje sam zegar w rogu).
   const messageObs = view === "message" && !!data.display.messageObsStyle;
   const showTopBar = view !== "blank" && view !== "break" && !bare && !messageObs;
@@ -253,6 +286,8 @@ export function DisplayClient({ meetingId, bare }: { meetingId: string; bare?: b
         )}
         {(view === "vote-active" || view === "vote-results") && data.parallelVotes && data.parallelVotes.length > 1 ? (
           <ParallelVotesView votes={data.parallelVotes} display={data.display} />
+        ) : planVote ? (
+          <RoomPlanForVote vote={planVote} plan={data.roomPlan!} />
         ) : <>
         {view === "vote-active" && data.activeVote && (
           <VoteInProgress vote={data.activeVote} display={data.display} liveBallots={data.liveBallots} voters={data.voters} bare={bare} />

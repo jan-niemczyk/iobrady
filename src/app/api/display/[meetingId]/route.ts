@@ -3,6 +3,8 @@ import { groupOfItem, jointGroups, listMatches } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
 import { resolveBoardLogo } from "@/lib/board";
+import { readSnapshot } from "@/lib/roomPlanServer";
+import { seatNumbers, seatStates, type PlanDetail } from "@/lib/roomPlan";
 import { secretTallyHidden } from "@/lib/secretTally";
 import { majorityThreshold, voteBases } from "@/lib/voteBases";
 import { canViewDisplay, presentedDisplayToken } from "@/lib/displayAccess";
@@ -184,6 +186,44 @@ async function buildDisplayPayload(meetingId: string) {
         }));
     }
   }
+
+  // Licznik „Oddało głos” wyłączony ma pierwszeństwo (rozdz. 18.5): w trakcie głosowania ekran nie
+  // dostaje listy oddanych głosów, z której dałoby się odtworzyć ich liczbę.
+  if (targetVote?.status === "OPEN" && !m.displayShowCastCount) liveBallots = undefined;
+
+  // Plan sali podczas głosowania jawnego (rozdz. 18.2, 18.5). Serwer wylicza wyłącznie dozwolone
+  // stany miejsc (bez osób); dla tajnego, kworum i równoległych głosowań komisji - widok standardowy.
+  const roomPlan = await (async () => {
+    if (!settings?.roomPlanEnabled || !m.displayRoomPlan) return null;
+    const pv = activeVote ?? pinnedVote;
+    if (!pv || pv.visibility === "SECRET" || pv.type === "QUORUM") return null;
+    if (pv.batchId && m.votes.filter((v) => v.batchId === pv.batchId && (v.status === "OPEN" || v.status === "CLOSED")).length > 1) return null;
+    const open = pv.status === "OPEN";
+    if (!open && (pv.status !== "CLOSED" || pv.type !== "STANDARD")) return null;
+    const snap = readSnapshot((pv as { roomPlanSnapshot?: unknown }).roomPlanSnapshot);
+    if (!snap) return null;
+    const base = { voteId: pv.id, tiles: m.displayPlanTiles, scale: m.displayPlanScale, dot: m.displayPlanDot, numbers: m.displayPlanNumbers, tables: m.displayPlanTables };
+    // Licznik wyłączony: plan ukryty przez cały czas trwania głosowania, bez danych miejsc.
+    if (open && !m.displayShowCastCount) return { ...base, hidden: true as const };
+    const detail: PlanDetail = open
+      ? (pv.type === "STANDARD" && m.displayShowByName && m.displayShowIndividualVotes ? "CHOICES" : m.displayShowByName ? "PARTICIPATION" : "PRESENCE")
+      : (m.displayShowByName && !m.displaySummaryAfterClose ? "CHOICES" : "PRESENCE");
+    const roster = await prisma.voteRoster.findMany({ where: { voteId: pv.id }, select: { userId: true, hasVotingRight: true, present: true, excludedFromVote: true } });
+    const ballots = detail === "PRESENCE" ? new Map<string, string | null>() : new Map(
+      (await prisma.ballot.findMany({ where: { voteId: pv.id }, select: { userId: true, choice: true } }))
+        .filter((b) => b.userId).map((b) => [b.userId as string, detail === "CHOICES" ? (b.choice as string | null) : null]),
+    );
+    const seats = snap.items.filter((i) => i.k === "seat");
+    const nums = seatNumbers(snap.items);
+    const states = seatStates(seats.map((s) => s.id), snap.seats, roster, ballots, detail);
+    return {
+      ...base, hidden: false as const, detail,
+      seats: seats.map((s, i) => ({ x: Math.round(s.x * 10) / 10, y: Math.round(s.y * 10) / 10, n: nums.get(s.id) ?? "", st: states[i] })),
+      desks: snap.items.filter((i) => i.k === "desk" || i.k === "oval").map((d) => ({ k: d.k, x: d.x, y: d.y, w: d.w, h: d.h, a: d.a, ring: !!d.ring })),
+    };
+  })();
+  // Plan zastępuje tablicę imienną: ekran nie potrzebuje wtedy głosów imiennych.
+  if (roomPlan) liveBallots = undefined;
 
   // Lista mówców aktywnego punktu
   // Dyskusja łączna: lista punktu prowadzącego i oznaczenie "Pkt 1, 2 i 5 porz. obrad".
@@ -413,7 +453,7 @@ async function buildDisplayPayload(meetingId: string) {
           groupShort: groupsEnabled ? (r.clubShort ?? null) : null, excluded: false, female: !!r.userId && female.has(r.userId),
         }));
         const names = new Map(bv.map((x) => [x.id, x.name]));
-        const ballots = m.displayShowByName && v.visibility !== "SECRET"
+        const ballots = m.displayShowByName && v.visibility !== "SECRET" && (v.status !== "OPEN" || m.displayShowCastCount)
           ? (await prisma.ballot.findMany({ where: { voteId: v.id }, select: { userId: true, choice: true } }))
               .filter((b) => b.userId != null && names.has(b.userId))
               .map((b) => ({ userId: b.userId as string, userName: names.get(b.userId as string) ?? "", choice: b.choice as string | null }))
@@ -472,5 +512,6 @@ async function buildDisplayPayload(meetingId: string) {
     voters: boardVoters,
     // imienne ballots (tylko gdy operator włączył displayShowByName i głosowanie jawne)
     liveBallots,
+    roomPlan,
   };
 }
