@@ -1,5 +1,5 @@
 // Typy danych raportu głosowania - współdzielone przez server (budowanie) i client (PDF).
-export type ReportMark = "za" | "pr." | "ws." | "ng." | "ob." | "nb." | "nieob." | "wykl.";
+export type ReportMark = "za" | "pr." | "ws." | "ng." | "ob." | "nb." | "nieob." | "wykl." | "x" | "-";
 
 export interface ReportPerson {
   lastName: string;
@@ -58,6 +58,8 @@ export interface ReportData {
   requireAllPositions?: boolean;
   candidatesCount?: number;
   /** Lista: liczba osób głosujących, które były przeciw WSZYSTKIM kandydaturom (nie wskazały nikogo). */
+  /** Ankieta: lista z własnymi odpowiedziami, bez progu i rozstrzygnięcia. */
+  isPoll?: boolean;
   againstAllCount?: number;
   candidates?: string[];
   candidatesSummary?: { label: string; yesCount: number }[];

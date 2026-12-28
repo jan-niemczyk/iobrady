@@ -258,6 +258,7 @@ export async function GET(req: Request) {
           majorityKind: open.majorityKind,
           majorityBase: open.majorityBase,
           minSelections: open.minSelections,
+          pollMode: open.pollMode,
           maxSelections: open.maxSelections,
           options: open.options.map((o) => ({ id: o.id, order: o.order, label: o.label, positionNumber: o.positionNumber, description: o.description })),
           alreadyVoted,
@@ -284,6 +285,7 @@ export async function GET(req: Request) {
           resultCastCount: lastClosed.resultCastCount ?? 0,
           resultPresentCount: lastClosed.resultPresentCount ?? 0,
           resultPassed: lastClosed.resultPassed,
+          pollMode: lastClosed.pollMode,
           myChoice: lastMyChoice,
           requireAllPositions: lastClosed.requireAllPositions,
           options: lastClosed.options.map((o) => ({

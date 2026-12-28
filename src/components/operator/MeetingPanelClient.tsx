@@ -57,6 +57,8 @@ interface VoteState {
   firstVoteFinal?: boolean | null;
   /** Tryb kotarkowy (tajne): operator udostępnia kartę pojedynczo. */
   boothMode?: boolean;
+  /** Ankieta: lista z własnymi odpowiedziami, bez rozstrzygnięcia. */
+  pollMode?: boolean;
   agendaItemId: string | null;
   type: VoteType;
   visibility: VoteVisibility;
@@ -575,7 +577,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                           <div className="small text-body-secondary mt-1" style={{ overflowWrap: "anywhere" }}>{v.description}</div>
                         )}
                         <div className="small text-body-secondary mt-1">
-                          {v.visibility === "OPEN" ? "Jawne" : "Tajne"}{v.boothMode ? " - tryb kotarkowy" : ""} - {labelForType(v.type)} - {VOTE_STATUS_LABEL[v.status]}
+                          {v.visibility === "OPEN" ? "Jawne" : "Tajne"}{v.boothMode ? " - tryb kotarkowy" : ""} - {v.pollMode ? "ankieta" : labelForType(v.type)} - {VOTE_STATUS_LABEL[v.status]}
                           {v.status === "CLOSED" && v.type !== "LIST" && v.type !== "QUORUM" && v.type !== "PACKAGE" && (
                             <span className={`fw-semibold ${v.resultPassed ? "text-success" : "text-danger"}`}>
                               {" - "}{v.resultPassed ? "Przyjęto" : "Odrzucono"} <span className="mono">{v.resultYes}/{v.resultNo}/{v.resultAbstain}</span>
@@ -1380,7 +1382,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                 </>
               ) : resultsModal.type === "LIST" ? (
                 <>
-                  <div className="small mb-2 text-body-secondary">Liczba głosów na kandydata:</div>
+                  <div className="small mb-2 text-body-secondary">{resultsModal.pollMode ? "Liczba wskazań:" : "Liczba głosów na kandydata:"}</div>
                   <ul className="list-group">
                     {[...resultsModal.options].sort((a, b) => (b.resultCount ?? 0) - (a.resultCount ?? 0)).map((o) => (
                       <li key={o.id} className="list-group-item d-flex align-items-center justify-content-between gap-2 py-1">
@@ -1852,7 +1854,7 @@ function ActiveVotePanel({
       <div className="card-body d-flex flex-column gap-3">
         <div>
           <div className="small text-body-secondary">
-            {vote.visibility === "OPEN" ? "Jawne" : "Tajne"}{vote.boothMode ? " - tryb kotarkowy" : ""} - {labelForType(vote.type)} - {formatMajority(vote.majorityKind, vote.majorityBase)}
+            {vote.visibility === "OPEN" ? "Jawne" : "Tajne"}{vote.boothMode ? " - tryb kotarkowy" : ""} - {vote.pollMode ? "ankieta" : `${labelForType(vote.type)} - ${formatMajority(vote.majorityKind, vote.majorityBase)}`}
           </div>
           <h3 className="fs-5 mb-0 mt-1" style={{ overflowWrap: "anywhere" }}>{vote.title}</h3>
           {scopeLabel && <div className="fw-semibold mt-1">Głosuje: {scopeLabel}</div>}
@@ -2397,6 +2399,7 @@ function VoteComposerModal({
   const [pinCode, setPinCode] = useState("");
   // Tryb kotarkowy (tylko tajne, bez kworum) - domyślnie wyłączony, ustalany przed otwarciem.
   const [boothMode, setBoothMode] = useState(editVote?.boothMode ?? false);
+  const [pollMode, setPollMode] = useState(src?.pollMode ?? false);
   const boothAvailable = visibility === "SECRET" && type !== "QUORUM";
   // Pakiet: pozycje (etykieta + opcjonalny numer/opis) i wymóg wszystkich pozycji.
   // Źródłem pozycji jest edytowane głosowanie (edit) LUB głosowanie kopiowane przy reasumpcji (prefill).
@@ -2482,6 +2485,7 @@ function VoteComposerModal({
     }
     payload.firstVoteFinal = firstVoteFinal === "" ? null : firstVoteFinal === "yes";
     payload.boothMode = boothAvailable && boothMode;
+    payload.pollMode = type === "LIST" && pollMode;
 
     if (isEdit && editVote) {
       // Tryb edycji: PATCH pełnych pól (dozwolone tylko dla nieotwartych).
@@ -2615,7 +2619,7 @@ function VoteComposerModal({
                     <option value="SECRET">Tajne (anonimowe po zamknięciu)</option>
                   </select>
                 </div>
-                {type !== "QUORUM" && (
+                {type !== "QUORUM" && !(type === "LIST" && pollMode) && (
                   <>
                     <div className="col-12 col-sm-6">
                       <label className="form-label" htmlFor="vc-maj">Typ większości</label>
@@ -2643,7 +2647,7 @@ function VoteComposerModal({
               {type === "LIST" && (
                 <fieldset className="border-top pt-3">
                   <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                    <legend className="form-label mb-0 fs-6 w-auto float-none">Kandydaci / opcje</legend>
+                    <legend className="form-label mb-0 fs-6 w-auto float-none">{pollMode ? "Odpowiedzi" : "Kandydaci / opcje"}</legend>
                     <div className="d-flex flex-wrap gap-1">
                       <button type="button" className="btn btn-sm" title="Wklej listę z tekstu - każda linia to jedna pozycja" onClick={() => { setPasteText(""); setPasteTarget("list"); }}>Wklej z tekstu</button>
                       <button
@@ -2667,7 +2671,7 @@ function VoteComposerModal({
                           className="form-control"
                           value={o}
                           aria-label={`Pozycja ${i + 1}`}
-                          placeholder="Nazwisko i imię"
+                          placeholder={pollMode ? "Treść odpowiedzi" : "Nazwisko i imię"}
                           onChange={(e) => setOptions((arr) => arr.map((v, idx) => (idx === i ? e.target.value : v)))}
                         />
                         <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setOptions((arr) => arr.filter((_, idx) => idx !== i))}>Usuń</button>
@@ -2684,7 +2688,11 @@ function VoteComposerModal({
                       <input id="vc-max" type="number" min={1} className="form-control" value={maxSel} onChange={(e) => setMaxSel(parseInt(e.target.value || "1", 10))} />
                     </div>
                   </div>
-                  <div className="form-text">Każde niezaznaczone pole = głos przeciw danemu kandydatowi.</div>
+                  <div className="form-check form-switch mt-3">
+                    <input className="form-check-input" type="checkbox" role="switch" id="vc-poll" checked={pollMode} onChange={(e) => setPollMode(e.target.checked)} />
+                    <label className="form-check-label" htmlFor="vc-poll">Ankieta (własne odpowiedzi, bez rozstrzygnięcia)</label>
+                  </div>
+                  {!pollMode && <div className="form-text">Każde niezaznaczone pole = głos przeciw danemu kandydatowi.</div>}
                 </fieldset>
               )}
 

@@ -62,6 +62,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
   if (!vote) return null;
 
   const isList = vote.type === "LIST";
+  const isPoll = isList && vote.pollMode;
   const isQuorum = vote.type === "QUORUM";
   const isSecret = vote.visibility === "SECRET";
 
@@ -138,7 +139,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
         }
       } else if (isList) {
         if (!ballot) { person.mark = "ng."; notVoted++; }
-        else { person.perCandidate = vote.options.map((o) => ballot.selections.some((s) => s.optionId === o.id) ? "za" : "pr."); participated++; }
+        else { person.perCandidate = vote.options.map((o) => ballot.selections.some((s) => s.optionId === o.id) ? (isPoll ? "x" : "za") : (isPoll ? "-" : "pr.")); participated++; }
       } else {
         if (!ballot || !ballot.choice) { person.mark = "ng."; notVoted++; }
         else if (ballot.choice === "YES") { person.mark = "za"; yes++; participated++; }
@@ -221,7 +222,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
     : groups.reduce((a, g) => ({ participated: a.participated + g.participated, notVoted: a.notVoted + g.notVoted, yes: a.yes + (g.yes ?? 0), no: a.no + (g.no ?? 0), abstain: a.abstain + (g.abstain ?? 0) }), { participated: 0, notVoted: 0, yes: 0, no: 0, abstain: 0 });
 
   // Próg według podstawy głosowania (głosujący, obecni albo pełny skład z migawki).
-  const absoluteMajority = majorityThreshold(vote.majorityKind, vote.majorityBase, voteBases(vote), totals.participated) ?? undefined;
+  const absoluteMajority = isPoll ? undefined : majorityThreshold(vote.majorityKind, vote.majorityBase, voteBases(vote), totals.participated) ?? undefined;
 
   const candidatesSummary = isList
     ? vote.options.map((o) => ({
@@ -291,7 +292,8 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
     majorityPart: summary.majority,
     isList, isQuorum, isSecret,
     // Lista: osoby które oddały głos, ale były PRZECIW wszystkim (perCandidate bez żadnego "za").
-    againstAllCount: isList
+    isPoll,
+    againstAllCount: isList && !isPoll
       ? [...groups].flatMap((g) => g.people).filter((p) =>
           p.perCandidate && p.perCandidate.length > 0 && p.perCandidate.every((m) => m !== "za") && p.mark !== "nb." && p.mark !== "ng." && p.mark !== "wykl.",
         ).length

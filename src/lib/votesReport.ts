@@ -149,7 +149,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     }
 
     const majority = v.type === "QUORUM" || v.type === "LIST"
-      ? (v.type === "LIST" ? `wybór z listy${v.maxSelections ? `, najwyżej ${v.maxSelections}` : ""}` : "-")
+      ? (v.type === "LIST" ? `${v.pollMode ? "ankieta" : "wybór z listy"}${v.maxSelections ? `, najwyżej ${v.maxSelections}` : ""}` : "-")
       : v.majorityKind === "SIMPLE"
         ? `${KIND_LABEL.SIMPLE} (więcej głosów za niż przeciw)`
         : `${KIND_LABEL[v.majorityKind] ?? v.majorityKind} ${BASE_LABEL[v.majorityBase] ?? ""}${d.majorityPart ? `, próg ${d.majorityPart.split(" - ").pop()} głosów za` : ""}`;

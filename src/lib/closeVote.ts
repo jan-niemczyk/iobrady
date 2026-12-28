@@ -103,6 +103,8 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
       for (const opt of r.options) optionSnapshots.push({ id: opt.optionId, count: opt.yesCount });
       resultPassed = r.options.some((o) => o.passed);
     }
+    // Ankieta: liczba wskazań bez rozstrzygnięcia.
+    if (vote.pollMode) resultPassed = null;
   } else if (vote.type === VoteType.PACKAGE) {
     // Pakiet: każda pozycja liczona niezależnie (za/przeciw/wstrzym), własna większość.
     const threshold = thresholdFor(isSecret ? secretCards : vote.ballots.length); // SIMPLE liczymy poniżej (yes>no)

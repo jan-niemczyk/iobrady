@@ -48,11 +48,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
           throw new HttpError(409, "Przeprowadzone głosowania zostają w serii w dotychczasowej kolejności.");
         const added = d.voteIds.filter((x) => !s.votes.some((v) => v.id === x));
         if (added.length) {
-          const vs = await tx.vote.findMany({ where: { id: { in: added }, meetingId: s.meetingId }, select: { id: true, status: true, seriesId: true, type: true } });
+          const vs = await tx.vote.findMany({ where: { id: { in: added }, meetingId: s.meetingId }, select: { id: true, status: true, seriesId: true, type: true, pollMode: true } });
           if (vs.length !== added.length) throw new HttpError(400, "Nie znaleziono głosowania w tym posiedzeniu.");
           if (vs.some((v) => v.seriesId)) throw new HttpError(409, "Głosowanie należy już do innej serii.");
           if (vs.some((v) => v.status !== "READY")) throw new HttpError(409, "Do serii dodaje się przygotowane głosowania.");
-          if (s.kind === "ELECTION" && vs.some((v) => v.type !== "LIST")) throw new HttpError(400, "Wybory prowadzi się głosowaniem na listę kandydatów.");
+          if (s.kind === "ELECTION" && vs.some((v) => v.type !== "LIST" || v.pollMode)) throw new HttpError(400, "Wybory prowadzi się głosowaniem na listę kandydatów.");
         }
         const removed = s.votes.filter((v) => !d.voteIds!.includes(v.id)).map((v) => v.id);
         if (removed.length) await tx.vote.updateMany({ where: { id: { in: removed } }, data: { seriesId: null, seriesPos: null, roundKind: null } });

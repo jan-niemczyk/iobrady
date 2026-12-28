@@ -79,7 +79,7 @@ export async function GET() {
           agendaItemTitle: open.agendaItem?.title ?? null,
           agendaItemNumber: open.agendaItem ? (open.agendaItem.unnumbered ? null : open.agendaItem.number) : null,
           majority: open.majority, majorityKind: open.majorityKind, majorityBase: open.majorityBase,
-          minSelections: open.minSelections, maxSelections: open.maxSelections,
+          minSelections: open.minSelections, maxSelections: open.maxSelections, pollMode: open.pollMode,
           options: open.options.map((o) => ({ id: o.id, order: o.order, label: o.label, positionNumber: o.positionNumber, description: o.description })),
           alreadyVoted, myChoice, mySelectedOptionIds, myPackageChoices,
           pinRequired: open.pinRequired, pinAuthorized, requireAllPositions: open.requireAllPositions,

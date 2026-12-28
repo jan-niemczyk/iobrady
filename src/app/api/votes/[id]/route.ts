@@ -27,6 +27,7 @@ const patchSchema = z.object({
   pinCode: z.string().max(10).nullable().optional(),
   // Tryb kotarkowy - wyłącznie przed otwarciem (nie można go zmienić w trakcie głosowania).
   boothMode: z.boolean().optional(),
+  pollMode: z.boolean().optional(),
   options: z.array(z.object({ label: z.string().min(1).max(2000), description: z.string().max(1000).nullable().optional(), positionNumber: z.string().max(20).nullable().optional() })).max(1000).optional(),
 });
 
@@ -67,7 +68,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   // Pola strukturalne wolno zmieniać tylko przed otwarciem głosowania.
-  const structuralKeys = ["type", "visibility", "majorityKind", "majorityBase", "minSelections", "maxSelections", "requireAllPositions", "pinRequired", "pinCode", "options", "boothMode"] as const;
+  const structuralKeys = ["type", "visibility", "majorityKind", "majorityBase", "minSelections", "maxSelections", "requireAllPositions", "pinRequired", "pinCode", "options", "boothMode", "pollMode"] as const;
   const wantsStructural = structuralKeys.some((k) => d[k] !== undefined);
   if (wantsStructural) {
     if (vote.status !== "READY") {
@@ -90,6 +91,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (d.boothMode && !boothFits)
       return new NextResponse("Tryb kotarkowy jest dostępny tylko dla głosowania tajnego (bez kworum).", { status: 400 });
     if (d.boothMode !== undefined) data.boothMode = d.boothMode && boothFits;
+    // Ankieta tylko dla listy; zmiana typu ją wyłącza.
+    if (d.pollMode !== undefined) data.pollMode = d.pollMode && nextType === "LIST";
+    else if (nextType !== "LIST" && vote.pollMode) data.pollMode = false;
+    if ((d.pollMode ?? vote.pollMode) && nextType === "LIST" && vote.seriesId && (await prisma.voteSeries.findUnique({ where: { id: vote.seriesId }, select: { kind: true } }))?.kind === "ELECTION")
+      return new NextResponse("Tura wyborów nie może być ankietą.", { status: 400 });
     else if (!boothFits && vote.boothMode) data.boothMode = false;
   }
 

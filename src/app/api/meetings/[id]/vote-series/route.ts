@@ -28,11 +28,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Nieprawidłowe dane.");
     const d = parsed.data;
     if (new Set(d.voteIds).size !== d.voteIds.length) throw new HttpError(400, "Głosowanie występuje w serii dwa razy.");
-    const votes = await prisma.vote.findMany({ where: { id: { in: d.voteIds }, meetingId }, select: { id: true, type: true, status: true, seriesId: true, maxSelections: true } });
+    const votes = await prisma.vote.findMany({ where: { id: { in: d.voteIds }, meetingId }, select: { id: true, type: true, status: true, seriesId: true, maxSelections: true, pollMode: true } });
     if (votes.length !== d.voteIds.length) throw new HttpError(400, "Nie znaleziono głosowania w tym posiedzeniu.");
     if (votes.some((v) => v.seriesId)) throw new HttpError(409, "Głosowanie należy już do innej serii.");
     if (d.kind === "SERIES" && votes.some((v) => v.status !== "READY")) throw new HttpError(409, "Do serii dodaje się przygotowane głosowania.");
-    if (d.kind === "ELECTION" && votes.some((v) => v.type !== "LIST")) throw new HttpError(400, "Wybory prowadzi się głosowaniem na listę kandydatów.");
+    if (d.kind === "ELECTION" && votes.some((v) => v.type !== "LIST" || v.pollMode)) throw new HttpError(400, "Wybory prowadzi się głosowaniem na listę kandydatów.");
     if (votes.some((v) => v.status === "CANCELLED")) throw new HttpError(409, "Głosowanie jest anulowane.");
     const seats = d.kind === "ELECTION" ? (d.seats ?? votes[0].maxSelections ?? 1) : null;
 

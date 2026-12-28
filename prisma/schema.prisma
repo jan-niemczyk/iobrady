@@ -885,6 +885,8 @@ model Vote {
   pinAuths VotePinAuth[]
 
   // dla głosowania na listę:
+  /// Ankieta (rozdz. 15): lista z własnymi odpowiedziami, wynik bez progu i bez rozstrzygnięcia.
+  pollMode      Boolean @default(false)
   minSelections Int? // co najmniej
   maxSelections Int? // co najwyżej
 

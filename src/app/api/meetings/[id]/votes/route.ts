@@ -40,6 +40,8 @@ const schema = z.object({
   exclusionsReduceBase: z.boolean().optional(),
   // Tryb kotarkowy (tylko tajne, bez kworum) - operator udostępnia kartę pojedynczo.
   boothMode: z.boolean().optional().default(false),
+  /** Ankieta: lista z własnymi odpowiedziami, bez progu i rozstrzygnięcia. */
+  pollMode: z.boolean().optional().default(false),
   /**
    * Zakres grup (rozdz. 3): ALL - wszyscy z prawem głosu w posiedzeniu (dotychczas), SINGLE - jedna
    * grupa, SEPARATE - osobne rozstrzygnięcia kilku komisji (osobne głosowania otwierane razem),
@@ -142,6 +144,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       firstVoteFinal: d.firstVoteFinal ?? null,
       exclusionsReduceBase: d.exclusionsReduceBase === true,
       boothMode: d.boothMode ?? false,
+      pollMode: d.type === VoteType.LIST && d.pollMode === true,
       status: VoteStatus.READY,
       options: (d.type === VoteType.LIST || d.type === VoteType.PACKAGE)
         ? { create: d.options.map((o, i) => ({ order: i + 1, label: o.label, positionNumber: o.positionNumber ?? String(i + 1), description: o.description ?? null })) }

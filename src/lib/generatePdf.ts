@@ -69,7 +69,7 @@ function reportContent(data: ReportData): Record<string, unknown>[] {
   c.push({ text: data.contextLabel, fontSize: FS, margin: [0, 0, 0, 6] });
   if (data.voteTitle && data.voteTitle !== data.contextLabel) c.push({ text: data.voteTitle, fontSize: FS, margin: [0, 0, 0, 6] });
   if (data.description) c.push({ text: data.description, fontSize: FS, margin: [0, 0, 0, 6] });
-  if (data.isList && data.candidatesCount) c.push({ text: `${data.candidatesCount} kandydatów`, fontSize: FS, margin: [0, 0, 0, 6] });
+  if (data.isList && data.candidatesCount) c.push({ text: data.isPoll ? `Ankieta - ${data.candidatesCount} odpowiedzi` : `${data.candidatesCount} kandydatów`, fontSize: FS, margin: [0, 0, 0, 6] });
 
   // Zbiorcza podsuma. Zwykłe głosowania: ZA/PRZECIW/WSTRZYM. Lista: frekwencja
   // (GŁOSOWAŁO / NIE GŁOSOWAŁO / NIEOBECNI) - jak w dawnym układzie. Pakiet: własny nagłówek niżej.
@@ -395,7 +395,7 @@ function reportContent(data: ReportData): Record<string, unknown>[] {
   if (data.isList && data.candidatesSummary && data.candidatesSummary.length > 0) {
     const sorted = [...data.candidatesSummary].sort((a, b) => a.label.localeCompare(b.label, "pl"));
     const body = [
-      [{ text: "Kandydat", fontSize: FS, bold: true }, { text: "Głosów", fontSize: FS, bold: true, alignment: "right" }],
+      [{ text: data.isPoll ? "Odpowiedź" : "Kandydat", fontSize: FS, bold: true }, { text: data.isPoll ? "Wskazań" : "Głosów", fontSize: FS, bold: true, alignment: "right" }],
       ...sorted.map((s) => [{ text: s.label, fontSize: FS }, { text: String(s.yesCount), fontSize: FS, alignment: "right" }]),
     ];
     c.push({ table: { headerRows: 1, widths: ["*", "auto"], body }, layout: BW_LINES, margin: [0, 0, 0, 4] });

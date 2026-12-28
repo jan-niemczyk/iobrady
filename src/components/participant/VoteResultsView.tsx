@@ -9,11 +9,13 @@ import { ParticipantPdfButton } from "@/components/participant/ParticipantPdfBut
 const MARK_LABEL: Record<ReportMark, string> = {
   "za": "Za", "pr.": "Przeciw", "ws.": "Wstrzymał/a się", "ng.": "Brak głosu",
   "ob.": "Obecność", "nb.": "Nieobecność", "nieob.": "Nieobecność", "wykl.": "Wyłączenie",
+  "x": "Wskazanie", "-": "Brak wskazania",
 };
 const MARK_COLOR: Record<ReportMark, string> = {
   "za": "var(--color-yes)", "pr.": "var(--color-no)", "ws.": "var(--color-abstain)",
   "ng.": "var(--color-ink-3)", "ob.": "var(--color-ink-2)", "nb.": "var(--color-ink-3)",
   "nieob.": "var(--color-ink-3)", "wykl.": "var(--color-ink-3)",
+  "x": "var(--color-ink-2)", "-": "var(--color-ink-3)",
 };
 
 const norm = (s: string) => s.toLocaleLowerCase("pl").replace(/ł/g, "l").normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -93,7 +95,7 @@ export function VoteResultsBody({ data, headingLevel = 3 }: { data: ReportData; 
 
       {data.candidatesSummary && (
         <div>
-          <div className="pt-label mb-2">Wyniki kandydatów</div>
+          <div className="pt-label mb-2">{data.isPoll ? "Liczba wskazań" : "Wyniki kandydatów"}</div>
           <table className="pt-table">
             <tbody>
               {[...data.candidatesSummary].sort((a, b) => b.yesCount - a.yesCount).map((c) => (

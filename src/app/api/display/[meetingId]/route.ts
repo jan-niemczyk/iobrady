@@ -267,7 +267,8 @@ async function buildDisplayPayload(meetingId: string) {
       resultPassed: hidden ? null : ((v as { resultPassed: boolean | null }).resultPassed ?? null),
       majorityKind: v.majorityKind,
       majorityBase: v.majorityBase,
-      majorityThreshold: majorityThreshold(v.majorityKind, v.majorityBase,
+      // Ankieta: bez progu i rozstrzygnięcia.
+      majorityThreshold: (v as { pollMode?: boolean }).pollMode ? null : majorityThreshold(v.majorityKind, v.majorityBase,
         voteBases({ ...v, resultEligibleCount: eligible, resultPresentCount: present }), cast),
       options: "options" in v
         ? (v.options as { label: string; resultCount: number | null }[]).map((o) => ({

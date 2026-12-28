@@ -152,7 +152,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       majority: v.majority,
       majorityKind: v.majorityKind,
       majorityBase: v.majorityBase,
-      minSelections: v.minSelections, maxSelections: v.maxSelections,
+      minSelections: v.minSelections, maxSelections: v.maxSelections, pollMode: v.pollMode,
       openedAt: v.openedAt?.toISOString() ?? null,
       closedAt: v.closedAt?.toISOString() ?? null,
       resultEligibleCount: v.resultEligibleCount,

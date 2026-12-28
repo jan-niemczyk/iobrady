@@ -117,3 +117,28 @@ test("seria: kolejność, bez automatycznego otwarcia następnego; wybory z dogr
   s = (await op.req("GET", `/api/meetings/${MID}/state`)).json;
   expect(s.voteSeries.find((x: { id: string }) => x.id === eid).election.elected).toEqual(["Adamska Anna"]);
 });
+
+test("ankieta: własne odpowiedzi bez rozstrzygnięcia, poza wyborami", async ({ browser }) => {
+  const op = await login(browser, OP_EMAIL, "operator12345");
+  const radny = await login(browser, P_EMAILS[0], "radny12345");
+  const poll = await op.req("POST", `/api/meetings/${MID}/votes`, { title: "Termin kolejnej sesji", type: "LIST", visibility: "OPEN", majorityKind: "ABSOLUTE", majorityBase: "OF_VOTERS", agendaItemId: itemId, pollMode: true, minSelections: 1, maxSelections: 1, options: [{ label: "wtorek" }, { label: "czwartek" }], openImmediately: true });
+  expect(poll.status, poll.text).toBe(200);
+  const v = await prisma.vote.findUniqueOrThrow({ where: { id: poll.json.voteId }, include: { options: true } });
+  expect(v.pollMode).toBe(true);
+  expect((await radny.req("POST", `/api/votes/${v.id}/cast`, { selectedOptionIds: [v.options.find((o) => o.label === "czwartek")!.id] })).status).toBe(200);
+  expect((await op.req("POST", `/api/votes/${v.id}/close`)).status).toBe(200);
+  const closed = await prisma.vote.findUniqueOrThrow({ where: { id: v.id }, include: { options: true } });
+  expect(closed.resultPassed).toBeNull();
+  expect(closed.options.find((o) => o.label === "czwartek")!.resultCount).toBe(1);
+  // Raport: liczba wskazań, bez progu większości.
+  const rep = await op.req("GET", `/api/meetings/${MID}/report-data?vote=${v.id}`);
+  expect(rep.status).toBe(200);
+  expect(rep.json.reports[0].isPoll).toBe(true);
+  expect(rep.json.reports[0].majorityPart ?? null).toBeNull();
+  expect(rep.json.reports[0].againstAllCount ?? null).toBeNull();
+  // Ankieta nie jest turą wyborów.
+  expect((await op.req("POST", `/api/meetings/${MID}/vote-series`, { title: "x", kind: "ELECTION", seats: 1, voteIds: [v.id] })).status).toBe(400);
+  // Poza listą ankiety nie ma.
+  const std = await op.req("POST", `/api/meetings/${MID}/votes`, { title: "Zwykłe", type: "STANDARD", visibility: "OPEN", majorityKind: "SIMPLE", majorityBase: "OF_VOTERS", agendaItemId: itemId, pollMode: true });
+  expect((await prisma.vote.findUniqueOrThrow({ where: { id: std.json.voteId } })).pollMode).toBe(false);
+});

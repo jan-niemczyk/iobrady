@@ -24,6 +24,8 @@ export interface ActiveVote {
   majorityBase: MajorityBase;
   minSelections: number | null;
   maxSelections: number | null;
+  /** Ankieta: własne odpowiedzi, bez rozstrzygnięcia. */
+  pollMode?: boolean;
   options: { id: string; order: number; label: string; positionNumber?: string | null; description?: string | null }[];
   alreadyVoted: boolean;
   myChoice: VoteChoice | null;
@@ -114,6 +116,7 @@ interface LastClosedVote {
   resultCastCount: number;
   resultPresentCount: number;
   resultPassed: boolean | null;
+  pollMode?: boolean;
   myChoice: VoteChoice | null;
   /** Dla typu LIST - liczba głosów na każdego kandydata; dla PACKAGE - wyniki per pozycja */
   options: { id: string; order: number; label: string; resultCount: number; positionNumber?: string | null; resultYes?: number; resultNo?: number; resultAbstain?: number }[];
@@ -762,6 +765,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
               setSelectedIds={setSelectedIds}
               min={vote.minSelections ?? 0}
               max={vote.maxSelections ?? vote.options.length}
+              poll={vote.pollMode === true}
               onCast={() => cast({ selectedOptionIds: selectedIds })}
               pending={pending}
               alreadyVoted={vote.alreadyVoted}
@@ -883,8 +887,9 @@ function StandardBallot({
 }
 
 function ListBallot({
-  options, selectedIds, setSelectedIds, min, max, onCast, pending, alreadyVoted, locked,
+  options, selectedIds, setSelectedIds, min, max, onCast, pending, alreadyVoted, locked, poll,
 }: {
+  poll?: boolean;
   options: { id: string; order: number; label: string }[];
   selectedIds: string[];
   setSelectedIds: (s: string[]) => void;
@@ -939,7 +944,7 @@ function ListBallot({
   return (
     <div>
       <p className="small text-body-secondary mb-3">
-        Wybierz {min === max ? `dokładnie ${min}` : `od ${min} do ${max}`} opcji. <strong>Niezaznaczenie = głos przeciw danemu kandydatowi.</strong>
+        Wybierz {min === max ? `dokładnie ${min}` : `od ${min} do ${max}`} {poll ? "odpowiedzi" : "opcji"}.{!poll && <> <strong>Niezaznaczenie = głos przeciw danemu kandydatowi.</strong></>}
       </p>
       <ul className="list-group border border-dark rounded-1">
         {options.map((o, i) => {
@@ -1260,7 +1265,7 @@ function LastResultsCard({ vote }: { vote: LastClosedVote }) {
           <PackageResultsBreakdown options={vote.options} requireAll={vote.requireAllPositions !== false} castCount={vote.resultCastCount} />
         ) : (
           // LIST - per kandydat + "głosujący" + "przeciw wszystkim"
-          <ListResultsBreakdown options={vote.options} castCount={vote.resultCastCount} />
+          <ListResultsBreakdown options={vote.options} castCount={vote.resultCastCount} poll={vote.pollMode === true} />
         )}
 
         {myChoiceLabel && (
@@ -1328,8 +1333,8 @@ function PackageResultsBreakdown({
 
 // Wyniki dla głosowania na listę: per kandydat + osoby, które nie wybrały nikogo ("przeciw wszystkim")
 function ListResultsBreakdown({
-  options, castCount,
-}: { options: { id: string; order: number; label: string; resultCount: number }[]; castCount: number }) {
+  options, castCount, poll,
+}: { options: { id: string; order: number; label: string; resultCount: number }[]; castCount: number; poll?: boolean }) {
   // Na razie pokazujemy tylko wynik per kandydat - "przeciw wszystkim" wymaga osobnego pola w API
   // (jedna osoba może zaznaczyć wielu kandydatów, więc nie da się tego policzyć z tego widoku).
   const sorted = [...options].sort((a, b) => b.resultCount - a.resultCount);
@@ -1338,8 +1343,8 @@ function ListResultsBreakdown({
       <table className="pt-table">
         <thead>
           <tr>
-            <th>Kandydat</th>
-            <th className="pt-r">Głosów ZA</th>
+            <th>{poll ? "Odpowiedź" : "Kandydat"}</th>
+            <th className="pt-r">{poll ? "Wskazań" : "Głosów ZA"}</th>
           </tr>
         </thead>
         <tbody>
