@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -16,6 +17,7 @@ const schema = z.object({
 });
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("GET", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
@@ -30,6 +32,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
  * w tym samym zakresie (jednostka albo ta sama grupa).
  */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("PATCH", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

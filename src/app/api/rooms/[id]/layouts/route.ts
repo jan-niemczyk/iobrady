@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -19,6 +20,7 @@ const schema = z.object({
 
 /** POST - nowy wariant planu sali (szkic; zatwierdzenie osobno). */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", "roomPlan", { operatorRead: true }); if (gate) return gate;
   return guarded("layout create", async () => {
     const session = await requireOperator();
     const { id } = await ctx.params;

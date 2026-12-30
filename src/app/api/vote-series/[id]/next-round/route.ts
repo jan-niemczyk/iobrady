@@ -1,3 +1,4 @@
+import { requireFeature } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -31,6 +32,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (d.maxSelections > d.candidates.length) throw new HttpError(400, "Liczba głosów do oddania przekracza liczbę kandydatów.");
     const s = await prisma.voteSeries.findUnique({ where: { id }, include: { meeting: { select: { status: true } } } });
     if (!s || s.kind !== "ELECTION") throw new HttpError(404, "Nie znaleziono wyborów.");
+    await requireFeature("elections");
     if (["CLOSED", "ARCHIVED", "CANCELLED"].includes(s.meeting.status)) throw new HttpError(409, "Posiedzenie jest zakończone.");
 
     const created = await prisma.$transaction(async (tx) => {

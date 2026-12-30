@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -5,6 +6,7 @@ import { audit } from "@/lib/audit";
 
 /** Powielenie szablonu (kopia treści, nowa nazwa, nie domyślny). */
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

@@ -1,6 +1,7 @@
 "use client";
 
 import type { SittingView } from "@/lib/sittingsView";
+import type { FeatureKey, FeatureMap } from "@/lib/featureCatalog";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useHotkeys } from "@/lib/useHotkeys";
 import { screenUrl } from "@/lib/screenUrl";
@@ -119,6 +120,8 @@ export interface MeetingClientState {
   /** Grupy przypisane do posiedzenia (komisje, organy). */
   orgUnits?: { id: string; name: string; shortName: string | null }[];
   resolutionsEnabled?: boolean;
+  /** Dostępność modułów i opcji (docs/MODULY.md); brak - wszystko dostępne. */
+  features?: FeatureMap;
   unitStats?: { id: string; name: string; members: number; voting: number; present: number; required: number; met: boolean }[];
   settings: {
     quorumRule: string;
@@ -206,6 +209,7 @@ export interface MeetingClientState {
 
 export function MeetingPanelClient({ initial }: { initial: MeetingClientState }) {
   const [state, setState] = useState(initial);
+  const on = (k: FeatureKey) => (state.features ? state.features[k] : true);
   const [pending, startTransition] = useTransition();
   const evtRef = useRef<EventSource | null>(null);
   const [composerMode, setComposerMode] = useState<"item" | "adhoc" | "plan" | null>(null);
@@ -677,7 +681,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                               </button>
                             </li>
                           )}
-                          {v.status === "CLOSED" && v.type === "LIST" && !v.seriesId && state.status !== "CLOSED" && (
+                          {v.status === "CLOSED" && v.type === "LIST" && !v.seriesId && state.status !== "CLOSED" && on("elections") && (
                             <li><button type="button" className="dropdown-item" onClick={() => setSeriesModal({ series: null, initialIds: [v.id] })}>Wybory w turach…</button></li>
                           )}
                           {v.status === "CLOSED" && state.resolutionsEnabled && (
@@ -758,8 +762,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                 </>
               ) : <li><span className="dropdown-item-text small text-body-secondary">Posiedzenie nieopublikowane</span></li>}
               <li><hr className="dropdown-divider" /></li>
-              <li><a className="dropdown-item" href={`/meetings/${state.id}/notices`}>Utwórz zawiadomienie</a></li>
-              <li><a className="dropdown-item" href={`/meetings/${state.id}/seating`}>Sala i rozmieszczenie</a></li>
+              {on("notices") && <li><a className="dropdown-item" href={`/meetings/${state.id}/notices`}>Utwórz zawiadomienie</a></li>}
+              {on("roomPlan") && <li><a className="dropdown-item" href={`/meetings/${state.id}/seating`}>Sala i rozmieszczenie</a></li>}
               <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => setEditingMeeting(true)}>Edytuj dane posiedzenia</button></li>
               {(state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED" || state.status === "CLOSED") && (
                 <li>
@@ -917,7 +921,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         <QuorumCell quorum={state.quorum} />
       </section>
       <OnlineList participants={state.participants} />
-      <SeatsList participants={state.participants} />
+      {on("deputies") && <SeatsList participants={state.participants} />}
 
       {/* Trzy kolumny od 1200 px (środkowa - głosowanie - najszersza). Tablet (768-1199 px):
           dwie kolumny - głosowanie z listami po lewej, porządek obrad i sterowanie ekranem
@@ -1048,10 +1052,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                   <li><button type="button" className="dropdown-item" onClick={() => { setPlanningItem({ id: a.id, title: a.title }); setComposerMode("plan"); }}>Zaplanuj głosowanie</button></li>
                                 )}
                                 <li><button type="button" className="dropdown-item" onClick={() => setMemosItemId(a.id)}>Ściąga i notatki</button></li>
-                                {a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN" && (
+                                {a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN" && on("jointDiscussion") && (
                                   <li><button type="button" className="dropdown-item" onClick={() => setJointFromId(a.id)}>{joint ? "Zmień dyskusję łączną" : "Dyskusja łączna"}</button></li>
                                 )}
-                                {joint && a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN" && (
+                                {joint && a.status !== "COMPLETED" && a.status !== "SKIPPED" && a.status !== "WITHDRAWN" && on("jointDiscussion") && (
                                   <li>
                                     <button type="button" className="dropdown-item" onClick={() => act(`/api/meetings/${state.id}/joint-discussion`, { itemId: a.id, separate: !a.separateDiscussion }, undefined, "PATCH",
                                       a.separateDiscussion ? "Punkt wrócił do dyskusji łącznej." : "W punkcie otwarto osobną dyskusję.")}>
@@ -1059,7 +1063,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                     </button>
                                   </li>
                                 )}
-                                {joint && (
+                                {joint && on("jointDiscussion") && (
                                   <li>
                                     <button type="button" className="dropdown-item" onClick={() => act(`/api/meetings/${state.id}/joint-discussion`, { leadId: joint.leadId }, {
                                       title: "Rozłączyć dyskusję łączną?",
@@ -1148,6 +1152,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               onInterrupt={() => act(`/api/votes/${activeVote.id}/interrupt`, {}, { title: "Przerwać głosowanie?", confirmLabel: "Przerwij głosowanie", danger: true }, "POST", "Głosowanie zostało przerwane.")}
               onCancel={() => act(`/api/votes/${activeVote.id}/cancel`, {}, { title: "Anulować głosowanie?", message: "Wyniki zostaną odrzucone.", confirmLabel: "Anuluj głosowanie", cancelLabel: "Wróć", danger: true }, "POST", "Głosowanie zostało anulowane.")}
               pending={pending}
+              proxyCast={on("proxyCast")}
               participants={state.participants
                 .filter((p) => !activeVote.eligibleUserIds || activeVote.eligibleUserIds.includes(p.userId))
                 .map((p) => ({
@@ -1198,9 +1203,11 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   <button className="btn btn-sm" onClick={() => setImportOpen(true)}>
                     Importuj z tekstu
                   </button>
-                  <button className="btn btn-sm" onClick={() => setSeriesModal({ series: null })}>
-                    Seria…
-                  </button>
+                  {on("voteBlocks") && (
+                    <button className="btn btn-sm" onClick={() => setSeriesModal({ series: null })}>
+                      Seria…
+                    </button>
+                  )}
                 </div>
               )}
             />
@@ -1339,12 +1346,14 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             </div>
           </div>
 
-          <div className="card">
-            <SectionHeader title="E-mail" />
-            <div className="card-body">
-              <button className="btn btn-sm" onClick={() => setEmailModalOpen(true)}>Wyślij e-mail</button>
+          {on("dispatch") && (
+            <div className="card">
+              <SectionHeader title="E-mail" />
+              <div className="card-body">
+                <button className="btn btn-sm" onClick={() => setEmailModalOpen(true)}>Wyślij e-mail</button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
       </>
@@ -1470,6 +1479,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
 
       {seriesModal && (
         <SeriesModal meetingId={state.id} series={seriesModal.series} initialIds={seriesModal.initialIds} votes={seriesVoteData()}
+          kinds={{ SERIES: on("voteBlocks"), ELECTION: on("elections") }}
           onClose={() => setSeriesModal(null)} onDone={() => { setSeriesModal(null); void refetch(); }} />
       )}
       {nextRoundSeries && (() => {
@@ -1532,7 +1542,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             : undefined
           }
           agenda={state.agenda}
-          orgUnits={state.orgUnits ?? []}
+          orgUnits={on("jointCommittees") ? (state.orgUnits ?? []) : []}
+          features={state.features}
           participants={state.participants.filter((p) => p.hasVotingRight).map((p) => ({
             id: p.id, name: p.name, groupShort: p.groupShort,
           }))}
@@ -1553,6 +1564,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
 
       {editComposerVote && (
         <VoteComposerModal
+          features={state.features}
           meetingId={state.id}
           meetingName={state.name}
           mode={editComposerVote.adHoc ? "adhoc" : "item"}
@@ -1815,7 +1827,7 @@ function VotePlannerCard({
 // ─────────────────────────────────────────────────────────────────────────
 
 function ActiveVotePanel({
-  vote, headerRight, onClose, onInterrupt, onCancel, pending, participants, onCastByOperator, onCastListByOperator, onCastPackageByOperator, onResetByOperator, scopeLabel,
+  vote, headerRight, onClose, onInterrupt, onCancel, pending, participants, onCastByOperator, onCastListByOperator, onCastPackageByOperator, onResetByOperator, scopeLabel, proxyCast = true,
 }: {
   scopeLabel?: string | null;
   vote: VoteState;
@@ -1826,6 +1838,7 @@ function ActiveVotePanel({
   pending: boolean;
   participants: { userId: string; name: string; hasVotingRight: boolean; attendance: AttendanceStatus | null }[];
   onCastByOperator: (userId: string, choice: "YES" | "NO" | "ABSTAIN") => void;
+  proxyCast?: boolean;
   onCastListByOperator: (userId: string, selectedOptionIds: string[]) => void;
   onCastPackageByOperator: (userId: string, packageChoices: { optionId: string; choice: "YES" | "NO" | "ABSTAIN" }[]) => void;
   onResetByOperator: (userId: string) => void;
@@ -1948,7 +1961,7 @@ function ActiveVotePanel({
         )}
 
         {/* Głosowanie w imieniu uczestnika (tylko jawne) */}
-        {vote.visibility === "OPEN" && (
+        {vote.visibility === "OPEN" && proxyCast && (
           <OperatorOnBehalfPanel
             vote={vote}
             participants={participants}
@@ -2353,8 +2366,9 @@ function ScopeCheckModal({ voteId, onClose }: { voteId: string; onClose: () => v
 }
 
 function VoteComposerModal({
-  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, prefill, editVote, onClose, onCreated, orgUnits = [],
+  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, prefill, editVote, onClose, onCreated, orgUnits = [], features,
 }: {
+  features?: FeatureMap;
   /** Grupy posiedzenia: wybór uprawnionych (rozdz. 3). */
   orgUnits?: { id: string; name: string; shortName: string | null }[];
   meetingId: string;
@@ -2409,7 +2423,8 @@ function VoteComposerModal({
   // Tryb kotarkowy (tylko tajne, bez kworum) - domyślnie wyłączony, ustalany przed otwarciem.
   const [boothMode, setBoothMode] = useState(editVote?.boothMode ?? false);
   const [pollMode, setPollMode] = useState(src?.pollMode ?? false);
-  const boothAvailable = visibility === "SECRET" && type !== "QUORUM";
+  const on = (k: FeatureKey) => (features ? features[k] : true);
+  const boothAvailable = visibility === "SECRET" && type !== "QUORUM" && (on("booth") || !!editVote?.boothMode);
   // Pakiet: pozycje (etykieta + opcjonalny numer/opis) i wymóg wszystkich pozycji.
   // Źródłem pozycji jest edytowane głosowanie (edit) LUB głosowanie kopiowane przy reasumpcji (prefill).
   const packageSource = (editVote?.type === "PACKAGE" && editVote.options.length > 0) ? editVote
@@ -2617,7 +2632,7 @@ function VoteComposerModal({
                   <select id="vc-type" className="form-select" value={type} onChange={(e) => setType(e.target.value as VoteType)}>
                     <option value="STANDARD">Zwykłe (za / przeciw / wstrzymuję się)</option>
                     <option value="LIST">Lista kandydatów / opcji</option>
-                    <option value="PACKAGE">Pakietowe (wiele pozycji, każda za/przeciw/wstrzym)</option>
+                    {(on("packageVotes") || type === "PACKAGE") && <option value="PACKAGE">Pakietowe (wiele pozycji, każda za/przeciw/wstrzym)</option>}
                     <option value="QUORUM">Kworum (sprawdzenie obecności)</option>
                   </select>
                 </div>
@@ -2697,10 +2712,10 @@ function VoteComposerModal({
                       <input id="vc-max" type="number" min={1} className="form-control" value={maxSel} onChange={(e) => setMaxSel(parseInt(e.target.value || "1", 10))} />
                     </div>
                   </div>
-                  <div className="form-check form-switch mt-3">
+                  {(on("polls") || pollMode) && <div className="form-check form-switch mt-3">
                     <input className="form-check-input" type="checkbox" role="switch" id="vc-poll" checked={pollMode} onChange={(e) => setPollMode(e.target.checked)} />
                     <label className="form-check-label" htmlFor="vc-poll">Ankieta (własne odpowiedzi, bez rozstrzygnięcia)</label>
-                  </div>
+                  </div>}
                   {!pollMode && <div className="form-text">Każde niezaznaczone pole = głos przeciw danemu kandydatowi.</div>}
                 </fieldset>
               )}
@@ -2745,7 +2760,7 @@ function VoteComposerModal({
                 </fieldset>
               )}
 
-              <div className="border-top pt-3">
+              {(on("votePin") || pinRequired) && <div className="border-top pt-3">
                 <div className="form-check">
                   <input className="form-check-input" type="checkbox" id="vc-pin" checked={pinRequired} onChange={(e) => setPinRequired(e.target.checked)} />
                   <label className="form-check-label" htmlFor="vc-pin">Zabezpiecz PIN-em (radny wpisuje kod z ekranu sali){type === "QUORUM" ? " - zalecane przy kworum" : ""}</label>
@@ -2765,7 +2780,7 @@ function VoteComposerModal({
                     <button type="button" className="btn" onClick={() => setPinCode(String(Math.floor(1000 + Math.random() * 9000)))}>Wylosuj</button>
                   </div>
                 )}
-              </div>
+              </div>}
 
               {boothAvailable && (
                 <div className="border-top pt-3">

@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { z } from "zod";
@@ -30,6 +31,7 @@ const slug = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").r
  * błąd wysyłki. Adresaci z kontem dostają też powiadomienie w aplikacji.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", ["notices", "dispatch"]); if (gate) return gate;
   return guarded("notice-send", async () => {
     const session = await requireOperator();
     const { id } = await ctx.params;

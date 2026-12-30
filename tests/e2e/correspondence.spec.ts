@@ -21,7 +21,7 @@ const RECEIVED = "2031-03-10T10:00:00.000Z";
 const created: string[] = [];
 let ptId = "";
 let unitId = "";
-let before: { inquiriesEnabled: boolean; inquiryNumberScope: string } | null = null;
+let before: { inquiryNumberScope: string } | null = null;
 
 test.describe.configure({ mode: "serial" });
 test.use({ launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH, args: ["--no-sandbox"] } : {} });
@@ -44,9 +44,19 @@ async function login(browser: Browser, mail: string, pw: string) {
   return { ctx, page, req };
 }
 
+
+/** Przełącznik modułu (katalog funkcji, docs/MODULY.md); stan sprzed testu odtwarzany w afterAll. */
+async function setFeature(key: string, enabled: boolean) {
+  await prisma.featureToggle.upsert({ where: { key }, create: { key, enabled }, update: { enabled, pendingDisable: false } });
+  await new Promise((r) => setTimeout(r, 1100)); // pamięć podręczna stanu modułów (1 s)
+}
+let featBefore: { key: string; enabled: boolean } | null = null;
+
 test.beforeAll(async () => {
-  before = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { inquiriesEnabled: true, inquiryNumberScope: true } });
-  await prisma.settings.update({ where: { id: "singleton" }, data: { inquiriesEnabled: true, inquiryNumberScope: "YEAR" } });
+  featBefore = await prisma.featureToggle.findUnique({ where: { key: "inquiries" }, select: { key: true, enabled: true } });
+  await setFeature("inquiries", true);
+  before = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { inquiryNumberScope: true } });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { inquiryNumberScope: "YEAR" } });
   await prisma.user.create({ data: { email: OP_EMAIL, passwordHash: await bcrypt.hash("operator12345", 10), firstName: "Operator", lastName: "Korespondencji", role: "OPERATOR" } });
   ptId = (await prisma.user.create({ data: { email: PT_EMAIL, passwordHash: await bcrypt.hash(PW, 10), firstName: "Zofia", lastName: "Łęcka", role: "PARTICIPANT", functionTitle: "Radna" } })).id;
 });
@@ -57,6 +67,8 @@ test.afterAll(async () => {
   if (unitId) await prisma.orgUnit.deleteMany({ where: { id: unitId } });
   await prisma.user.deleteMany({ where: { email: { in: [OP_EMAIL, PT_EMAIL, RESP_EMAIL] } } });
   if (before) await prisma.settings.update({ where: { id: "singleton" }, data: before });
+  if (featBefore) await prisma.featureToggle.update({ where: { key: "inquiries" }, data: { enabled: featBefore.enabled } });
+  else await prisma.featureToggle.deleteMany({ where: { key: "inquiries" } });
   await prisma.$disconnect();
 });
 

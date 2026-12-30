@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { infoReadReport } from "@/lib/infoReads";
@@ -10,6 +11,7 @@ const NOTE = "Zestawienie otwarć treści w aplikacji. Nie jest dowodem zapoznan
 
 /** GET - lista otwarć informacji (operator); ?format=xlsx|pdf - eksport. */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("GET", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

@@ -1,0 +1,219 @@
+# Moduły i opcje globalne iOBRADY
+
+Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisuje stan po etapie 2/8.
+
+## 1. Definicje
+
+- **CORE** - zawsze dostępna podstawa iOBRADY, bez przełącznika i bez wpisu w katalogu.
+- **Moduł** - większa grupa funkcji jednej aplikacji, włączana dla całej instalacji w „Ustawienia - Moduły”.
+- **Opcja globalna** - pojedyncza funkcja, włączana w ustawieniach swojej dziedziny: karta „Obrady” albo „Ekran sali i transmisja”. Opcje nie trafiają na listę modułów.
+- **Dostępność nie nadaje uprawnień.** Włączenie modułu tylko udostępnia funkcję. Kto może z niej korzystać, nadal decydują role i uprawnienia, np. prawo składania interpelacji.
+- **Dostępność opcji nie uruchamia jej automatycznie.** Ograniczenia organu i konkretnego głosowania zostają bez zmian. Na przykład dostępny tryb kotarkowy dalej wybiera się w danym głosowaniu.
+- „Posiedzenie jednorazowe” pozostaje trybem osobnej instancji wydarzeniowej. Nie jest modułem.
+- Nie ma systemu instalowanych wtyczek. Katalog to jedna lista w kodzie.
+
+### CORE (bez przełącznika)
+
+- **Organizacja:** konta i role, organy, zwykłe posiedzenia jednej rady albo komisji, skład, kadencje i kontynuacje.
+- **Przebieg posiedzenia:** porządek obrad, materiały, obecność, kworum, dyskusja, wnioski formalne.
+- **Podstawowe głosowania:**
+  - do punktu i ad hoc;
+  - prosty planer z tekstu albo z porządku obrad;
+  - rodzaje: standardowe, jawne, tajne, lista kandydatów (zwykła karta);
+  - wyłączenia, większości, zmiana głosu;
+  - zamknięcie ręczne i automatyczne, przerwanie, unieważnienie, kopiowanie, korekta, reasumpcja.
+- **Widoki i dokumenty:** panele, ekran sali, historia, raporty, protokół, publiczny widok pojedynczego posiedzenia i głosowania (`/public/<id>`).
+
+## 2. Katalog (kod: `src/lib/featureCatalog.ts`)
+
+| Kod | Rodzaj | Nazwa | Status | Po aktualizacji |
+|---|---|---|---|---|
+| `calendar` | moduł | Kalendarz | działa | włączony |
+| `notices` | moduł | Zawiadomienia | działa | włączony |
+| `dispatch` | moduł | Wysyłka | działa | włączony |
+| `info` | moduł | Informator | działa | włączony |
+| `inquiries` | moduł | Interpelacje i zapytania | działa | jak `Settings.inquiriesEnabled` |
+| `resolutions` | moduł | Projekty uchwał i uchwały | działa | jak `Settings.resolutionsEnabled` |
+| `portal` | moduł | Portal posiedzeń | planowany | - |
+| `jointCommittees` | moduł | Wspólne posiedzenia i głosowania komisji | działa | włączony |
+| `deputies` | moduł | Zastępstwa i upoważnienia | działa | włączony |
+| `elections` | moduł | Wybory wieloturowe | działa | włączony |
+| `voteBlocks` | moduł | Bloki głosowań | działa | włączony |
+| `circulation` | moduł | Głosowania obiegowe | planowany | - |
+| `weightedVotes` | moduł | Głosy ważone | planowany | - |
+| `preVoteQuestions` | opcja (Obrady) | Pytania przed głosowaniem | planowana (etap 7) | - |
+| `jointDiscussion` | opcja (Obrady) | Dyskusja łączna | działa | włączona |
+| `packageVotes` | opcja (Obrady) | Głosowania pakietowe | działa | włączona |
+| `polls` | opcja (Obrady) | Ankiety i własne odpowiedzi | działa | włączona |
+| `booth` | opcja (Obrady) | Tryb kotarkowy | działa | włączona |
+| `votePin` | opcja (Obrady) | PIN głosowania | działa | włączona |
+| `proxyCast` | opcja (Obrady) | Głos przez operatora w imieniu uczestnika | działa | włączona |
+| `roomPlan` | opcja (Ekran sali) | Plan sali z projektantem | działa | włączona |
+
+**Nowa instalacja:** wszystkie moduły i opcje są wyłączone (prosty profil).
+
+**Funkcje planowane:**
+- nie mają przełącznika i są zawsze niedostępne;
+- `PATCH /api/settings/features` zwraca dla nich 400;
+- nie dodawaj pustego przełącznika, dopóki funkcja nie działa.
+
+### Co obejmuje każdy działający wpis (serwer i interfejs)
+
+- **`calendar`**
+  - Serwer: subskrypcje iCalendar (`/api/calendar/[token]`, `/api/account/calendar-feeds/**`).
+  - Interfejs: sekcja kalendarza na koncie i przycisk „Kalendarz” w widoku posiedzenia uczestnika.
+- **`notices`**
+  - Serwer: `/api/notices/**`, `/api/notice-templates/**`, `/api/recipient-groups/**`, `/api/meetings/[id]/notices`.
+  - Interfejs: „Szablony dokumentów” w menu, „Utwórz zawiadomienie” w panelu posiedzenia, preferencja powiadomień o posiedzeniach.
+  - Druk oraz DOCX i PDF działają bez `dispatch`.
+  - `/api/notice-file/[token]` (dokument już doręczony) celowo nie jest blokowany.
+- **`dispatch`**
+  - Serwer: `/api/meetings/[id]/email`, `/api/email/send`. Wysyłka zawiadomienia (`/api/notices/[id]/send`) wymaga `notices` i `dispatch`.
+  - Zadanie cykliczne: powiadomienia e-mail (`src/lib/notificationMail.ts`). Gdy moduł jest wyłączony, oczekujące powiadomienia oznacza `emailSkipped`, więc ponowne włączenie nie wysyła ich wstecz.
+  - Interfejs: karta „E-mail” w panelu posiedzenia, preferencje powiadomień e-mail na koncie.
+  - Moduł nie dotyczy logowania (2FA, reset hasła) ani komunikatów w trakcie obrad.
+- **`info`**
+  - Serwer: `/api/info/**`.
+  - Interfejs: menu „Informacje” u uczestnika i operatora. Strony `/session/informacje/**` zwracają 404.
+- **`inquiries`**
+  - Serwer: `moduleEnabled()` w `src/lib/inquiryAccess.ts`.
+  - Interfejs: menu i strony interpelacji.
+- **`resolutions`**
+  - Serwer: `registersEnabled()` w `src/lib/registers.ts`.
+  - Interfejs: menu „Uchwały”, opinie komisji.
+- **`jointCommittees`**
+  - Serwer:
+    - przypisanie więcej niż jednej grupy do posiedzenia (`/api/meetings/[id]/org-units`, akcja `link`);
+    - głosowanie z `scopeMode` różnym od `ALL` albo z `orgUnitIds` (`src/lib/voteFeatures.ts`), przy tworzeniu, edycji i otwarciu.
+  - Interfejs: bez modułu wybór komisji w kreatorze głosowania jest ukryty, a pasek grup posiedzenia pozwala przypisać tylko jedną grupę.
+- **`deputies`**
+  - Serwer: przypisanie zastępcy i przekazania głosu (`/api/meeting-participants/[mpId]`, `/api/org-units/[id]/members/[memberId]`). Odpięcie jest zawsze możliwe.
+  - Reguły miejsc: `seatRules()` w `src/lib/seatsServer.ts`. Bez modułu zastępca nie przejmuje głosu i nie działa zastępstwo automatyczne, więc skład się nie rozszerza.
+  - Interfejs: kolumna „Zastępuje” (skład posiedzenia, grupy), lista miejsc w panelu, ustawienie minut zastępstwa automatycznego (pod kartą modułu).
+- **`elections`**
+  - Serwer: seria `kind = ELECTION` i `/api/vote-series/[id]/next-round`.
+  - Interfejs: „Wybory w turach…” przy zamkniętej liście kandydatów.
+  - Zwykła karta kandydatów (`type = LIST`) jest w CORE.
+- **`voteBlocks`**
+  - Serwer: seria `kind = SERIES`.
+  - Interfejs: przycisk „Seria…”.
+  - Sprawdzane osobno od `elections` (`seriesFeature(kind)` w trasach serii).
+- **Opcje głosowania**
+  - `packageVotes` (`type = PACKAGE`), `polls` (`pollMode`), `booth` (`boothMode`), `votePin` (`pinRequired`).
+  - Serwer: `voteFeatureGate()` przy tworzeniu (pojedynczo i zbiorczo) i edycji; `voteFeatureError()` przy otwarciu (`src/lib/openVote.ts`).
+  - Interfejs: pola w kreatorze głosowania są ukryte. Przy edycji istniejącego głosowania z daną cechą pole zostaje widoczne.
+- **`proxyCast`**
+  - Serwer: `onBehalfUserId` w `/api/votes/[id]/cast`. Cofnięcie głosu (`reset`) zostaje dostępne.
+  - Interfejs: panel głosu w imieniu uczestnika.
+- **`jointDiscussion`**
+  - Serwer: zapis w `/api/meetings/[id]/joint-discussion`.
+  - Interfejs: pozycje menu punktu.
+- **`roomPlan`**
+  - Serwer: `/api/room-layouts/**`, `/api/rooms/[id]/layouts`, `/api/meetings/[id]/seating`; plan na ekranie (`planSnapshotFor`, trasa display).
+  - Interfejs: „Sala i rozmieszczenie”, sekcja „Sale i plany”.
+  - `Settings.roomPlanEnabled` zostaje jako ustawienie zachowania („pokazuj plan podczas głosowania”) i działa tylko przy włączonej opcji.
+
+**Odczyt przez operatora:**
+- Trasy z `operatorRead` przepuszczają `GET` operatora także przy wyłączonej funkcji, dzięki czemu dawne dane, historia i raporty pozostają dostępne.
+- Menu operatora pokazuje Informator, Uchwały i Interpelacje także wtedy, gdy istnieją dane.
+
+## 3. Mapa zależności
+
+```
+notices --(wysyłka zawiadomień)--> dispatch       czynność wymaga obu
+elections  - niezależne od -  voteBlocks          osobne rodzaje serii
+jointCommittees, deputies, opcje głosowania       niezależne od siebie
+portal (planowany) nie wpływa na /public/<id>     publiczny widok pojedynczego posiedzenia jest w CORE
+```
+
+- Czynność łącząca dwa moduły wymaga obu tylko dla tej czynności: `requireFeature("notices", "dispatch")` albo `featureGate(method, ["notices", "dispatch"])`.
+- Wspólne API i CORE działają dalej.
+
+## 4. Zasady przechowywania i migracji
+
+- **Źródło prawdy:** tabela `FeatureToggle { key, enabled, pendingDisable, updatedById, updatedAt }`. Brak wiersza oznacza, że funkcja jest wyłączona.
+- **Stan początkowy:** ustala go `seedFeatures()` raz, z zajęciem przez `Settings.featuresSeededAt`. Wywołuje go `scripts/post-migrate.ts`, a awaryjnie także pierwszy odczyt.
+  - **Aktualizacja** (setupComplete albo istniejące posiedzenia): wiersze dla działających funkcji według `upgradeDefault`. Dawne kolumny `Settings.inquiriesEnabled` i `Settings.resolutionsEnabled` są czytane tylko w tym momencie, więc jawne wyłączenia zostają zachowane.
+  - **Nowa instalacja** (migracja przed `prisma/seed.ts`): brak wierszy, więc wszystko jest wyłączone.
+  - Ponowne uruchomienie migracji nic nie zmienia.
+- **Dawne kolumny** zostają w schemacie (oznaczone jako deprecated). Formularz ustawień i API ich już nie zapisują.
+- **Nowa funkcja:** dodaj wpis do katalogu z `upgradeDefault: false`, chyba że funkcja działała już wcześniej bez przełącznika. Nowe wiersze dla istniejących instalacji dopisuje skrypt w `scripts/post-migrate.ts`, idempotentnie (`upsert ... update: {}`). Nie włączaj samoczynnie nowych publikacji ani wysyłek.
+- **Wyłączenie w trakcie procedury:**
+  - Jeżeli trwa procedura zależna od funkcji (`ACTIVE_USE` w `src/lib/features.ts`, np. otwarte głosowanie z PIN-em, komisji albo z zastępcą), wyłączenie jest zapisywane jako `pendingDisable`.
+  - Funkcja działa do bezpiecznego zakończenia procedury. Ustawienia pokazują „Wyłączenie po zakończeniu trwającego głosowania”.
+  - Wyłączenie jest stosowane przy pierwszym odczycie po zakończeniu i zapisywane w dzienniku (`FEATURE_CHANGED`).
+- **Wyłączenie** nie usuwa danych, historii, numeracji ani ustawień modułu.
+- **Ponowne włączenie** przywraca dostęp i nie powtarza wysyłek ani publikacji, bo ich stan jest zapisany w danych (doręczenia, `emailSkipped`, daty publikacji).
+- **Pamięć podręczna stanu:** 1 s na proces (`invalidateFeatures()` po zmianie przez API).
+
+## 5. Jak podłączyć funkcję
+
+### Serwer
+
+```ts
+// Trasa modułu: pierwsza instrukcja obsługi.
+import { featureGate } from "@/lib/features";
+export async function POST(req: Request) {
+  const gate = await featureGate("POST", "info"); if (gate) return gate;
+  ...
+}
+export async function GET() {
+  const gate = await featureGate("GET", "info", { operatorRead: true }); if (gate) return gate;
+  ...
+}
+
+// Wewnątrz guarded(): wyjątek HttpError 403.
+import { requireFeature, isEnabled } from "@/lib/features";
+await requireFeature("notices", "dispatch");
+if (await isEnabled("proxyCast")) { ... }
+```
+
+### Interfejs
+
+- Strona serwerowa pobiera `await getFeatures()` i przekazuje mapę (`FeatureMap`) do komponentu klienta. Panel posiedzenia dostaje ją w `/api/meetings/[id]/state` jako `features`.
+- W komponencie: `const on = (k: FeatureKey) => (features ? features[k] : true);` i `{on("voteBlocks") && <button ...>}`.
+- Ukrywaj zakładki, pola, przyciski i liczniki. Nie dodawaj tekstów objaśniających.
+- Przełączniki renderuje `src/components/operator/FeatureSwitches.tsx`:
+  - `ModulesPanel` pokazuje działające moduły z katalogu i konfigurację pod kartą modułu;
+  - `OptionSwitches` pokazuje opcje danej karty ustawień.
+  - Zapis idzie od razu przez `PATCH /api/settings/features`.
+
+### Test
+
+`tests/e2e/modules.spec.ts` biegnie w projekcie Playwright `global-state`: po pozostałych testach, pojedynczo, z odtworzeniem stanu. Przypadki:
+- pełne posiedzenie bez rozszerzeń;
+- każda opcja i moduł osobno;
+- bezpośrednie wywołanie wyłączonej funkcji;
+- link publiczny;
+- druk bez wysyłki;
+- wybory niezależne od bloków;
+- dane po ponownym włączeniu;
+- odłożone wyłączenie;
+- nowa instalacja i aktualizacja na osobnych, tymczasowych bazach.
+
+Pojedynczy plik uruchamiaj z `--no-deps`. Testy, które zmieniają ustawienia całej instalacji, dopisuj do `GLOBAL_STATE` w `playwright.config.ts`.
+
+## 6. Funkcje planowane: docelowe miejsca
+
+- **`portal` - Portal posiedzeń**
+  - Zbiorcza strona publiczna: lista posiedzeń, wyszukiwarka, filtry według organu i kadencji.
+  - Przełącznik w „Moduły”.
+  - Pojedyncze adresy `/public/<id>` oraz przyciski „Widok publiczny” i „Kopiuj link” zostają w CORE i działają także przy wyłączonym portalu.
+  - Publikować wolno wyłącznie przeprowadzone, udostępnione głosowania (zob. etap 1/8, `src/lib/resultAudience.ts`).
+- **`circulation` - Głosowania obiegowe**
+  - Głosowanie z przedziałem czasu poza obradami na żywo.
+  - Docelowo osobny rodzaj procedury w kreatorze głosowania i lista u uczestnika.
+  - Zadanie cykliczne zamykające po terminie, wstrzymywane przy wyłączonym module.
+- **`weightedVotes` - Głosy ważone**
+  - Waga uczestnika w składzie organu.
+  - Obliczenia większości i kworum z wagami (`src/lib/quorum.ts`, obliczenia wyniku) oraz kolumna wagi w raportach.
+  - Bez modułu wszystkie wagi wynoszą 1.
+- **`preVoteQuestions` - Pytania przed głosowaniem (etap 7)**
+  - Opcja na karcie „Obrady”.
+  - Zgłaszanie pytań przez uczestników przed otwarciem głosowania, widok prowadzącego.
+
+## 7. Uzasadnienia
+
+Operator nigdy nie musi wpisywać uzasadnienia. Historia czynności powstaje automatycznie.
+- Korekta obecności (`/api/meetings/[id]/attendance-report/correction`) i zmiana numeru projektu albo uchwały przyjmują opcjonalne „Uwagi”.
+- Dawne komentarze zostają w historii i raportach.

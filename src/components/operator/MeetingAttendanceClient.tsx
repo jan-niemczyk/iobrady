@@ -173,8 +173,8 @@ function PersonDetails({ meetingId, p, pending, onDone }: { meetingId: string; p
             <option value="">Dodaj zdarzenie (bez zastępowania)</option>
             {p.history.filter((e) => !e.superseded).map((e) => <option key={e.id} value={e.id}>Zastąp: {dt(e.at)} {e.present ? "obecny" : "nieobecny"}</option>)}
           </select>
-          <textarea className="form-control form-control-sm" rows={2} placeholder="Uzasadnienie (wymagane), np. podstawa korekty" aria-label="Uzasadnienie korekty" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} required minLength={3} maxLength={1000} />
-          <button className="btn btn-sm btn-primary" disabled={busy || pending || form.reason.trim().length < 3}>Zapisz korektę</button>
+          <textarea className="form-control form-control-sm" rows={2} placeholder="Uwagi" aria-label="Uwagi do korekty" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} maxLength={1000} />
+          <button className="btn btn-sm btn-primary" disabled={busy || pending}>Zapisz korektę</button>
         </form>
       </div>
       <div className="col-12 col-md-6 col-xl-3">

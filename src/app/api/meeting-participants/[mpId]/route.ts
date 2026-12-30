@@ -1,3 +1,4 @@
+import { isEnabled } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
@@ -36,6 +37,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ mpId: string 
   // Gość nigdy nie ma prawa głosu (nie głosuje i nie wlicza się do kworum).
   const data = { ...parsed.data };
   if (data.isInvitedGuest === true || (mp.isInvitedGuest && data.isInvitedGuest !== false)) data.hasVotingRight = false;
+
+  // Przypisanie zastępcy i przekazanie głosu - moduł „deputies” (usunięcie przypisania zawsze).
+  if (((data.deputyForUserId ?? null) !== null || data.seatHandover === true) && !(await isEnabled("deputies"))) return NextResponse.json({ error: "Funkcja „Zastępstwa i upoważnienia” jest wyłączona." }, { status: 403 });
 
   // Miejsce członka i zastępcy: jedna para na miejsce, bez łańcuchów; gość nie zastępuje.
   if (data.deputyForUserId !== undefined && data.deputyForUserId !== null) {

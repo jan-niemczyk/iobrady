@@ -42,8 +42,10 @@ async function send(method: string, url: string, body?: unknown) {
 }
 
 /** Utworzenie albo zmiana serii: nazwa, rodzaj, kolejność głosowań (z organem głosującym). */
-export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onDone }: {
+export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onDone, kinds = { SERIES: true, ELECTION: true } }: {
   meetingId: string;
+  /** Rodzaje dostępne według modułów (bloki głosowań, wybory wieloturowe). */
+  kinds?: { SERIES: boolean; ELECTION: boolean };
   series: SeriesState | null;
   votes: SeriesVote[];
   /** Wstępny skład (np. głosowanie, od którego zaczynają się wybory). */
@@ -52,7 +54,7 @@ export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onD
   onDone: () => void;
 }) {
   const [title, setTitle] = useState(series?.title ?? "");
-  const [kind, setKind] = useState(series?.kind ?? (initialIds?.length ? "ELECTION" : "SERIES"));
+  const [kind, setKind] = useState(series?.kind ?? ((initialIds?.length && kinds.ELECTION) || !kinds.SERIES ? "ELECTION" : "SERIES"));
   const firstList = votes.find((v) => initialIds?.includes(v.id));
   const [seats, setSeats] = useState(String(series?.seats ?? firstList?.maxSelections ?? 1));
   const [rule, setRule] = useState(series?.advanceRule ?? "ALL");
@@ -89,7 +91,7 @@ export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onD
             <label className="form-label" htmlFor="vs-title">Nazwa</label>
             <input id="vs-title" className="form-control" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} autoFocus />
           </div>
-          {!series && (
+          {!series && kinds.SERIES && kinds.ELECTION && (
             <div className="col-12 col-md-4">
               <label className="form-label" htmlFor="vs-kind">Rodzaj</label>
               <select id="vs-kind" className="form-select" value={kind} onChange={(e) => { setKind(e.target.value); if (e.target.value === "ELECTION") setIds((a) => a.filter((x) => byId.get(x)?.type === "LIST")); }}>

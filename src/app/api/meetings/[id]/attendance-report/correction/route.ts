@@ -9,7 +9,8 @@ const schema = z.object({
   userId: z.string().max(64),
   present: z.boolean(),
   at: z.string().max(40).refine((v) => !isNaN(new Date(v).getTime()), "Nieprawidłowa data i godzina."),
-  reason: z.string().trim().min(3, "Podaj uzasadnienie korekty.").max(1000),
+  // Uwagi opcjonalne - operator nie musi wpisywać uzasadnienia (historia czynności powstaje automatycznie).
+  reason: z.string().trim().max(1000).optional(),
   /** Zdarzenie zastępowane korektą (zostaje w historii jako zastąpione). */
   supersedeEventId: z.string().max(64).optional().nullable(),
 });
@@ -38,7 +39,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       await tx.attendanceEvent.update({ where: { id: old.id }, data: { supersededAt: new Date() } });
       supersededId = old.id;
     }
-    await tx.attendanceEvent.create({ data: { meetingId: id, userId: d.userId, present: d.present, at, source: "CORRECTION", recordedById: session.user.id, reason: d.reason, correctsId: supersededId } });
+    await tx.attendanceEvent.create({ data: { meetingId: id, userId: d.userId, present: d.present, at, source: "CORRECTION", recordedById: session.user.id, reason: d.reason || null, correctsId: supersededId } });
     // Bieżący stan obecności = ostatnie ważne zdarzenie.
     const last = await tx.attendanceEvent.findFirst({ where: { meetingId: id, userId: d.userId, supersededAt: null }, orderBy: [{ at: "desc" }, { createdAt: "desc" }] });
     if (last) {
@@ -52,7 +53,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       action: "ATTENDANCE_CORRECTED",
       description: `Korekta obecności: ${mp.user.lastName} ${mp.user.firstName} - ${d.present ? "obecny" : "nieobecny"} od ${at.toLocaleString("pl-PL", { timeZone: "Europe/Warsaw" })}`,
       meetingId: id, userId: session.user.id,
-      metadata: { userId: d.userId, present: d.present, at: at.toISOString(), reason: d.reason, supersededEventId: supersededId },
+      metadata: { userId: d.userId, present: d.present, at: at.toISOString(), reason: d.reason || null, supersededEventId: supersededId },
     }, tx);
   });
   } catch (e) {

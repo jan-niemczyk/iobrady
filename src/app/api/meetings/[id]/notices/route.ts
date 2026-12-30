@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -8,6 +9,7 @@ import { EMPTY_CONTENT } from "@/lib/noticeText";
 import { contentFromTemplate, defaultTemplateFor, meetingAgendaForNotice } from "@/lib/notices";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("GET", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
@@ -22,6 +24,7 @@ const schema = z.object({ templateId: z.string().max(64).optional().nullable(), 
  * i kopia porządku obrad. Dalsza edycja nie zmienia szablonu ani porządku posiedzenia.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

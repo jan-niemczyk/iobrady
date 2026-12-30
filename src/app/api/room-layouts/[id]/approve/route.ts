@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -11,6 +12,7 @@ import { checkPlan, sanitizeItems } from "@/lib/roomPlan";
  * zachowuje swoją migawkę). Kolizje i powtórzone numery blokują zatwierdzenie.
  */
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", "roomPlan", { operatorRead: true }); if (gate) return gate;
   return guarded("layout approve", async () => {
     const session = await requireOperator();
     const { id } = await ctx.params;

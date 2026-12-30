@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -14,6 +15,7 @@ const nameOf = (u?: { firstName: string; lastName: string } | null) => (u ? `${u
  * ze stanem odczytu bieżącej wersji. Pobranie listy NIE zapisuje odczytu.
  */
 export async function GET(req: Request) {
+  const gate = await featureGate("GET", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   const sp = new URL(req.url).searchParams;
@@ -56,6 +58,7 @@ export async function GET(req: Request) {
 
 /** POST - nowy komunikat (szkic). Tylko operator. */
 export async function POST(req: Request) {
+  const gate = await featureGate("POST", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const parsed = infoSchema.extend({ title: z.string().trim().min(1, "Podaj tytuł.").max(300) }).safeParse(await req.json().catch(() => ({})));

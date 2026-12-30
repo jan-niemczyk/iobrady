@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -15,6 +16,7 @@ const INLINE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "ima
  * tylko przy bieżącym dostępie do komunikatu (po odebraniu dostępu bezpośredni adres daje 404).
  */
 export async function GET(req: Request, ctx: { params: Promise<{ attId: string }> }) {
+  const gate = await featureGate("GET", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session) return new NextResponse("Not found", { status: 404 });
   const { attId } = await ctx.params;
@@ -32,6 +34,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ attId: string }
 }
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ attId: string }> }) {
+  const gate = await featureGate("DELETE", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { attId } = await ctx.params;

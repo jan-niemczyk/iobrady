@@ -161,7 +161,7 @@ export function MeetingPageClient({ m, publicOrigin }: { m: ParticipantMeeting; 
           {m.live && <a className="pt-btn pt-btn-primary" href={`/session?m=${m.id}`}>Panel obrad i głosowania</a>}
           {m.live && m.currentAgendaItemId && <button type="button" className="pt-btn" onClick={goCurrent}>Przejdź do bieżącego punktu</button>}
           <PublicViewActions meetingId={m.id} published={m.publicEnabled} origin={publicOrigin} variant="app" />
-          {!m.ended && <a className="pt-btn" href="/account#kalendarz">Kalendarz</a>}
+          {!m.ended && m.calendar && <a className="pt-btn" href="/account#kalendarz">Kalendarz</a>}
         </div>
         {m.continuation && (
           <p className="pt-mtg-cont" role="status">

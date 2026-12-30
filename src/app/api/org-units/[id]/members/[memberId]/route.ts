@@ -1,3 +1,4 @@
+import { isEnabled } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -33,6 +34,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; m
   const validFrom = d.validFrom === undefined ? m.validFrom : d.validFrom ? new Date(d.validFrom) : null;
   const validTo = d.validTo === undefined ? m.validTo : d.validTo ? new Date(d.validTo) : null;
   if (validFrom && validTo && validTo < validFrom) return new NextResponse("Data końca członkostwa jest wcześniejsza niż początku.", { status: 400 });
+  if (d.deputyForUserId && !(await isEnabled("deputies"))) return NextResponse.json({ error: "Funkcja „Zastępstwa i upoważnienia” jest wyłączona." }, { status: 403 });
   if (d.deputyForUserId) {
     if (d.deputyForUserId === m.userId) return NextResponse.json({ error: "Osoba nie może zastępować samej siebie." }, { status: 400 });
     const [target, other, mine] = await Promise.all([

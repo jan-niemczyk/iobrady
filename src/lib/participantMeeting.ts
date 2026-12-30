@@ -1,3 +1,4 @@
+import { isEnabled } from "@/lib/features";
 import { prisma } from "@/lib/db";
 
 /**
@@ -53,6 +54,7 @@ export async function loadParticipantMeeting(userId: string, meetingId: string) 
       return n ? { seq: n.seq, at: n.plannedAt?.toISOString() ?? null, location: n.location } : null;
     })(),
     live, ended,
+    calendar: await isEnabled("calendar"),
     publicEnabled: meeting.publicEnabled,
     currentAgendaItemId: live ? meeting.currentAgendaItemId : null,
     me: {

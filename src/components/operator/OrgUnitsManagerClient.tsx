@@ -35,7 +35,7 @@ const fmtDay = (s: string | null) => (s ? new Date(s).toLocaleDateString("pl-PL"
  * Grupy organizacyjne: trwałe organy, komisje i zespoły z własnym składem, funkcjami i okresami
  * członkostwa. Niezależne od klubów i kół (przynależność klubowa jest osobną funkcją).
  */
-export function OrgUnitsManagerClient({ users, initialSelectedId }: { users: UserOption[]; initialSelectedId: string | null }) {
+export function OrgUnitsManagerClient({ users, initialSelectedId, deputies = true }: { users: UserOption[]; initialSelectedId: string | null; deputies?: boolean }) {
   const [units, setUnits] = useState<UnitRow[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
@@ -140,7 +140,7 @@ export function OrgUnitsManagerClient({ users, initialSelectedId }: { users: Use
           {!detail ? (
             <div className="card"><div className="card-body text-body-secondary py-4 text-center">Nie wybrano grupy.</div></div>
           ) : (
-            <UnitEditor key={detail.id} unit={detail} units={units} users={users} pending={pending} call={call} />
+            <UnitEditor key={detail.id} unit={detail} units={units} users={users} pending={pending} call={call} deputies={deputies} />
           )}
         </div>
       </div>
@@ -148,7 +148,8 @@ export function OrgUnitsManagerClient({ users, initialSelectedId }: { users: Use
   );
 }
 
-function UnitEditor({ unit, units, users, pending, call }: {
+function UnitEditor({ unit, units, users, pending, call, deputies }: {
+  deputies: boolean;
   unit: UnitDetail; units: UnitRow[]; users: UserOption[]; pending: boolean;
   call: (method: string, url: string, body?: unknown, okMsg?: string) => Promise<boolean>;
 }) {
@@ -258,13 +259,13 @@ function UnitEditor({ unit, units, users, pending, call }: {
                   <th className="text-center">Domyślne prawo głosu</th>
                   <th>Członek od</th>
                   <th>Członek do</th>
-                  <th>Zastępuje</th>
+                  {deputies && <th>Zastępuje</th>}
                   <th><span className="visually-hidden">Akcje</span></th>
                 </tr>
               </thead>
               <tbody>
                 {members.map((m) => (
-                  <MemberRow key={m.id} unitId={unit.id} m={m} members={members} ended={isEnded(m)} pending={pending} call={call} />
+                  <MemberRow key={m.id} unitId={unit.id} m={m} members={members} ended={isEnded(m)} pending={pending} call={call} deputies={deputies} />
                 ))}
               </tbody>
             </table>
@@ -338,7 +339,8 @@ function UnitEditor({ unit, units, users, pending, call }: {
   );
 }
 
-function MemberRow({ unitId, m, members, ended, pending, call }: {
+function MemberRow({ unitId, m, members, ended, pending, call, deputies }: {
+  deputies: boolean;
   unitId: string; m: Member; members: Member[]; ended: boolean; pending: boolean;
   call: (method: string, url: string, body?: unknown, okMsg?: string) => Promise<boolean>;
 }) {
@@ -367,7 +369,7 @@ function MemberRow({ unitId, m, members, ended, pending, call }: {
           onBlur={(e) => { if (e.target.value !== d10(m.validTo)) call("PATCH", url, { validTo: e.target.value || null }); }} />
         {ended && <div className="small">zakończone {fmtDay(m.validTo)}</div>}
       </td>
-      <td style={{ minWidth: 170 }}>
+      {deputies && <td style={{ minWidth: 170 }}>
         {members.some((x) => x.deputyForUserId === m.userId) ? (
           <span className="small">Zastępca: {members.filter((x) => x.deputyForUserId === m.userId).map((x) => `${x.user.lastName} ${x.user.firstName}`).join(", ")}</span>
         ) : (
@@ -378,7 +380,7 @@ function MemberRow({ unitId, m, members, ended, pending, call }: {
               .map((x) => <option key={x.id} value={x.userId}>{x.user.lastName} {x.user.firstName}</option>)}
           </select>
         )}
-      </td>
+      </td>}
       <td className="text-end">
         <button className="btn btn-sm agenda-del" title="Usuń wpis (pomyłka)" aria-label={`Usuń wpis członkostwa: ${m.user.lastName} ${m.user.firstName}`} disabled={pending}
           onClick={async () => {

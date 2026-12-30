@@ -10,6 +10,7 @@ import { PRESENTATION_FONTS, fontStack } from "@/lib/presentationFonts";
 import { ask, notify, notifyFailure, readUserError } from "@/lib/feedback";
 import type { MajorityKind, MajorityBase, QuorumRule, AttendanceMode, VoteVisibility } from "@prisma/client";
 import { IconCheck } from "@/components/ui/Icon";
+import { ModulesPanel, OptionSwitches, useFeatureState, type FeatureState } from "@/components/operator/FeatureSwitches";
 
 interface Settings {
   organizationName: string;
@@ -77,11 +78,9 @@ interface Settings {
   attendanceLateToleranceMin: number;
   attendanceEarlyToleranceMin: number;
   currentTermLabel: string | null;
-  inquiriesEnabled: boolean;
   inquiriesPublicArchive: boolean;
   inquiryNumberScope: string;
   inquiryDueRules: DueRules | null;
-  resolutionsEnabled: boolean;
   draftNumberPattern: string;
   draftNumberScope: string;
   resolutionNumberPattern: string;
@@ -102,7 +101,9 @@ const QUORUM_LABELS: Record<QuorumRule, string> = {
 const SETTINGS_TABS = [["general", "Ogólne"], ["screen", "Ekran sali i transmisja"], ["session", "Obrady"], ["modules", "Moduły"], ["mail", "Poczta"], ["security", "Bezpieczeństwo"]] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number][0];
 
-export function SettingsForm({ initial, securityExtra }: { initial: Settings; securityExtra?: React.ReactNode }) {
+export function SettingsForm({ initial, securityExtra, features }: { initial: Settings; securityExtra?: React.ReactNode; features: FeatureState }) {
+  const fctl = useFeatureState(features);
+  const fon = fctl.state.features;
   // Tekst planszy: dopóki nie ustawiony - nazwa organizacji jako punkt wyjścia.
   const [s, setS] = useState({ ...initial, boardText: initial.boardText ?? initial.organizationName });
   const [pending, startTransition] = useTransition();
@@ -234,13 +235,16 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
       <Section title="Stałe adresy ekranów i plansze">
         <a className="btn btn-sm" href="/settings/screens">Zarządzaj ekranami i planszami</a>
       </Section>
-      <Section title="Sale i plany">
-        <div className="d-flex flex-column gap-2">
-          <Check id="set-roomplan" checked={s.roomPlanEnabled} onChange={(v) => update("roomPlanEnabled", v)}
-            label="Pokazuj plan sali podczas głosowania" />
-          <div><a className="btn btn-sm" href="/settings/rooms">Sale i projektant sali</a></div>
-        </div>
-      </Section>
+      <OptionSwitches ctl={fctl} section="screen" title="Plan sali" />
+      {fon.roomPlan && (
+        <Section title="Sale i plany">
+          <div className="d-flex flex-column gap-2">
+            <Check id="set-roomplan" checked={s.roomPlanEnabled} onChange={(v) => update("roomPlanEnabled", v)}
+              label="Pokazuj plan sali podczas głosowania" />
+            <div><a className="btn btn-sm" href="/settings/rooms">Sale i projektant sali</a></div>
+          </div>
+        </Section>
+      )}
       <Section title="Prezentacja (ekran sali)">
         <p className="small text-body-secondary mb-2">
           Domyślne dla nowych posiedzeń (można zmienić per posiedzenie w panelu prezentacji):
@@ -424,12 +428,6 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
           <Check id="set-voteconfirm" checked={s.voteConfirmAll} onChange={(v) => update("voteConfirmAll", v)}
             label="Podwójne zatwierdzenie oddania głosu dla wszystkich"
             hint="Gdy wyłączone, każda osoba może włączyć je u siebie." />
-          <div style={{ maxWidth: 420 }}>
-            <label className="form-label" htmlFor="set-deputy-auto">Automatyczne zastępstwo członka (minuty nieobecności lub rozłączenia)</label>
-            <input id="set-deputy-auto" className="form-control" type="number" min={0} max={240} placeholder="wyłączone"
-              value={s.deputyAutoMinutes ?? ""}
-              onChange={(e) => update("deputyAutoMinutes", e.target.value === "" ? null : Number(e.target.value))} />
-          </div>
           <Check id="set-adhoc" checked={s.autoAdHocOnFormalMotion} onChange={(v) => update("autoAdHocOnFormalMotion", v)}
             label="Automatyczne głosowanie przy wniosku formalnym"
             hint={<>Rozpoczęcie wystąpienia „wniosek formalny" tworzy głosowanie ad hoc „wniosek formalny: Nazwisko Imię".</>} />
@@ -438,6 +436,8 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
             hint="Prezentacja odtwarza łagodny gong (trzy uderzenia, ok. 3 s), gdy mówca przekroczy limit czasu." />
         </div>
       </Section>
+
+      <OptionSwitches ctl={fctl} section="session" title="Funkcje obrad i głosowań" />
 
       <Section title="Domyślne limity czasu wypowiedzi" sub="W sekundach; puste = bez limitu. Stosowane przy nowych wystąpieniach; można je zmienić na bieżąco przy każdym mówcy.">
         <div className="row g-3">
@@ -489,8 +489,19 @@ export function SettingsForm({ initial, securityExtra }: { initial: Settings; se
 
       </div>
       <div className={tab === "modules" ? "d-flex flex-column gap-4" : "d-none"}>
-        <ResolutionsSection s={s} update={update} />
-        <InquiriesSection s={s} update={update} />
+        <ModulesPanel ctl={fctl} config={{
+          resolutions: <ResolutionsSection s={s} update={update} />,
+          inquiries: <InquiriesSection s={s} update={update} />,
+          dispatch: <button type="button" className="btn btn-sm" onClick={() => selectTab("mail")}>Poczta (SMTP)</button>,
+          deputies: (
+            <div style={{ maxWidth: 420 }}>
+              <label className="form-label" htmlFor="set-deputy-auto">Automatyczne zastępstwo członka (minuty nieobecności lub rozłączenia)</label>
+              <input id="set-deputy-auto" className="form-control" type="number" min={0} max={240} placeholder="wyłączone"
+                value={s.deputyAutoMinutes ?? ""}
+                onChange={(e) => update("deputyAutoMinutes", e.target.value === "" ? null : Number(e.target.value))} />
+            </div>
+          ),
+        }} />
       </div>
       <div className={tab === "mail" ? "d-flex flex-column gap-4" : "d-none"}>
         <SmtpSection s={s} update={update} />
@@ -872,15 +883,13 @@ function ResolutionsSection({ s, update }: {
     </div>
   );
   return (
-    <Section title="Projekty uchwał i uchwały" sub="Znaczniki schematu: {nr}, {rok}, {kadencja}, {organ}, {posiedzenie} (tylko uchwały). Numeracja osobno dla każdego organu.">
-      <div className="mb-3">
-        <Check id="set-res-on" checked={s.resolutionsEnabled} onChange={(v) => update("resolutionsEnabled", v)} label="Włącz rejestry projektów uchwał i uchwał" />
-      </div>
+    <div>
+      <p className="small text-body-secondary mb-2">Znaczniki schematu: {"{nr}, {rok}, {kadencja}, {organ}, {posiedzenie}"} (tylko uchwały). Numeracja osobno dla każdego organu.</p>
       <div className="row g-3">
         {reg("Numer projektu", "draftNumberPattern", "draftNumberScope", "set-res-dpat")}
         {reg("Numer uchwały", "resolutionNumberPattern", "resolutionNumberScope", "set-res-rpat")}
       </div>
-    </Section>
+    </div>
   );
 }
 
@@ -897,9 +906,8 @@ function InquiriesSection({ s, update }: {
   const rules: DueRules = s.inquiryDueRules ?? {};
   const setRule = (k: "INTERPELLATION" | "QUESTION", r: DueRule) => update("inquiryDueRules", { ...rules, [k]: r });
   return (
-    <Section title="Interpelacje i zapytania" sub="Moduł opcjonalny. Wyłączenie blokuje nowe sprawy i czynności (także w API), ale nie usuwa danych - operator zachowuje odczyt i eksport. Prawo składania nadaje się osobom indywidualnie w module.">
+    <div>
       <div className="d-flex flex-column gap-2 mb-3">
-        <Check id="set-inq-on" checked={s.inquiriesEnabled} onChange={(v) => update("inquiriesEnabled", v)} label="Włącz moduł interpelacji i zapytań" />
         <Check id="set-inq-pub" checked={s.inquiriesPublicArchive} onChange={(v) => update("inquiriesPublicArchive", v)}
           label="Publiczny rejestr opublikowanych spraw" hint="Pokazuje wyłącznie sprawy i pisma oznaczone przez operatora do publikacji, w wersji publicznej." />
       </div>
@@ -931,6 +939,6 @@ function InquiriesSection({ s, update }: {
           );
         })}
       </div>
-    </Section>
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -18,6 +19,7 @@ const slug = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/
  * kilku) - dokument jednej osoby nie zawiera danych pozostałych. Wygenerowanie nie oznacza wysłania.
  */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("GET", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

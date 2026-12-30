@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MailNotConfiguredError, sendMail } from "@/lib/mail";
@@ -15,6 +16,7 @@ const schema = z.object({
 
 /** POST /api/email/send - dowolna wiadomość do wybranych użytkowników, niezwiązana z posiedzeniem. */
 export async function POST(req: Request) {
+  const gate = await featureGate("POST", "dispatch"); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
 

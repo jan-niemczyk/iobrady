@@ -1,3 +1,4 @@
+import { getFeatures, isEnabled } from "@/lib/features";
 import { ensureDisplayToken } from "@/lib/displayAccess";
 import { currentSeats } from "@/lib/seatsServer";
 import { countsForSeat } from "@/lib/seats";
@@ -167,5 +168,5 @@ export default async function MeetingPanelPage({ params }: { params: Promise<{ i
     })),
   };
 
-  return <MeetingPanelClient initial={initialState} />;
+  return <MeetingPanelClient initial={{ ...initialState, features: await getFeatures(), resolutionsEnabled: await isEnabled("resolutions") }} />;
 }

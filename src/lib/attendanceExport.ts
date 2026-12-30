@@ -131,7 +131,7 @@ export async function meetingAttendanceDocx(r: MeetingAttendance, org: string, w
 
 export async function meetingAttendanceXlsx(r: MeetingAttendance, org: string, withNotes: boolean): Promise<Buffer> {
   const info = meetingHeader(r, org).map((t) => [t]);
-  const history: Cell[][] = [["Nazwisko i imię", "Czas", "Zdarzenie", "Źródło", "Wprowadził", "Uzasadnienie", "Zastąpione korektą"]];
+  const history: Cell[][] = [["Nazwisko i imię", "Czas", "Zdarzenie", "Źródło", "Wprowadził", "Uwagi", "Zastąpione korektą"]];
   for (const p of [...r.people, ...r.guests]) for (const e of p.history) history.push([`${p.lastName} ${p.firstName}`, `${date(e.at)} ${time(e.at)}`, e.present ? "obecny" : "nieobecny", SOURCE_LABEL[e.source] ?? e.source, e.by ?? "", e.reason ?? "", e.superseded ? "tak" : ""]);
   return buildXlsx([
     { name: "Lista obecności", rows: [...info, [], ...meetingRows(r, withNotes)], headerRows: [info.length + 1], colWidths: [5, 30, 12, 16, 26, 22, 16, 18, 30, 14, 30] },

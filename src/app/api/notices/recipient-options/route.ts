@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -7,6 +8,7 @@ import { NextResponse } from "next/server";
  * bez konta. Konto ani adres e-mail nie są warunkiem - wystarcza nazwa. Tylko operator.
  */
 export async function GET(req: Request) {
+  const gate = await featureGate("GET", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const meetingId = new URL(req.url).searchParams.get("meeting");

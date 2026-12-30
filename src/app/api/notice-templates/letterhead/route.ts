@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { mkdir, writeFile } from "fs/promises";
@@ -13,6 +14,7 @@ const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
  * lub SVG bez aktywnej treści). Zwraca adres do zapisania w treści szablonu/zawiadomienia.
  */
 export async function POST(req: Request) {
+  const gate = await featureGate("POST", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const form = await req.formData().catch(() => null);

@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { buildFeedIcs, feedMeetings, type FeedScope } from "@/lib/calendarFeed";
@@ -9,6 +10,7 @@ import { serverError } from "@/lib/http";
  * konto nieaktywne albo usunięta subskrypcja - 404.
  */
 export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }) {
+  const gate = await featureGate("GET", "calendar"); if (gate) return gate;
   const { token: raw } = await ctx.params;
   const token = raw.replace(/\.ics$/i, "");
   if (!/^[A-Za-z0-9_-]{20,80}$/.test(token)) return new NextResponse("Not found", { status: 404 });

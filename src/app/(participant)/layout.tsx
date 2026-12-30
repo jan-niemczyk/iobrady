@@ -1,4 +1,5 @@
 import { auth, signOut } from "@/lib/auth";
+import { getFeatures } from "@/lib/features";
 import { redirect } from "next/navigation";
 import "./participant.css";
 import { ParticipantNav } from "@/components/participant/ParticipantNav";
@@ -16,7 +17,8 @@ export default async function ParticipantLayout({ children }: { children: React.
   if (!session || session.user.role !== "PARTICIPANT") redirect("/login");
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
   if (!settings?.setupComplete) redirect("/setup");
-  const inquiries = await canSeeInquiries(session.user.id, settings);
+  const inquiries = await canSeeInquiries(session.user.id);
+  const features = await getFeatures();
 
   return (
     <div className="pt-shell min-h-screen flex flex-col">
@@ -45,7 +47,7 @@ export default async function ParticipantLayout({ children }: { children: React.
             </form>
           </div>
         </div>
-        <ParticipantNav inquiries={inquiries} />
+        <ParticipantNav inquiries={inquiries} info={features.info} />
       </header>
       <main className="pt-main flex-1">{children}</main>
       <FeedbackHost variant="app" />

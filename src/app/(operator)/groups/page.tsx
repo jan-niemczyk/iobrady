@@ -1,3 +1,4 @@
+import { isEnabled } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { OrgUnitsManagerClient } from "@/components/operator/OrgUnitsManagerClient";
 
@@ -13,6 +14,7 @@ export default async function OrgUnitsPage({ searchParams }: { searchParams: Pro
   return (
     <OrgUnitsManagerClient
       initialSelectedId={g ?? null}
+      deputies={await isEnabled("deputies")}
       users={users.map((u) => ({ id: u.id, name: `${u.lastName} ${u.firstName}`, email: u.email, club: u.group?.shortName ?? u.group?.name ?? null }))}
     />
   );

@@ -1,3 +1,4 @@
+import { isEnabled } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -37,6 +38,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   // Zakończone posiedzenia zachowują swój skład i prawa - zmiana grup ich nie przepisuje.
   if (action !== "unlink" && LOCKED.includes(meeting.status))
     return new NextResponse("Posiedzenie jest zakończone - jego skład nie jest aktualizowany ze składu grup.", { status: 409 });
+
+  // Bez modułu wspólnych posiedzeń: posiedzenie jednego organu (najwyżej jedna grupa).
+  if (action === "link") {
+    const after = new Set([...meeting.orgUnits.map((o) => o.orgUnitId), ...parsed.data.orgUnitIds]);
+    if (after.size > 1 && !(await isEnabled("jointCommittees")))
+      return NextResponse.json({ error: "Funkcja „Wspólne posiedzenia i głosowania komisji” jest wyłączona: posiedzenie obejmuje jeden organ." }, { status: 403 });
+  }
 
   const result = await prisma.$transaction(async (tx) => {
     if (action === "unlink") {

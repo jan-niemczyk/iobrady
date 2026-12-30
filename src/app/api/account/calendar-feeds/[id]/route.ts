@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { auth } from "@/lib/auth";
@@ -11,6 +12,7 @@ async function own(id: string) {
 
 /** PATCH - nowy adres (stary przestaje działać). */
 export async function PATCH(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("PATCH", "calendar"); if (gate) return gate;
   const f = await own((await ctx.params).id);
   if (!f) return new NextResponse("Not found", { status: 404 });
   await prisma.calendarFeed.update({ where: { id: f.id }, data: { token: randomBytes(24).toString("base64url"), lastAccessAt: null } });
@@ -18,6 +20,7 @@ export async function PATCH(_req: Request, ctx: { params: Promise<{ id: string }
 }
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("DELETE", "calendar"); if (gate) return gate;
   const f = await own((await ctx.params).id);
   if (!f) return new NextResponse("Not found", { status: 404 });
   await prisma.calendarFeed.delete({ where: { id: f.id } });

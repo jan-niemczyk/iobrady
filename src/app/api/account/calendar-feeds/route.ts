@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { z } from "zod";
@@ -15,6 +16,7 @@ async function me() {
 
 /** Subskrypcje kalendarza zalogowanej osoby (adresy z tokenem). */
 export async function GET(req: Request) {
+  const gate = await featureGate("GET", "calendar"); if (gate) return gate;
   const user = await me();
   if (!user) return new NextResponse("Unauthorized", { status: 401 });
   const [feeds, units] = await Promise.all([
@@ -29,6 +31,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const gate = await featureGate("POST", "calendar"); if (gate) return gate;
   const user = await me();
   if (!user) return new NextResponse("Unauthorized", { status: 401 });
   const parsed = schema.safeParse(await req.json().catch(() => ({})));

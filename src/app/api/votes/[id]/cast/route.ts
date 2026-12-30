@@ -1,3 +1,4 @@
+import { isEnabled } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
@@ -70,6 +71,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (vote.visibility !== "OPEN" && !parsed.data.reset) {
       return new NextResponse("Głosowanie w imieniu jest możliwe tylko dla głosowań jawnych", { status: 400 });
     }
+    // Głos w imieniu - opcja globalna „proxyCast”; zerowanie głosu (korekta) działa zawsze.
+    if (!parsed.data.reset && !(await isEnabled("proxyCast")))
+      return NextResponse.json({ error: "Funkcja „Głos przez operatora w imieniu uczestnika” jest wyłączona." }, { status: 403 });
     targetUserId = parsed.data.onBehalfUserId;
   }
 

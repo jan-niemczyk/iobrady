@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -12,6 +13,7 @@ const schema = z.object({ confirmOverwrite: z.boolean().optional() });
  * wymaga potwierdzenia (confirmOverwrite) - ręczne zmiany nie giną bez ostrzeżenia.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

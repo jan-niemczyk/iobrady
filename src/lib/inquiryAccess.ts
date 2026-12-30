@@ -1,10 +1,11 @@
 import { prisma } from "@/lib/db";
+import { isEnabled } from "@/lib/features";
 import { HttpError } from "@/lib/booth";
 
 /**
  * Moduł „Interpelacje i zapytania” - reguły dostępu sprawdzane po stronie serwera przy KAŻDYM
  * żądaniu (ukrycie przycisku nie wystarcza):
- *  - moduł włączony w ustawieniach (Settings.inquiriesEnabled) - wyłączenie blokuje nowe sprawy
+ *  - moduł „inquiries” włączony (src/lib/features.ts) - wyłączenie blokuje nowe sprawy
  *    i czynności, ale nie usuwa danych; operator zachowuje odczyt i eksport;
  *  - prawo „Składanie interpelacji i zapytań” (InquiryGrant) nadawane indywidualnie - nie wynika
  *    z roli, członkostwa w organie, konta ani z tego, że ktoś został wskazany jako współautor;
@@ -14,8 +15,7 @@ import { HttpError } from "@/lib/booth";
  */
 
 export async function moduleEnabled(): Promise<boolean> {
-  const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { inquiriesEnabled: true } });
-  return s?.inquiriesEnabled === true;
+  return isEnabled("inquiries");
 }
 
 export async function requireModuleEnabled() {
@@ -38,7 +38,7 @@ export async function requireSubmitRight(userId: string, orgUnitId?: string | nu
 }
 
 /** Czy pokazać radnemu zakładkę modułu: prawo składania przy włączonym module albo własne sprawy. */
-export async function canSeeInquiries(userId: string, settings: { inquiriesEnabled: boolean } | null): Promise<boolean> {
-  if (settings?.inquiriesEnabled && (await prisma.inquiryGrant.count({ where: { userId } })) > 0) return true;
+export async function canSeeInquiries(userId: string): Promise<boolean> {
+  if ((await moduleEnabled()) && (await prisma.inquiryGrant.count({ where: { userId } })) > 0) return true;
   return (await prisma.inquiryAuthor.count({ where: { userId } })) > 0;
 }

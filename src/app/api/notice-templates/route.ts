@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -15,6 +16,7 @@ const schema = z.object({
 
 /** Szablony tekstów zawiadomień (operator). */
 export async function GET(req: Request) {
+  const gate = await featureGate("GET", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const all = new URL(req.url).searchParams.get("all") === "1";
@@ -23,6 +25,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const gate = await featureGate("POST", "notices", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const parsed = schema.safeParse(await req.json().catch(() => ({})));

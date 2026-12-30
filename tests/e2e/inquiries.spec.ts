@@ -17,7 +17,7 @@ const OP_EMAIL = `inq-op-${RUN}@test.local`;
 const email = (k: string) => `inq-${k}-${RUN}@test.local`;
 const uid: Record<string, string> = {};
 const created: string[] = [];
-let before: { inquiriesEnabled: boolean; inquiriesPublicArchive: boolean; inquiryNumberScope: string } | null = null;
+let before: { inquiriesPublicArchive: boolean; inquiryNumberScope: string } | null = null;
 
 test.describe.configure({ mode: "serial" });
 test.use({ launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH, args: ["--no-sandbox"] } : {} });
@@ -40,11 +40,21 @@ async function login(browser: Browser, mail: string) {
   };
   return { ctx, page, req };
 }
-const setModule = (on: boolean) => prisma.settings.update({ where: { id: "singleton" }, data: { inquiriesEnabled: on } });
+const setModule = (on: boolean) => setFeature("inquiries", on);
+
+
+/** Przełącznik modułu (katalog funkcji, docs/MODULY.md); stan sprzed testu odtwarzany w afterAll. */
+async function setFeature(key: string, enabled: boolean) {
+  await prisma.featureToggle.upsert({ where: { key }, create: { key, enabled }, update: { enabled, pendingDisable: false } });
+  await new Promise((r) => setTimeout(r, 1100)); // pamięć podręczna stanu modułów (1 s)
+}
+let featBefore: { key: string; enabled: boolean } | null = null;
 
 test.beforeAll(async () => {
-  before = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { inquiriesEnabled: true, inquiriesPublicArchive: true, inquiryNumberScope: true } });
-  await prisma.settings.update({ where: { id: "singleton" }, data: { inquiriesEnabled: false, inquiriesPublicArchive: true, inquiryNumberScope: "YEAR" } });
+  featBefore = await prisma.featureToggle.findUnique({ where: { key: "inquiries" }, select: { key: true, enabled: true } });
+  await setFeature("inquiries", false);
+  before = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { inquiriesPublicArchive: true, inquiryNumberScope: true } });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { inquiriesPublicArchive: true, inquiryNumberScope: "YEAR" } });
   const hash = await bcrypt.hash(PW, 10);
   await prisma.user.create({ data: { email: OP_EMAIL, passwordHash: await bcrypt.hash("operator12345", 10), firstName: "Operator", lastName: "Rejestru", role: "OPERATOR" } });
   for (const [k, f, l] of [["a", "Anna", "Źródłowska"], ["b", "Bartosz", "Łęcki"], ["c", "Cezary", "Bezprawny"]]) {
@@ -57,6 +67,8 @@ test.afterAll(async () => {
   await prisma.inquiryCase.deleteMany({ where: { id: { in: created } } });
   await prisma.user.deleteMany({ where: { email: { in: [OP_EMAIL, ...["a", "b", "c"].map(email)] } } });
   if (before) await prisma.settings.update({ where: { id: "singleton" }, data: before });
+  if (featBefore) await prisma.featureToggle.update({ where: { key: "inquiries" }, data: { enabled: featBefore.enabled } });
+  else await prisma.featureToggle.deleteMany({ where: { key: "inquiries" } });
   await prisma.$disconnect();
 });
 

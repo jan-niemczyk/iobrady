@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -8,6 +9,7 @@ import { requireOperator } from "@/lib/registers";
 import { sanitizeItems } from "@/lib/roomPlan";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("GET", "roomPlan", { operatorRead: true }); if (gate) return gate;
   return guarded("layout get", async () => {
     await requireOperator();
     const { id } = await ctx.params;
@@ -19,6 +21,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
 /** PATCH - zapis szkicu (nie zmienia tego, co oglądają uczestnicy) albo zmiana nazwy. */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("PATCH", "roomPlan", { operatorRead: true }); if (gate) return gate;
   return guarded("layout patch", async () => {
     await requireOperator();
     const { id } = await ctx.params;
@@ -38,6 +41,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 }
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("DELETE", "roomPlan", { operatorRead: true }); if (gate) return gate;
   return guarded("layout delete", async () => {
     const session = await requireOperator();
     const { id } = await ctx.params;

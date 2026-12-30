@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -6,6 +7,7 @@ import { ALLOWED_ATTACHMENT_MIME, MAX_ATTACHMENT_SIZE, saveAttachmentFile, sniff
 
 /** POST (multipart) - załącznik komunikatu. Tylko operator; typ rozpoznawany po treści pliku. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

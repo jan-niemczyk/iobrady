@@ -194,6 +194,7 @@ enum AuditAction {
   PARTICIPANT_EXCLUDED
   PARTICIPANT_RIGHT_CHANGED
   SETTINGS_CHANGED
+  FEATURE_CHANGED
   MESSAGE_PUBLISHED
   EMAIL_SENT
   ATTACHMENT_UPLOADED
@@ -446,7 +447,7 @@ model Settings {
 
   // Moduł „Interpelacje i zapytania" (opcjonalny, domyślnie wyłączony). Wyłączenie blokuje nowe
   // czynności, nie usuwa danych. Publiczne archiwum ma osobne ustawienie.
-  inquiriesEnabled       Boolean @default(false)
+  inquiriesEnabled       Boolean @default(false) // [deprecated] stan przeniesiony do FeatureToggle "inquiries" (odczyt tylko przy migracji)
   inquiriesPublicArchive Boolean @default(false)
   /// Numeracja spraw: "YEAR" (kolejny numer w roku kalendarzowym) albo "TERM" (w kadencji).
   inquiryNumberScope     String  @default("YEAR")
@@ -457,11 +458,15 @@ model Settings {
   // Moduł „Projekty uchwał i uchwały" (rozdz. 12-13), opcjonalny, domyślnie wyłączony.
   // Schematy numerów: {nr} kolejny numer, {rok}, {kadencja}, {organ} (skrót organu),
   // {posiedzenie} (numer posiedzenia, tylko uchwały). Zakres licznika: YEAR albo TERM, osobno dla organu.
-  resolutionsEnabled      Boolean @default(false)
+  resolutionsEnabled      Boolean @default(false) // [deprecated] stan przeniesiony do FeatureToggle "resolutions" (odczyt tylko przy migracji)
   draftNumberPattern      String  @default("{nr}/{rok}")
   draftNumberScope        String  @default("YEAR")
   resolutionNumberPattern String  @default("{posiedzenie}/{nr}/{rok}")
   resolutionNumberScope   String  @default("YEAR")
+
+  /// System modułów (docs/MODULY.md): kiedy ustalono stan początkowy przełączników (aktualizacja
+  /// zachowuje istniejące funkcje, nowa instalacja startuje z prostym profilem). null - jeszcze nie.
+  featuresSeededAt DateTime?
 
   updatedAt DateTime @updatedAt
 }
@@ -2306,4 +2311,15 @@ model RecipientGroup {
   members   Json     @default("[]")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// Dostępność modułu albo opcji globalnej dla całej instalacji (katalog: src/lib/featureCatalog.ts).
+/// Brak wiersza - wartość domyślna z katalogu. Wyłączenie nie usuwa danych.
+model FeatureToggle {
+  key            String   @id
+  enabled        Boolean
+  /// Wyłączenie odłożone do zakończenia trwającej procedury (np. otwartego głosowania).
+  pendingDisable Boolean  @default(false)
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
 }

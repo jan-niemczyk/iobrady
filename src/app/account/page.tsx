@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { getFeatures } from "@/lib/features";
 import { redirect } from "next/navigation";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { IconArrowLeft } from "@/components/ui/Icon";
@@ -28,8 +29,10 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       ])
     : [null, null];
   // Rodzaje powiadomień dostępne danej osobie (interpelacje tylko przy dostępie do modułu).
-  const inquiries = staff && settings ? (session.user.role === "OPERATOR" ? !!settings.inquiriesEnabled : await canSeeInquiries(session.user.id, settings)) : false;
-  const kinds = NOTIFY_KINDS.filter((k) => (k.key === "INQUIRY" ? inquiries : k.key === "INFO" ? voter : true)).map((k) => ({ key: k.key, label: k.label }));
+  const features = await getFeatures();
+  const inquiries = staff ? (session.user.role === "OPERATOR" ? features.inquiries : await canSeeInquiries(session.user.id)) : false;
+  // Powiadomienia e-mail - moduł „Wysyłka”; rodzaje według włączonych modułów.
+  const kinds = NOTIFY_KINDS.filter((k) => (k.key === "INQUIRY" ? inquiries : k.key === "INFO" ? voter && features.info : features.notices)).map((k) => ({ key: k.key, label: k.label }));
 
   return (
     <div className="container-fluid px-3 py-4 py-sm-5" style={{ maxWidth: 480 }}>
@@ -53,13 +56,13 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             <TwoFactorSettings prompt={totpSetup || sp["2fa"] === "1"} />
           </div>
         )}
-        {!forced && !totpSetup && staff && (
+        {!forced && !totpSetup && staff && features.calendar && (
           <div className="card-body p-4 border-top" id="kalendarz">
             <h2 className="h6 mb-3">Kalendarz posiedzeń</h2>
             <CalendarFeeds participant={voter} />
           </div>
         )}
-        {staff && !forced && !totpSetup && (
+        {staff && !forced && !totpSetup && features.dispatch && kinds.length > 0 && (
           <div className="card-body p-4 border-top">
             <h2 className="h6 mb-3">Powiadomienia</h2>
             <NotificationPrefs kinds={kinds} initial={me?.notifyEmail ?? []} initialDigest={!!me?.notifyDigest} hasEmail={!!me?.email} />

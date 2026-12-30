@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { baseOf, conflictResponse, isVersionConflict, versionWhere } from "@/lib/editVersion";
 import { prisma } from "@/lib/db";
@@ -13,6 +14,7 @@ const nameOf = (u?: { firstName: string; lastName: string } | null) => (u ? `${u
 
 /** Treść komunikatu. Radny - tylko gdy ma teraz dostęp; samo pobranie NIE zapisuje odczytu. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("GET", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session) return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
@@ -53,6 +55,7 @@ const patchSchema = infoSchema.extend({
  * zmian, więc odbiorcy widzą informację jako nieprzeczytaną; rejestr otwarć zostaje.
  */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("PATCH", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
@@ -115,6 +118,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
 /** Trwałe usunięcie informacji (każdy status) z załącznikami, ewidencją otwarć i powiadomieniami. */
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("DELETE", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await ctx.params;

@@ -1,3 +1,4 @@
+import { isEnabled } from "@/lib/features";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { readAssignments, sanitizeItems, planUsable, type PlanItem } from "@/lib/roomPlan";
 
@@ -31,7 +32,7 @@ export async function meetingLayout(db: Db, meetingId: string) {
 export async function planSnapshotFor(db: Db, meetingId: string, visibility: string): Promise<PlanSnapshot | null> {
   if (visibility === "SECRET") return null;
   const s = await db.settings.findUnique({ where: { id: "singleton" }, select: { roomPlanEnabled: true } });
-  if (!s?.roomPlanEnabled) return null;
+  if (!s?.roomPlanEnabled || !(await isEnabled("roomPlan"))) return null;
   const l = await meetingLayout(db, meetingId);
   if (!l) return null;
   const items = l.items.filter((i) => i.k !== "podium");

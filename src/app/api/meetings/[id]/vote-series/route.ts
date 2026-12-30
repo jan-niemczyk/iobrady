@@ -1,3 +1,4 @@
+import { requireFeature } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -27,6 +28,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const parsed = schema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Nieprawidłowe dane.");
     const d = parsed.data;
+    // Wybory i bloki głosowań to osobne moduły na wspólnym modelu VoteSeries.
+    await requireFeature(d.kind === "ELECTION" ? "elections" : "voteBlocks");
     if (new Set(d.voteIds).size !== d.voteIds.length) throw new HttpError(400, "Głosowanie występuje w serii dwa razy.");
     const votes = await prisma.vote.findMany({ where: { id: { in: d.voteIds }, meetingId }, select: { id: true, type: true, status: true, seriesId: true, maxSelections: true, pollMode: true } });
     if (votes.length !== d.voteIds.length) throw new HttpError(400, "Nie znaleziono głosowania w tym posiedzeniu.");

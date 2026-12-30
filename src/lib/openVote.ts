@@ -1,3 +1,4 @@
+import { voteFeatureError } from "@/lib/voteFeatures";
 import { planSnapshotFor } from "@/lib/roomPlanServer";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
@@ -8,6 +9,7 @@ import { lockMeetingRow, VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
 import { HttpError, lockVoteRow } from "@/lib/booth";
 import { checkVoteScope, hasRightInScope, inScope, scopeLabelOf, votingUnitsInScope } from "@/lib/voteScope";
 import { resolveSeats } from "@/lib/seats";
+import { seatRules } from "@/lib/seatsServer";
 import { lastSeenAt } from "@/lib/events";
 
 export type OpenVoteResult = { ok: true; number: number | null } | { ok: false; status: number; message: string };
@@ -25,6 +27,10 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
   if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(vote.meeting.status))
     return { ok: false, status: 400, message: "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu (odroczone: po rozpoczęciu kolejnej części)." };
 
+  // Funkcje wyłączone w ustawieniach (np. pakiet skopiowany z innego posiedzenia): bez otwarcia.
+  const featureError = await voteFeatureError(vote);
+  if (featureError) return { ok: false, status: 403, message: featureError };
+
   // Kontrola konfiguracji (zakres grup, uprawnieni): błąd blokuje otwarcie (rozdz. 3).
   const check = await checkVoteScope(vote.id);
   const blocking = check?.issues.find((i) => i.level === "error");
@@ -37,8 +43,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
     include: { attendance: true, user: { include: { group: true } }, units: { select: { orgUnitId: true, hasVotingRight: true } } },
   });
   // Rozdz. 4: miejsca członek-zastępca - reprezentant ustalony teraz, na cały czas głosowania.
-  const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { deputyAutoMinutes: true } });
-  const seats = resolveSeats(allParticipants, { autoMinutes: settings?.deputyAutoMinutes ?? null, lastSeen: lastSeenAt });
+  const seats = resolveSeats(allParticipants, await seatRules());
   const byUser = new Map(allParticipants.map((p) => [p.userId, p]));
   const nameOf = (userId: string) => { const u = byUser.get(userId)?.user; return u ? `${u.firstName} ${u.lastName}` : null; };
   type P = (typeof allParticipants)[number];

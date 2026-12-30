@@ -1,3 +1,4 @@
+import { voteFeatureGate } from "@/lib/voteFeatures";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
@@ -29,6 +30,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!meeting) return new NextResponse("Meeting not found", { status: 404 });
 
   const d = parsed.data;
+  const fg = await voteFeatureGate(d); if (fg) return fg;
   // Tak jak w imporcie z tekstu: bez opcji/pozycji, więc lista i pakiet są nieobsługiwane hurtowo.
   if (d.type === VoteType.LIST || d.type === VoteType.PACKAGE) {
     return new NextResponse("Głosowanie dla wybranych punktów obsługuje tylko głosowania zwykłe i kworum (bez opcji/pozycji).", { status: 400 });

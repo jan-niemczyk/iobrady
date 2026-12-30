@@ -1,3 +1,4 @@
+import { getFeatures } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { decisionFor, optionDecisionFor } from "@/lib/resultAudience";
 import { groupOfItem, jointGroups, listMatches } from "@/lib/jointDiscussion";
@@ -52,6 +53,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ meetingId: stri
 }
 
 async function buildDisplayPayload(meetingId: string) {
+  const features = await getFeatures();
   const m = await prisma.meeting.findUnique({
     where: { id: meetingId },
     include: {
@@ -198,7 +200,7 @@ async function buildDisplayPayload(meetingId: string) {
   // Plan sali podczas głosowania jawnego (rozdz. 18.2, 18.5). Serwer wylicza wyłącznie dozwolone
   // stany miejsc (bez osób); dla tajnego, kworum i równoległych głosowań komisji - widok standardowy.
   const roomPlan = await (async () => {
-    if (!settings?.roomPlanEnabled || !m.displayRoomPlan) return null;
+    if (!settings?.roomPlanEnabled || !m.displayRoomPlan || !features.roomPlan) return null;
     const pv = activeVote ?? pinnedVote;
     if (!pv || pv.visibility === "SECRET" || pv.type === "QUORUM") return null;
     if (pv.batchId && m.votes.filter((v) => v.batchId === pv.batchId && (v.status === "OPEN" || v.status === "CLOSED")).length > 1) return null;

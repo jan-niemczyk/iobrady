@@ -1,11 +1,12 @@
 import type { DraftStatus, Prisma } from "@prisma/client";
+import { isEnabled } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { HttpError } from "@/lib/booth";
 import { auth } from "@/lib/auth";
 
 /**
  * Rejestr projektów uchwał i rejestr uchwał (rozdz. 12). Reguły:
- *  - moduł opcjonalny (Settings.resolutionsEnabled); wyłączenie blokuje zmiany, nie usuwa danych,
+ *  - moduł „resolutions” (src/lib/features.ts); wyłączenie blokuje zmiany, nie usuwa danych,
  *  - numer projektu nadawany przy rejestracji, numer uchwały przy utworzeniu wpisu,
  *  - osobny licznik dla rodzaju, organu i okresu (rok albo kadencja), szeregowany blokadą
  *    transakcyjną i zabezpieczony unikalnym indeksem; licznik tylko rośnie, więc usunięcie albo
@@ -37,8 +38,7 @@ export async function requireOperator() {
 }
 
 export async function registersEnabled(): Promise<boolean> {
-  const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { resolutionsEnabled: true } });
-  return s?.resolutionsEnabled === true;
+  return isEnabled("resolutions");
 }
 
 export async function requireRegistersEnabled() {

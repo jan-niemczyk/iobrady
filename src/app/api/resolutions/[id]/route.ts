@@ -39,7 +39,7 @@ const schema = z.object({
   publication: z.enum(["UNPUBLISHED", "SUBMITTED", "PUBLISHED"]).optional(),
   publicationRef: z.string().trim().max(300).nullable().optional(),
   publishedAt: z.string().max(40).nullable().optional(),
-  number: z.object({ seq: z.number().int().min(1).max(1_000_000), reason: z.string().trim().min(3, "Podaj uzasadnienie zmiany numeru.").max(500) }).optional(),
+  number: z.object({ seq: z.number().int().min(1).max(1_000_000), reason: z.string().trim().max(500).optional().default("") }).optional(),
 });
 
 export async function PATCH(req: Request, ctx: Ctx) {
@@ -66,7 +66,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
         const number = await renumber(tx, "RESOLUTION", r, p.number.seq);
         await tx.resolution.update({ where: { id }, data: { seq: p.number.seq, number } });
         await tx.registerNumberChange.create({ data: { resolutionId: id, oldNumber: r.number, newNumber: number, reason: p.number.reason, userId: session.user.id } });
-        await log(`zmiana numeru na ${number} (${p.number.reason})`);
+        await log(`zmiana numeru na ${number}${p.number.reason ? ` (${p.number.reason})` : ""}`);
       }
     });
     return NextResponse.json({ ok: true });

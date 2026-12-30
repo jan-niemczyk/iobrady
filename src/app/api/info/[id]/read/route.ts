@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -9,6 +10,7 @@ import { canViewPost } from "@/lib/info";
  * w aplikacji - nie dowód zapoznania się ani formalnego doręczenia.
  */
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("POST", "info", { operatorRead: true }); if (gate) return gate;
   const session = await auth();
   if (!session || session.user.role !== "PARTICIPANT") return NextResponse.json({ ok: true, recorded: false });
   const { id } = await ctx.params;

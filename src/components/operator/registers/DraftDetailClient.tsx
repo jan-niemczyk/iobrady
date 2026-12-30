@@ -415,13 +415,13 @@ export function NumberCard({ number, seq, log, enabled, onChange }: { number: st
         <form className="card-body d-flex flex-column gap-2" onSubmit={(e) => { e.preventDefault(); onChange(Number(value), reason.trim()); setOpen(false); setReason(""); }}>
           <label className="small" htmlFor="num-seq">Numer porządkowy (reszta numeru według schematu)</label>
           <input id="num-seq" className="form-control form-control-sm" type="number" min={1} required style={{ maxWidth: "8rem" }} value={value} onChange={(e) => setValue(e.target.value)} />
-          <input className="form-control form-control-sm" aria-label="Uzasadnienie zmiany" placeholder="Uzasadnienie" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <input className="form-control form-control-sm" aria-label="Uwagi do zmiany numeru" placeholder="Uwagi" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           <div><button className="btn btn-sm btn-primary">Zapisz numer</button></div>
         </form>
       )}
       {log.length > 0 && (
         <ul className="list-group list-group-flush">
-          {log.map((n, i) => <li key={i} className="list-group-item small">{fmt(n.createdAt)}: {n.oldNumber} na {n.newNumber}{n.user ? ` (${n.user})` : ""} - {n.reason}</li>)}
+          {log.map((n, i) => <li key={i} className="list-group-item small">{fmt(n.createdAt)}: {n.oldNumber} na {n.newNumber}{n.user ? ` (${n.user})` : ""}{n.reason ? ` - ${n.reason}` : ""}</li>)}
         </ul>
       )}
     </div>

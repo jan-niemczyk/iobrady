@@ -33,7 +33,7 @@ const schema = z.object({
   referTo: z.array(z.string().max(64)).max(30).optional(),
   status: z.enum(["REGISTERED", "REFERRED", "PENDING", "WITHDRAWN"]).optional(),
   finalVoteId: z.string().max(64).nullable().optional(),
-  number: z.object({ seq: z.number().int().min(1).max(1_000_000), reason: z.string().trim().min(3, "Podaj uzasadnienie zmiany numeru.").max(500) }).optional(),
+  number: z.object({ seq: z.number().int().min(1).max(1_000_000), reason: z.string().trim().max(500).optional().default("") }).optional(),
 });
 
 export async function PATCH(req: Request, ctx: Ctx) {
@@ -100,7 +100,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
         const number = await renumber(tx, "DRAFT", d, p.number.seq);
         await tx.resolutionDraft.update({ where: { id }, data: { seq: p.number.seq, number } });
         await tx.registerNumberChange.create({ data: { draftId: id, oldNumber: d.number, newNumber: number, reason: p.number.reason, userId: session.user.id } });
-        await log(`zmiana numeru na ${number} (${p.number.reason})`);
+        await log(`zmiana numeru na ${number}${p.number.reason ? ` (${p.number.reason})` : ""}`);
       }
     });
     } catch (e) { if (isVersionConflict(e)) return conflictResponse(); throw e; }

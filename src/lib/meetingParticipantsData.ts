@@ -1,3 +1,4 @@
+import { getFeatures } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { currentSeats } from "@/lib/seatsServer";
 
@@ -26,7 +27,9 @@ export async function loadMeetingParticipantsData(meetingId: string) {
   if (!meeting) return null;
   const assignedUserIds = new Set(meeting.participants.map((p) => p.userId));
   const seats = await currentSeats(meeting.participants);
+  const f = await getFeatures();
   return {
+    features: { deputies: f.deputies, jointCommittees: f.jointCommittees },
     meetingId: meeting.id,
     meetingName: meeting.name,
     meetingNumber: meeting.number,

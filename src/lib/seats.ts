@@ -50,12 +50,13 @@ const eligibleNow = (p: SeatPerson) => p.hasVotingRight && !p.excludedFromMeetin
 
 export function resolveSeats<P extends SeatPerson>(
   people: P[],
-  opts: { autoMinutes: number | null; lastSeen: (userId: string) => number | null; now?: number },
+  opts: { autoMinutes: number | null; lastSeen: (userId: string) => number | null; now?: number; handover?: boolean },
 ): Map<string, SeatInfo> {
   const now = opts.now ?? Date.now();
   const out = new Map<string, SeatInfo>();
   for (const { member: m, deputy: d } of seatPairs(people)) {
-    let reason: SeatInfo["reason"] | null = d.seatHandover ? "HANDOVER" : null;
+    // handover=false (moduł zastępstw wyłączony): głos zawsze przy członku, zastępca bez głosu.
+    let reason: SeatInfo["reason"] | null = d.seatHandover && opts.handover !== false ? "HANDOVER" : null;
     if (!reason && opts.autoMinutes != null && eligibleNow(d)) {
       const limit = opts.autoMinutes * 60_000;
       const absentSince = m.attendance?.status === "PRESENT" ? null

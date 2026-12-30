@@ -1,3 +1,4 @@
+import { voteFeatureGate } from "@/lib/voteFeatures";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
@@ -66,6 +67,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!meeting) return new NextResponse("Meeting not found", { status: 404 });
 
   const d = parsed.data;
+  const fg = await voteFeatureGate(d); if (fg) return fg;
 
   // Ad hoc nie ma agendaItemId
   const effectiveAgendaItemId = d.adHoc ? null : (d.agendaItemId ?? null);

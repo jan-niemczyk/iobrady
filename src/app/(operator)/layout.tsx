@@ -1,15 +1,27 @@
 import "../bootstrap-scoped.css";
+import { getFeatures } from "@/lib/features";
 import { auth, signOut } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { BootstrapJs } from "@/components/BootstrapJs";
-import { NavLinks } from "@/components/operator/NavLinks";
+import { NavLinks, type NavFeatures } from "@/components/operator/NavLinks";
 import { FeedbackHost } from "@/components/ui/FeedbackHost";
 import { SessionKeeper } from "@/components/SessionKeeper";
 import { NotificationsBell } from "@/components/NotificationsBell";
 
 export const dynamic = "force-dynamic";
+
+/** Pozycje menu modułów: włączony moduł albo istniejące dane (odczyt dawnych spraw i raportów). */
+async function operatorNav() {
+  const f = await getFeatures();
+  return {
+    info: f.info || (await prisma.infoPost.count()) > 0,
+    notices: f.notices,
+    resolutions: f.resolutions || (await prisma.resolutionDraft.count()) > 0,
+    inquiries: f.inquiries || (await prisma.inquiryCase.count()) > 0,
+  };
+}
 
 export default async function OperatorLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -24,8 +36,7 @@ export default async function OperatorLayout({ children }: { children: React.Rea
       <TopBar
         userName={`${session.user.firstName} ${session.user.lastName}`}
         logoUrl={settings?.presentationLogoUrl ?? null}
-        inquiriesEnabled={settings?.inquiriesEnabled === true || (await prisma.inquiryCase.count()) > 0}
-        resolutionsEnabled={settings?.resolutionsEnabled === true || (await prisma.resolutionDraft.count()) > 0}
+        nav={await operatorNav()}
       />
       <main className="flex-grow-1">{children}</main>
       <FeedbackHost variant="bootstrap" />
@@ -33,7 +44,7 @@ export default async function OperatorLayout({ children }: { children: React.Rea
   );
 }
 
-function TopBar({ userName, logoUrl, inquiriesEnabled, resolutionsEnabled }: { userName: string; logoUrl: string | null; inquiriesEnabled: boolean; resolutionsEnabled: boolean }) {
+function TopBar({ userName, logoUrl, nav }: { userName: string; logoUrl: string | null; nav: NavFeatures }) {
   return (
     <nav className="navbar navbar-expand-lg sticky-top border-bottom bg-white no-print">
       <div className="container-fluid px-3 px-lg-4">
@@ -49,7 +60,7 @@ function TopBar({ userName, logoUrl, inquiriesEnabled, resolutionsEnabled }: { u
           <span className="navbar-toggler-icon" />
         </button>
         <div className="collapse navbar-collapse" id="opNav">
-          <NavLinks inquiriesEnabled={inquiriesEnabled} resolutionsEnabled={resolutionsEnabled} />
+          <NavLinks {...nav} />
           <div className="d-flex align-items-center gap-3 py-2 py-lg-0">
             <NotificationsBell variant="bootstrap" />
             <div className="small text-lg-end lh-sm">

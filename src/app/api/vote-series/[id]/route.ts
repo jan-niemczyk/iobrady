@@ -1,3 +1,5 @@
+import { requireFeature } from "@/lib/features";
+const seriesFeature = (kind: string) => (kind === "ELECTION" ? "elections" : "voteBlocks") as "elections" | "voteBlocks";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -38,6 +40,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const d = parsed.data;
     const s = await prisma.voteSeries.findUnique({ where: { id }, include: { votes: { orderBy: { seriesPos: "asc" }, select: { id: true, status: true, type: true } } } });
     if (!s) throw new HttpError(404, "Nie znaleziono serii.");
+    await requireFeature(seriesFeature(s.kind));
 
     await prisma.$transaction(async (tx) => {
       if (d.voteIds) {
@@ -74,6 +77,7 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     const { id } = await ctx.params;
     const s = await prisma.voteSeries.findUnique({ where: { id } });
     if (!s) throw new HttpError(404, "Nie znaleziono serii.");
+    await requireFeature(seriesFeature(s.kind));
     await prisma.$transaction(async (tx) => {
       await tx.vote.updateMany({ where: { seriesId: id }, data: { seriesId: null, seriesPos: null } });
       await tx.voteSeries.delete({ where: { id } });

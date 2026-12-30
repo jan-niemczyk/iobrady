@@ -1,3 +1,4 @@
+import { voteFeatureGate } from "@/lib/voteFeatures";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -50,6 +51,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!vote) return new NextResponse("Not found", { status: 404 });
 
   const d = parsed.data;
+  const fg = await voteFeatureGate(d); if (fg) return fg;
   const data: Record<string, unknown> = {};
   if (d.title !== undefined) data.title = d.title;
   if (d.description !== undefined) data.description = d.description;

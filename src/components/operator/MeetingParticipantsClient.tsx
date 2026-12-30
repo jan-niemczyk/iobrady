@@ -23,7 +23,10 @@ interface AvailableUser {
 
 export function MeetingParticipantsClient({
   meetingId, meetingName, meetingNumber, assigned: initialAssigned, available: initialAvailable, agenda = [], orgUnits = [], meetingStatus, embedded, onChanged,
+  features = { deputies: true, jointCommittees: true },
 }: {
+  /** Moduły: zastępstwa (kolumna „Zastępuje”), wspólne posiedzenia (więcej niż jedna grupa). */
+  features?: { deputies: boolean; jointCommittees: boolean };
   meetingId: string;
   meetingName: string;
   meetingNumber: string;
@@ -87,7 +90,7 @@ export function MeetingParticipantsClient({
 
   const body = (
     <>
-      <OrgUnitsBar meetingId={meetingId} orgUnits={orgUnits} meetingStatus={meetingStatus} pending={pending} onChanged={refetch} />
+      <OrgUnitsBar meetingId={meetingId} orgUnits={orgUnits} meetingStatus={meetingStatus} pending={pending} onChanged={refetch} single={!features.jointCommittees} />
 
       <div className="row g-3 align-items-start">
         {/* Przypisani */}
@@ -105,7 +108,7 @@ export function MeetingParticipantsClient({
                     <th className="text-center" title="Prawo zgłoszenia się do dyskusji z priorytetem">Priorytet</th>
                     <th className="text-center" title="Dostęp do widoku 'wyświetlacz' (wąskie okno nakładane na stream/prezentację)">Wyświetlacz</th>
                     <th className="text-center" title="Wykluczony z posiedzenia - nie może się zapisywać do dyskusji ani głosować">Wykluczony</th>
-                    <th title="Zastępca miejsca członka: z miejsca głosuje jedna osoba">Zastępuje</th>
+                    {features.deputies && <th title="Zastępca miejsca członka: z miejsca głosuje jedna osoba">Zastępuje</th>}
                     <th><span className="visually-hidden">Akcje</span></th>
                   </tr>
                 </thead>
@@ -194,9 +197,11 @@ export function MeetingParticipantsClient({
                           checked={p.excludedFromMeeting ?? false} onChange={(e) => patch(p, { excludedFromMeeting: e.target.checked })} />
                         </label>
                       </td>
-                      <td style={{ minWidth: 190 }}>
-                        <SeatCell p={p} assigned={assigned} onPatch={(b) => patch(p, b)} />
-                      </td>
+                      {features.deputies && (
+                        <td style={{ minWidth: 190 }}>
+                          <SeatCell p={p} assigned={assigned} onPatch={(b) => patch(p, b)} />
+                        </td>
+                      )}
                       <td className="text-end">
                         <button
                           className="btn btn-sm btn-link text-body-secondary agenda-del p-0"
@@ -209,7 +214,7 @@ export function MeetingParticipantsClient({
                     </tr>
                   ))}
                   {assigned.length === 0 && (
-                    <tr><td colSpan={9} className="py-4 text-center text-body-secondary">Brak - dodaj uczestników z listy dostępnych.</td></tr>
+                    <tr><td colSpan={features.deputies ? 9 : 8} className="py-4 text-center text-body-secondary">Brak - dodaj uczestników z listy dostępnych.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -308,7 +313,9 @@ export function MeetingParticipantsLoader({ meetingId }: { meetingId: string; me
  * Grupy organizacyjne posiedzenia: przypisanie (wczytuje skład, bez nadpisywania praw osób już
  * przypisanych), odłączenie (skład bez zmian) oraz podgląd różnic i świadome uzupełnienie składu.
  */
-function OrgUnitsBar({ meetingId, orgUnits, meetingStatus, pending, onChanged }: {
+function OrgUnitsBar({ meetingId, orgUnits, meetingStatus, pending, onChanged, single = false }: {
+  /** Bez modułu wspólnych posiedzeń: posiedzenie jednego organu. */
+  single?: boolean;
   meetingId: string;
   orgUnits: { id: string; name: string; memberCount: number; linked: boolean }[];
   meetingStatus?: string;
@@ -350,8 +357,8 @@ function OrgUnitsBar({ meetingId, orgUnits, meetingStatus, pending, onChanged }:
         </div>
         {!locked && (
           <div className="d-flex flex-wrap align-items-center gap-2">
-            <span className="small text-body-secondary">Przypisz i wczytaj skład:</span>
-            {orgUnits.filter((o) => !o.linked).map((o) => (
+            {!(single && linked.length > 0) && <span className="small text-body-secondary">Przypisz i wczytaj skład:</span>}
+            {orgUnits.filter((o) => !o.linked && !(single && linked.length > 0)).map((o) => (
               <button key={o.id} type="button" className="btn btn-sm btn-outline-primary" disabled={busy || pending}
                 onClick={async () => {
                   if (!(await ask({ title: "Przypisać grupę do posiedzenia?", message: `Zostaną dodane osoby ze składu „${o.name}” (${o.memberCount}) z ich domyślnym prawem głosu. Osoby już przypisane do posiedzenia zostaną pominięte - ich prawa się nie zmienią.`, confirmLabel: "Przypisz i dodaj" }))) return;

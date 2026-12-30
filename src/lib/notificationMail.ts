@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { sendMail } from "@/lib/mail";
 import { notificationsEmail } from "@/lib/mailTemplates";
 import { safeErrorText } from "@/lib/logSafe";
+import { isEnabled } from "@/lib/features";
 
 /** Rodzaje powiadomień, które można dostawać także e-mailem. */
 export const NOTIFY_KINDS = [
@@ -30,6 +31,12 @@ function warsawHour(d: Date): { hour: number; dayStart: Date } {
  * Powiadomienia bez zgody na e-mail lub bez adresu oznaczane jako pominięte. Bez SMTP - nic.
  */
 export async function processNotificationMail(origin: string): Promise<{ sent: number; skipped: number }> {
+  // Moduł „Wysyłka” wyłączony: zadanie wstrzymane. Powiadomienia z tego czasu zostają w aplikacji,
+  // a e-mail jest pomijany - po ponownym włączeniu nic nie wychodzi wstecz.
+  if (!(await isEnabled("dispatch"))) {
+    const r = await prisma.notification.updateMany({ where: { emailedAt: null, emailSkipped: false }, data: { emailSkipped: true } });
+    return { sent: 0, skipped: r.count };
+  }
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { smtpHost: true, organizationName: true } });
   if (!settings?.smtpHost) return { sent: 0, skipped: 0 };
   const pending = await prisma.notification.findMany({

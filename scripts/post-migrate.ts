@@ -5,17 +5,23 @@
  *  - rotacja klucza (`--rotate`): ponowne zaszyfrowanie kluczem głównym APP_ENCRYPTION_KEY,
  *  - dyskusja łączna: wspólna lista grupy jako osobna lista (jointLeadId),
  *  - dawne szablony składu -> grupy organizacyjne (OrgUnit, mapowanie przez legacyTemplateId).
+ *  - system modułów: stan początkowy przełączników (aktualizacja zachowuje działające funkcje),
  * Nie wypisuje żadnych sekretów.
  */
 import { PrismaClient } from "@prisma/client";
 import { randomBytes } from "crypto";
 import { encryptSecret, decryptSecret, needsReencrypt } from "../src/lib/secretBox";
+import { seedFeatures } from "../src/lib/features";
 
 const SMTP_CONTEXT = "settings.smtpPassword";
 const prisma = new PrismaClient();
 
 async function main() {
   const rotate = process.argv.includes("--rotate");
+
+  // System modułów (docs/MODULY.md): raz, przy pierwszym uruchomieniu po aktualizacji.
+  const seeded = await seedFeatures(prisma);
+  if (seeded) console.log(`[migrate] Moduły: stan początkowy (${seeded === "upgrade" ? "aktualizacja - zachowane dotychczasowe funkcje" : "nowa instalacja - profil prosty"})`);
 
   // SA-07
   const noToken = await prisma.meeting.findMany({ where: { displayToken: null }, select: { id: true } });

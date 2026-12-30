@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -16,6 +17,7 @@ import { comparePl } from "@/lib/sortPl";
  * PATCH - { roomId?, roomLayoutId?, seatAssignments? }. W trakcie głosowania nikogo nie przesadzamy (409).
  */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("GET", "roomPlan", { operatorRead: true }); if (gate) return gate;
   return guarded("seating get", async () => {
     await requireOperator();
     const { id } = await ctx.params;
@@ -50,6 +52,7 @@ const schema = z.object({
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const gate = await featureGate("PATCH", "roomPlan", { operatorRead: true }); if (gate) return gate;
   return guarded("seating patch", async () => {
     const session = await requireOperator();
     const { id } = await ctx.params;

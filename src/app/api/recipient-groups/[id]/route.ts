@@ -1,3 +1,4 @@
+import { featureGate } from "@/lib/features";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -11,6 +12,7 @@ const schema = z.object({ name: z.string().trim().min(1).max(120).optional(), me
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function PATCH(req: Request, ctx: Ctx) {
+  const gate = await featureGate("PATCH", "notices", { operatorRead: true }); if (gate) return gate;
   return guarded("recipient-groups:update", async () => {
   const session = await requireOperator();
   const { id } = await ctx.params;
@@ -31,6 +33,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(_req: Request, ctx: Ctx) {
+  const gate = await featureGate("DELETE", "notices", { operatorRead: true }); if (gate) return gate;
   return guarded("recipient-groups:delete", async () => {
   const session = await requireOperator();
   const { id } = await ctx.params;

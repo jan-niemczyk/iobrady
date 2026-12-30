@@ -1,3 +1,4 @@
+import { getFeatures } from "@/lib/features";
 import { ensureDisplayToken } from "@/lib/displayAccess";
 import { currentSeats } from "@/lib/seatsServer";
 import { countsForSeat } from "@/lib/seats";
@@ -42,6 +43,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   // Rozdz. 4: miejsce członka i zastępcy liczy się raz (reprezentant w tej chwili).
   const seats = await currentSeats(meeting.participants);
+  const features = await getFeatures();
   const eligible = meeting.participants.filter((p) => p.hasVotingRight && countsForSeat(p.userId, seats));
   const presentEligible = eligible.filter((p) => p.attendance?.status === "PRESENT");
   const quorum = evaluateQuorum(meeting, eligible.length, presentEligible.length);
@@ -102,7 +104,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       candidatePage: meeting.displayCandidatePage,
       candidateSort: meeting.displayCandidateSort,
       // Plan sali (rozdz. 18.2): dostępny tylko przy włączonym ustawieniu instancji.
-      roomPlanAvailable: (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { roomPlanEnabled: true } }))?.roomPlanEnabled === true,
+      roomPlanAvailable: features.roomPlan && (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { roomPlanEnabled: true } }))?.roomPlanEnabled === true,
       roomPlan: meeting.displayRoomPlan,
       planPrefs: { tiles: meeting.displayPlanTiles, scale: meeting.displayPlanScale, dot: meeting.displayPlanDot, numbers: meeting.displayPlanNumbers, tables: meeting.displayPlanTables },
       roomId: meeting.roomId,
@@ -131,7 +133,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       deputyForUserId: p.deputyForUserId,
     })),
     orgUnits: meeting.orgUnits.map((o) => o.orgUnit).sort((a, b) => a.name.localeCompare(b.name, "pl")),
-    resolutionsEnabled: (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { resolutionsEnabled: true } }))?.resolutionsEnabled === true,
+    resolutionsEnabled: features.resolutions,
+    // Dostępność modułów i opcji (docs/MODULY.md) - ukrywanie elementów panelu.
+    features,
     // Rozdz. 2: skład, obecność i kworum każdej grupy posiedzenia (osoba liczona raz w grupie).
     unitStats: await (async () => {
       if (meeting.orgUnits.length === 0) return [];

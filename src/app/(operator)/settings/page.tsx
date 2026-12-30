@@ -1,3 +1,4 @@
+import { getFeatures, pendingDisables } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { SettingsForm } from "@/components/operator/SettingsForm";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
@@ -18,7 +19,7 @@ export default async function SettingsPage() {
         kicker="Konfiguracja"
         title="Ustawienia globalne"
       />
-      <SettingsForm initial={{
+      <SettingsForm features={{ features: await getFeatures(), pending: await pendingDisables() }} initial={{
         organizationName: s.organizationName,
         groupsEnabled: s.groupsEnabled,
         defaultQuorumRule: s.defaultQuorumRule,
@@ -34,11 +35,9 @@ export default async function SettingsPage() {
         attendanceLateToleranceMin: s.attendanceLateToleranceMin,
         attendanceEarlyToleranceMin: s.attendanceEarlyToleranceMin,
         currentTermLabel: s.currentTermLabel,
-        inquiriesEnabled: s.inquiriesEnabled,
         inquiriesPublicArchive: s.inquiriesPublicArchive,
         inquiryNumberScope: s.inquiryNumberScope,
         inquiryDueRules: (s.inquiryDueRules ?? null) as never,
-        resolutionsEnabled: s.resolutionsEnabled,
         draftNumberPattern: s.draftNumberPattern,
         draftNumberScope: s.draftNumberScope,
         resolutionNumberPattern: s.resolutionNumberPattern,
