@@ -60,6 +60,7 @@ function entryBadge(entryType: string, priority?: boolean): { label: string; col
 
 export function ChairpersonClient({ meetingId }: { meetingId: string }) {
   const [data, setData] = useState<ChairData | null>(null);
+  const [denied, setDenied] = useState(false);
   const [clock, setClock] = useState(nowHHMM());
   const [, setTick] = useState(0);
 
@@ -68,7 +69,10 @@ export function ChairpersonClient({ meetingId }: { meetingId: string }) {
     const load = async () => {
       try {
         const r = await fetch(`/api/chairperson/${meetingId}`, { cache: "no-store" });
-        if (r.ok && alive) setData(await r.json());
+        if (!alive) return;
+        if (r.ok) { setData(await r.json()); setDenied(false); }
+        // Odebrana funkcja przewodniczącego (albo wylogowanie): bez pozostawionych danych ekranu.
+        else if (r.status === 401 || r.status === 403) { setData(null); setDenied(true); }
       } catch { /* ignore */ }
     };
     load();
@@ -81,6 +85,7 @@ export function ChairpersonClient({ meetingId }: { meetingId: string }) {
     return () => clearInterval(t);
   }, []);
 
+  if (denied) return <div role="alert" style={{ padding: 40, fontFamily: FONT, color: C.ink3 }}>Brak dostępu do ekranu przewodniczącego tego posiedzenia.</div>;
   if (!data) return <div style={{ padding: 40, fontFamily: FONT, color: C.ink3 }}>Wczytywanie…</div>;
 
   const speaking = data.speakerList?.entries.find((e) => e.status === "SPEAKING") ?? null;

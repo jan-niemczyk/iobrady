@@ -37,9 +37,6 @@ export const TYPE_LABEL: Record<PublicVoteSummary["type"], string> = {
 /** Wynik w jednym wierszu (lista głosowań). */
 export function resultShort(v: PublicVoteSummary): string {
   if (v.status === "OPEN") return "Głosowanie trwa";
-  if (v.status === "CANCELLED") return "Głosowanie anulowane";
-  if (v.status === "INTERRUPTED") return "Głosowanie przerwane";
-  if (v.status === "IRRELEVANT") return "Bezprzedmiotowe";
   const r = v.result;
   if (!r) return "";
   if (v.type === "STANDARD") {

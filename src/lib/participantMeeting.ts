@@ -29,8 +29,8 @@ export async function loadParticipantMeeting(userId: string, meetingId: string) 
   const decisionOf = (v: (typeof meeting.votes)[number]) => {
     if (v.status !== "CLOSED") return null;
     if (v.type === "QUORUM") return v.resultPassed == null ? null : (v.resultPassed ? "Kworum potwierdzone" : "Brak kworum");
-    if (v.type === "LIST" || v.type === "PACKAGE") return null;
-    return v.resultPassed == null ? null : (v.resultPassed ? "Przyjęto" : "Odrzucono");
+    // Ocena wniosku („przyjęto/odrzucono”) - wyłącznie panel operatora i ekran przewodniczącego.
+    return null;
   };
   const vote = (v: (typeof meeting.votes)[number]) => ({
     id: v.id, number: v.number, title: v.title, type: v.type, status: v.status, secret: v.visibility === "SECRET",

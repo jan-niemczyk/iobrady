@@ -78,10 +78,7 @@ export default async function PublicVotePage({ params, searchParams }: {
         {!closed ? (
           <section className="card">
             <div className="card-body">
-              <h2 className="h5">{vote.status === "OPEN" ? "Głosowanie trwa" : vote.status === "CANCELLED" ? "Głosowanie anulowane" : vote.status === "INTERRUPTED" ? "Głosowanie przerwane" : "Głosowanie bezprzedmiotowe"}</h2>
-              <p className="mb-0 text-body-secondary">
-                {vote.status === "OPEN" ? "Wyniki pojawią się po zakończeniu głosowania. Strona odświeża się sama." : "Dla tego głosowania nie opublikowano wyników."}
-              </p>
+              <h2 className="h5">Głosowanie trwa</h2>
             </div>
           </section>
         ) : (

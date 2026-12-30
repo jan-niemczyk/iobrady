@@ -33,7 +33,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     ["Lp.", "Pkt", "Tytuł głosowania", "Typ", "Widoczność", "Większość", "Status",
       "Otwarte", "Zamknięte",
       "Uprawnieni", "Obecni", "Oddanych", "Za", "Przeciw", "Wstrzymało się",
-      "Wynik", "Lista - kandydaci/wyniki"],
+      "Sprawdzenie kworum", "Lista - kandydaci/wyniki"],
   ];
 
   meeting.votes.forEach((v, i) => {
@@ -59,7 +59,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       v.resultYes,
       v.resultNo,
       v.resultAbstain,
-      v.resultPassed === null ? "" : v.resultPassed ? "Przyjęto" : "Odrzucono",
+      // Plik poza panelem operatora: bez oceny wniosku; wynik sprawdzenia kworum zostaje.
+      v.type === "QUORUM" && v.resultPassed !== null ? (v.resultPassed ? "Kworum potwierdzone" : "Brak kworum") : "",
       listResults,
     ]);
   });

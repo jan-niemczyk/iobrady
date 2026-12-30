@@ -47,9 +47,8 @@ export async function draftSheetPdf(d: DraftView, organization: string): Promise
     ...section("Głosowania", d.votes.map((v) => [
       v.number != null ? String(v.number) : "-", `${v.meeting.number ?? v.meeting.name}${v.item ? `, ${v.item}` : ""}${v.scopeLabel ? `\n${v.scopeLabel}` : ""}`,
       v.title + (v.id === d.finalVoteId ? "\n(głosowanie końcowe)" : ""), v.version != null ? String(v.version) : "-",
-      v.status === "CLOSED" ? `${v.yes ?? 0} / ${v.no ?? 0} / ${v.abstain ?? 0}` : "-",
-      v.status !== "CLOSED" ? "nie zamknięte" : v.passed ? "przyjęto" : v.passed === false ? "odrzucono" : "-",
-    ]), [24, 100, "*", 40, 60, 54], ["Nr", "Posiedzenie", "Przedmiot", "Wersja", "Za / przeciw / wstrz.", "Wynik"]),
+      v.status === "CLOSED" ? `${v.yes ?? 0} / ${v.no ?? 0} / ${v.abstain ?? 0}` : "nie zamknięte",
+    ]), [24, 100, "*", 40, 80], ["Nr", "Posiedzenie", "Przedmiot", "Wersja", "Za / przeciw / wstrz."]),
     { text: "Uchwała", bold: true, fontSize: 11, margin: [0, 12, 0, 4] },
     { text: d.resolution ? `Uchwała nr ${d.resolution.number} z dnia ${day(d.resolution.adoptedAt)}` : "nie podjęto" },
     ...(d.numberLog.length ? section("Zmiany numeru", d.numberLog.map((n) => [day(n.createdAt), `${n.oldNumber} na ${n.newNumber}`, n.reason + (n.user ? ` (${n.user})` : "")]), [60, 120, "*"], ["Data", "Zmiana", "Uzasadnienie"]) : []),

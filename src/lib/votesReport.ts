@@ -190,8 +190,8 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
       rows = (d.candidatesSummary ?? []).map((c) => ({ label: c.label, cells: [String(c.yesCount)] }));
     } else if (v.type === "PACKAGE") {
       rowHeader = ["Pozycja", "Za", "Przeciw", "Wstrz."];
-      const opts2 = await prisma.voteOption.findMany({ where: { voteId: v.id }, orderBy: { order: "asc" }, select: { resultPassed: true } });
-      rows = (d.packagePositions ?? []).map((p, i) => ({ label: `${p.positionNumber}. ${p.label}`, cells: [String(p.yes), String(p.no), String(p.abstain)], decision: opts2[i]?.resultPassed == null ? null : opts2[i].resultPassed ? "przyjęto" : "odrzucono" }));
+      // Raport (PDF/DOCX) jest plikiem: bez oceny pozycji pakietu.
+      rows = (d.packagePositions ?? []).map((p) => ({ label: `${p.positionNumber}. ${p.label}`, cells: [String(p.yes), String(p.no), String(p.abstain)] }));
     }
 
     const notes: string[] = [];

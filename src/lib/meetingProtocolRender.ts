@@ -51,6 +51,8 @@ export function withRefs(text: string, atts: AttachmentMeta[]): string {
 }
 const paras = (t: string) => t.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
 
+// Treść automatyczna protokołu trafia do dokumentu: liczby i imienne wyniki, bez oceny wniosku
+// (wynik sprawdzenia kworum zostaje).
 function voteLines(v: VoteB): { head: string; lines: string[] } {
   const head = `Głosowanie nr ${v.number ?? "-"}${v.secret ? " (tajne)" : ""}${v.scopeLabel ? `, głosuje: ${v.scopeLabel}` : ""}: ${v.title}`;
   const lines: string[] = [];
@@ -61,10 +63,10 @@ function voteLines(v: VoteB): { head: string; lines: string[] } {
     lines.push(`Wynik: ${v.list.map((l) => `${l.label} - ${l.count}`).join("; ")}.`);
     if (c) lines.push(`Głosowało ${c.glosowalo}, nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni ${c.wylaczeni}` : ""}.`);
   } else if (v.type === "PACKAGE" && "pkg" in v && v.pkg) {
-    for (const o of v.pkg) lines.push(`${o.label}: za ${o.yes ?? 0}, przeciw ${o.no ?? 0}, wstrzymało się ${o.abstain ?? 0}${o.passed == null ? "" : o.passed ? " - przyjęto" : " - odrzucono"}.`);
+    for (const o of v.pkg) lines.push(`${o.label}: za ${o.yes ?? 0}, przeciw ${o.no ?? 0}, wstrzymało się ${o.abstain ?? 0}.`);
     if (c) lines.push(`Głosowało ${c.glosowalo}, nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni ${c.wylaczeni}` : ""}.`);
   } else if (c) {
-    lines.push(`Za ${c.za}, przeciw ${c.przeciw}, wstrzymało się ${c.wstrzym}, nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni ${c.wylaczeni}` : ""}.${v.passed == null ? "" : v.passed ? " Przyjęto." : " Odrzucono."}`);
+    lines.push(`Za ${c.za}, przeciw ${c.przeciw}, wstrzymało się ${c.wstrzym}, nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni ${c.wylaczeni}` : ""}.`);
   }
   return { head, lines };
 }

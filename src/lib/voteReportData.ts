@@ -265,11 +265,11 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
   // Głosowania tajne: pokazujemy listę obecnych/nieobecnych (jak w kworum), bez treści głosów.
   const outGroups = groupsEnabled ? groups : mergeToSingleGroup(groups);
 
-  const decision = vote.status !== "CLOSED" || vote.resultPassed == null || isList || vote.type === "PACKAGE"
-    ? null
-    : isQuorum
-      ? { label: vote.resultPassed ? "Kworum potwierdzone" : "Brak kworum", positive: vote.resultPassed }
-      : { label: vote.resultPassed ? "Przyjęto" : "Odrzucono", positive: vote.resultPassed };
+  // Dane raportu trafiają do radnych, widoku publicznego i plików: bez oceny wniosku.
+  // Zostaje wynik sprawdzenia kworum (stan obecności).
+  const decision = vote.status === "CLOSED" && isQuorum && vote.resultPassed != null
+    ? { label: vote.resultPassed ? "Kworum potwierdzone" : "Brak kworum", positive: vote.resultPassed }
+    : null;
 
   return {
     voteId: vote.id,

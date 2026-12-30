@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { formatMajority } from "@/lib/majority";
+import { optionDecisionFor } from "@/lib/resultAudience";
 import type { MajorityBase, MajorityKind, VoteStatus } from "@prisma/client";
 
 /**
@@ -55,7 +56,7 @@ export interface PublicVoteSummary {
     yes?: number; no?: number; abstain?: number;
     options?: PublicOptionResult[];
   } | null;
-  /** Rozstrzygnięcie zapisane w systemie (np. „Przyjęto”, „Kworum potwierdzone”); null - brak. */
+  /** Wynik sprawdzenia kworum („Kworum potwierdzone” / „Brak kworum”); ocena wniosku nie jest publiczna. */
   decision: { label: string; positive: boolean } | null;
   majority: string | null;
 }
@@ -93,7 +94,9 @@ export interface PublicMeeting {
   votes: PublicVoteSummary[];
 }
 
-const SHOWN_STATUSES: VoteStatus[] = ["OPEN", "CLOSED", "INTERRUPTED", "CANCELLED", "IRRELEVANT"];
+// Publicznie wyłącznie głosowania przeprowadzone (i informacja o trwającym). Pozycje przygotowane,
+// pominięte, przerwane i bezprzedmiotowe zostają w widokach operatora - bez liczników i przyczyn.
+const SHOWN_STATUSES: VoteStatus[] = ["OPEN", "CLOSED"];
 
 type VoteRow = Awaited<ReturnType<typeof loadVotes>>[number];
 
@@ -112,9 +115,8 @@ function decisionOf(v: VoteRow): PublicVoteSummary["decision"] {
     const met = v.resultPassed ?? v.resultQuorumMet;
     return met == null ? null : { label: met ? "Kworum potwierdzone" : "Brak kworum", positive: met };
   }
-  if (v.type === "LIST" || v.type === "PACKAGE") return null; // rozstrzygnięcia przy pozycjach / kandydaturach
-  if (v.resultPassed == null) return null;
-  return { label: v.resultPassed ? "Przyjęto" : "Odrzucono", positive: v.resultPassed };
+  // Ocena wniosku i pozycji pakietu - wyłącznie panel operatora i ekran przewodniczącego.
+  return null;
 }
 
 type ItemRow = { id: string; number: string; unnumbered: boolean; isSubItem: boolean; title: string };
@@ -145,7 +147,7 @@ function summaryOf(v: VoteRow, items: Map<string, ItemRow>): PublicVoteSummary {
         yes: (secret ? o.secretYes : o.resultYes) ?? 0,
         no: (secret ? o.secretNo : o.resultNo) ?? 0,
         abstain: (secret ? o.secretAbstain : o.resultAbstain) ?? 0,
-        passed: o.resultPassed ?? null,
+        passed: optionDecisionFor("PACKAGE", o, "OTHER"),
       }));
     }
   }

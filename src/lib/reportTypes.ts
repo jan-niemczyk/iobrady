@@ -30,7 +30,7 @@ export interface ReportData {
   /** Punkt porządku obrad - osobno od przedmiotu głosowania. */
   itemNumber?: string | null;
   itemTitle?: string | null;
-  /** Rozstrzygnięcie zapisane przy zamknięciu (null - brak, np. lista/pakiet: przy pozycjach). */
+  /** Wynik sprawdzenia kworum; ocena wniosku nie trafia do danych raportu. */
   decision?: { label: string; positive: boolean } | null;
   /** Liczba oddanych głosów i obecnych uprawnionych w chwili otwarcia (migawka). */
   castCount?: number;

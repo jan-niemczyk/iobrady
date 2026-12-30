@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { decisionFor, optionDecisionFor } from "@/lib/resultAudience";
 import { prisma } from "@/lib/db";
 import { groupOfItem, jointGroups } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
@@ -287,7 +288,8 @@ export async function GET(req: Request) {
           resultAbstain: lastClosed.resultAbstain ?? 0,
           resultCastCount: lastClosed.resultCastCount ?? 0,
           resultPresentCount: lastClosed.resultPresentCount ?? 0,
-          resultPassed: lastClosed.resultPassed,
+          // Widok radnego: bez oceny wniosku (tylko kworum poza zakresem ograniczenia).
+          resultPassed: decisionFor(lastClosed, "OTHER"),
           pollMode: lastClosed.pollMode,
           myChoice: lastMyChoice,
           requireAllPositions: lastClosed.requireAllPositions,

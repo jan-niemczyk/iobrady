@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { decisionFor, optionDecisionFor } from "@/lib/resultAudience";
 import { groupOfItem, jointGroups, listMatches } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
@@ -260,7 +261,7 @@ async function buildDisplayPayload(meetingId: string) {
         yes: hidden ? 0 : (o.resultYes ?? o.secretYes),
         no: hidden ? 0 : (o.resultNo ?? o.secretNo),
         abstain: hidden ? 0 : (o.resultAbstain ?? o.secretAbstain),
-        passed: hidden ? null : (o.resultPassed ?? null),
+        passed: hidden ? null : optionDecisionFor("PACKAGE", o, "OTHER"),
       }));
     }
     // Jawne na żywo: zlicz z selections.
@@ -276,7 +277,7 @@ async function buildDisplayPayload(meetingId: string) {
     }
     return opts.map((o) => ({
       id: o.id, label: o.label, positionNumber: o.positionNumber, description: o.description,
-      ...(agg.get(o.id) ?? { yes: 0, no: 0, abstain: 0 }), passed: o.resultPassed ?? null,
+      ...(agg.get(o.id) ?? { yes: 0, no: 0, abstain: 0 }), passed: optionDecisionFor("PACKAGE", o, "OTHER"),
     }));
   };
 
@@ -318,7 +319,8 @@ async function buildDisplayPayload(meetingId: string) {
       resultAbstain: hidden ? 0 : (v.resultAbstain ?? 0),
       resultCastCount: cast,
       castHidden,
-      resultPassed: hidden ? null : ((v as { resultPassed: boolean | null }).resultPassed ?? null),
+      // Ekran sali i OBS: bez oceny wniosku; kworum i wybory - jak dotąd.
+      resultPassed: hidden ? null : decisionFor(v as { type: string; resultPassed: boolean | null }, "OTHER"),
       majorityKind: v.majorityKind,
       majorityBase: v.majorityBase,
       // Ankieta: bez progu i rozstrzygnięcia.

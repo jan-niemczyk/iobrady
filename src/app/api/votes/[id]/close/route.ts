@@ -13,7 +13,9 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
 
   try {
     const { passed } = await closeVoteNow(id, session.user.id);
-    return NextResponse.json({ ok: true, passed });
+    // Ocena wniosku w odpowiedzi tylko dla panelu operatora. Przewodniczący zamyka także z widoku
+    // radnego - tam dostaje dane radnego; ekran przewodniczącego czyta ocenę z własnego API.
+    return NextResponse.json(session.user.role === "OPERATOR" ? { ok: true, passed } : { ok: true });
   } catch (e) {
     if (e instanceof HttpError) return new NextResponse(e.message, { status: e.status });
     throw e;
