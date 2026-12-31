@@ -31,8 +31,6 @@ export interface VotesReportOptions {
 export interface NameGroup { label: string; names: string[] }
 /** Blok wyniku: z lewej skład i obecność, z prawej głosy; pod spodem wiersze imienne (także puste). */
 export interface ReportSection { heading: string | null; left: [string, number][]; right: [string, number][]; names: NameGroup[] }
-/** Lista jawna: wyniki imienne (kolumny = kandydatury) oraz niegłosujący i nieobecni. */
-export interface ReportListNamed { candidates: string[]; rows: { name: string; marks: string[] }[]; missing: { name: string; mark: string }[] }
 export interface ReportVote {
   id: string;
   number: number | null;
@@ -47,7 +45,6 @@ export interface ReportVote {
   /** „Głosowanie jawne, 31.12.2026, g. 15:23:45”. */
   kindLine: string;
   sections: ReportSection[];
-  listNamed: ReportListNamed | null;
   /** Lista jawna: dane raportu jednostkowego (tabele głosujących rysuje ten sam kod). */
   listData: ReportData | null;
   /** Tabela wyniku: zawsze pełny zestaw kolumn (także zera). */
@@ -230,7 +227,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
       ["Nieobecnych", v.type === "QUORUM" ? Math.max(0, (v.resultEligibleCount ?? 0) - cast) : absent],
       ...(majorityStat ? [majorityStat] : []), ...(excluded ? [["Wyłączonych", excluded] as [string, number]] : [])];
     const sections: ReportSection[] = [];
-    let listNamed: ReportListNamed | null = null;
+    let listData: ReportData | null = null;
     if (v.type === "QUORUM") {
       sections.push({ heading: null, left: [["Uprawnionych", v.resultEligibleCount ?? 0]], right: [["Obecni", cast], ["Nieobecni", Math.max(0, (v.resultEligibleCount ?? 0) - cast)]],
         names: full ? [g("Obecni", by("ob.")), g("Nieobecni", by("nb."))] : [] });
@@ -244,18 +241,9 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
       sections.push({ heading: null, left: leftS,
         right: [...cands.map((c, i) => [`${i + 1}. ${c.label}`, c.yesCount] as [string, number]),
           ...(!secret && !d.isPoll ? [["Nie poparło żadnej kandydatury", d.againstAllCount ?? 0] as [string, number]] : []),
-          ...(secret ? [["Obecni niegłosujący", notVoted] as [string, number]] : [])],
+          ["Obecni niegłosujący", notVoted]],
         names: !full ? [] : secret ? [g("Nieobecni", by("nb.")), ...extraNames()] : extraNames() });
-      if (full && !secret) {
-        const voters = all.filter((p) => p.perCandidate && p.mark !== "ng." && p.mark !== "nb." && p.mark !== "wykl.");
-        listNamed = {
-          candidates: cands.map((c) => c.label),
-          rows: voters.map((p) => ({ name: nm(p), marks: p.perCandidate ?? [] })).sort((a, b) => comparePl(a.name, b.name)),
-          // Jak w raporcie jednostkowym: najpierw niegłosujący, potem nieobecni (wyłączeni osobno).
-          missing: all.filter((p) => p.mark === "ng." || p.mark === "nb.").map((p) => ({ name: nm(p), mark: p.mark ?? "" }))
-            .sort((a, b) => (a.mark === "nb." ? 1 : 0) - (b.mark === "nb." ? 1 : 0) || comparePl(a.name, b.name)),
-        };
-      }
+      if (full && !secret) listData = d;
     } else if (v.type === "PACKAGE") {
       (d.packagePositions ?? []).forEach((pos, i) => {
         const at = (m: string) => all.filter((p) => p.perPosition?.[i] === m).map(nm).sort(comparePl);
@@ -275,7 +263,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     out.push({
       id: v.id, number: v.number, type: v.type, secret, context: d.contextLabel, when: d.timestamp, table,
       contextLine, kindLine: `${secret ? "Głosowanie tajne" : "Głosowanie jawne"}, ${dPart ?? ""}${tPart ? `, g. ${tPart}` : ""}`,
-      sections, listNamed, listData: listNamed ? d : null,
+      sections, listData,
       item: d.itemNumber ? `Pkt ${d.itemNumber}.` : d.itemTitle ? "Pkt -" : "Poza porządkiem obrad",
       itemTitle: d.itemTitle ?? (v.contextLabel?.trim() || null),
       title: v.title, description: v.description ?? null,

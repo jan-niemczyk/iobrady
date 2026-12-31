@@ -2,7 +2,7 @@ import { AlignmentType, BorderStyle, Document, Footer, Packer, PageNumber, Parag
 import { renderPdf } from "@/lib/serverPdf";
 import { withDateText } from "@/lib/meetingName";
 import { PRINT_FAMILY } from "@/lib/printFonts";
-import { FS, listNonVotingTables, listVoterBlocks } from "@/lib/listTablesPdf";
+import { FS, groupHeadText, listNonVoting, listNonVotingTables, listVoterBlocks, listVoters } from "@/lib/listTablesPdf";
 import type { ReportSection, ReportVote, VotesReport } from "@/lib/votesReport";
 
 /**
@@ -186,43 +186,55 @@ function docxSection(s: ReportSection): (Paragraph | Table)[] {
   return out;
 }
 
+// Lista jawna: tabele jak w PDF (wspólne dane), z podziałem na kluby, gdy są włączone.
 function docxListNamed(v: ReportVote): (Paragraph | Table)[] {
-  const ln = v.listNamed;
-  if (!ln) return [];
+  const d = v.listData;
+  if (!d) return [];
   const out: (Paragraph | Table)[] = [];
-  const k = ln.candidates.length;
-  const cw = k > 10 ? 420 : 600;
-  const nameW = TW - 500 - k * cw;
-  const sz = k > 10 ? 15 : 18;
-  if (ln.rows.length) {
-    out.push(p([t("Wyniki imienne", { bold: true, size: 16 })], { before: 200, after: 60 }));
-    out.push(tbl([
-      new TableRow({ tableHeader: true, cantSplit: true, children: [
-        cell([p([t("Lp.", { bold: true, size: sz })])], { w: 500, top: THICK, bottom: THICK }),
-        cell([p([t("Nazwisko i imię", { bold: true, size: sz })])], { w: nameW, top: THICK, bottom: THICK }),
-        ...ln.candidates.map((_, i) => cell([p([t(String(i + 1), { bold: true, size: sz })], { center: true })], { w: cw, top: THICK, bottom: THICK })),
-      ] }),
-      ...ln.rows.map((r, i) => new TableRow({ cantSplit: true, children: [
-        cell([p([t(String(i + 1), { size: sz })], { right: true })], { w: 500, bottom: HAIR }),
-        cell([p([t(r.name.toUpperCase(), { size: sz })])], { w: nameW, bottom: HAIR }),
-        ...r.marks.map((m) => cell([p([t(m, { size: sz })], { center: true })], { w: cw, bottom: HAIR })),
-      ] })),
-    ], [500, nameW, ...ln.candidates.map(() => cw)]));
+  const nCand = d.candidatesCount ?? 0;
+  const head = (cells: Paragraph[][], ws: number[]) => new TableRow({ tableHeader: true, cantSplit: true, children: cells.map((c, i) => cell(c, { w: ws[i], top: THICK, bottom: HAIR })) });
+  const showClub = d.groupsEnabled !== false;
+  let titled = false;
+  for (const g of d.groups ?? []) {
+    const voters = listVoters(g);
+    if (!titled) { out.push(p([t("Wyniki imienne", { bold: true })], { before: 200, after: 60 })); titled = true; }
+    if (showClub) out.push(p([t(groupHeadText(g, true, d.isQuorum || d.isSecret), { bold: true })], { before: 120, after: 60 }));
+    if (!voters.length) continue;
+    const idx = Array.from({ length: nCand }, (_, i) => i);
+    for (let k = 0; k < idx.length; k += 15) {
+      const ch = idx.slice(k, k + 15);
+      const cw = 560;
+      const ws = [560, TW - 560 - ch.length * cw, ...ch.map(() => cw)];
+      const rows = voters.map((x, i) => {
+        const b = i === voters.length - 1 ? THICK : HAIR;
+        return new TableRow({ cantSplit: true, children: [
+          cell([p([t(String(i + 1))])], { w: ws[0], bottom: b }),
+          cell([p([t(`${x.lastName} ${x.firstName}`.toUpperCase())])], { w: ws[1], bottom: b }),
+          ...ch.map((ci, j) => cell([p([t(x.perCandidate?.[ci] ?? "")], { center: true })], { w: ws[2 + j], bottom: b })),
+        ] });
+      });
+      out.push(tbl([
+        head([[p([t("Lp.", { bold: true })])], [p([t("Nazwisko i imię", { bold: true })])], ...ch.map((ci) => [p([t(String(ci + 1), { bold: true })], { center: true })])], ws),
+        ...rows,
+      ], ws));
+      out.push(spacer(80));
+    }
   }
-  if (ln.missing.length) {
-    out.push(p([t("Niegłosujący i nieobecni", { bold: true, size: 16 })], { before: 200, after: 60 }));
+  const nv = listNonVoting(d);
+  if (nv.length) {
+    out.push(p([t("Niegłosujący i nieobecni", { bold: true })], { before: 160, after: 60 }));
+    const ws = [560, TW - 560 - 800, 800];
     out.push(tbl([
-      new TableRow({ tableHeader: true, cantSplit: true, children: [
-        cell([p([t("Lp.", { bold: true, size: sz })])], { w: 500, top: THICK, bottom: THICK }),
-        cell([p([t("Nazwisko i imię", { bold: true, size: sz })])], { w: TW - 1300, top: THICK, bottom: THICK }),
-        cell([p([])], { w: 800, top: THICK, bottom: THICK }),
-      ] }),
-      ...ln.missing.map((r, i) => new TableRow({ cantSplit: true, children: [
-        cell([p([t(String(i + 1), { size: sz })], { right: true })], { w: 500, bottom: HAIR }),
-        cell([p([t(r.name.toUpperCase(), { size: sz })])], { w: TW - 1300, bottom: HAIR }),
-        cell([p([t(r.mark, { size: sz })], { center: true })], { w: 800, bottom: HAIR }),
-      ] })),
-    ], [500, TW - 1300, 800]));
+      head([[p([t("Lp.", { bold: true })])], [p([t("Nazwisko i imię", { bold: true })])], [p([])]], ws),
+      ...nv.map((x, i) => {
+        const b = i === nv.length - 1 ? THICK : HAIR;
+        return new TableRow({ cantSplit: true, children: [
+          cell([p([t(String(i + 1))])], { w: ws[0], bottom: b }),
+          cell([p([t(`${x.lastName} ${x.firstName}`.toUpperCase())])], { w: ws[1], bottom: b }),
+          cell([p([t(x.mark === "nb." || !x.present ? "nb." : "ng.")], { center: true })], { w: ws[2], bottom: b }),
+        ] });
+      }),
+    ], ws));
   }
   return out;
 }

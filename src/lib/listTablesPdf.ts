@@ -24,6 +24,10 @@ export function chunk<T>(arr: T[], n: number): T[][] {
 
 // Nagłówek bloku klubowego - jeden wiersz tekstu z odstępami (spacje).
 export function groupHead(g: ReportGroup, isListLike: boolean, isQuorum: boolean): Record<string, unknown> {
+  return { text: groupHeadText(g, isListLike, isQuorum), fontSize: FS, bold: true, margin: [0, 8, 0, 4] };
+}
+
+export function groupHeadText(g: ReportGroup, isListLike: boolean, isQuorum: boolean): string {
   const SEP = "\u00A0\u00A0\u00A0\u00A0"; // 4 niełamiące spacje jako odstęp
   let parts: string[];
   if (isQuorum) {
@@ -39,7 +43,7 @@ export function groupHead(g: ReportGroup, isListLike: boolean, isQuorum: boolean
     parts.push(`NIE GŁOSOWAŁO - ${g.notVoted}`);
     parts.push(`NIEOBECNI - ${g.absent}`);
   }
-  return { text: parts.join(SEP), fontSize: FS, bold: true, margin: [0, 8, 0, 4] };
+  return parts.join(SEP);
 }
 
 // TABELA GŁOSUJĄCYCH jednego bloku: wyłącznie osoby, które oddały głos (mają perCandidate).
@@ -76,6 +80,19 @@ export function listVoterBlocks(data: ReportData): Record<string, unknown>[] {
     out.push(...listVoterTables(data, g));
   }
   return out;
+}
+
+// Głosujący jednego bloku (dla DOCX): te same osoby i kolejność co w tabeli PDF.
+export function listVoters(g: ReportGroup) {
+  return g.people.filter((p) => p.perCandidate && p.perCandidate.length > 0 && p.mark !== "nb." && p.mark !== "ng.");
+}
+
+// Niegłosujący i nieobecni (dla DOCX): ta sama lista i kolejność co w tabeli PDF.
+export function listNonVoting(data: ReportData) {
+  const allPeople = (data.groups ?? []).flatMap((g) => g.people).filter((p) => p.mark !== "wykl.");
+  const nonVoting = data.isSecret ? [] : allPeople.filter((p) => p.mark === "ng." || p.mark === "nb." || !p.perCandidate || p.perCandidate.length === 0);
+  const rank = (m?: string) => (m === "nb." ? 2 : 1);
+  return nonVoting.sort((a, b) => rank(a.mark) - rank(b.mark) || `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`, "pl"));
 }
 
 // Osobna tabela "Niegłosujący i nieobecni" (1-3 kolumny zależnie od liczby osób).
