@@ -23,6 +23,7 @@ interface Member {
 }
 interface UnitDetail extends Omit<UnitRow, "_count" | "parent"> {
   description: string | null; parentId: string | null;
+  allowDeputies?: boolean; allowProxies?: boolean; proxyGrantors?: string[]; proxyAuto?: boolean;
   members: Member[];
   meetings: { meeting: { id: string; number: string; name: string; scheduledAt: string; status: string } }[];
 }
@@ -233,6 +234,8 @@ function UnitEditor({ unit, units, users, pending, call, deputies }: {
         </div>
       </div>
 
+      {deputies && <SeatRulesCard unit={unit} pending={pending} call={call} />}
+
       <div className="card">
         <CardHeader
           title={<>Skład <span className="text-body-secondary fw-normal">({unit.members.length - endedCount}{endedCount ? ` + ${endedCount} zakończonych` : ""})</span></>}
@@ -333,6 +336,47 @@ function UnitEditor({ unit, units, users, pending, call, deputies }: {
               </li>
             ))}
           </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const GRANTORS: [string, string][] = [["MEMBER", "członek"], ["DEPUTY", "zastępca"], ["ENTITY", "reprezentowany podmiot"]];
+
+/** Zasady miejsc organu (etap 3/8): zapis od razu po zmianie. */
+function SeatRulesCard({ unit, pending, call }: { unit: UnitDetail; pending: boolean; call: (method: string, url: string, body?: unknown, okMsg?: string) => Promise<boolean> }) {
+  const save = (body: object) => call("PATCH", `/api/org-units/${unit.id}`, body, "Zapisano zasady miejsc.");
+  const grantors = unit.proxyGrantors ?? ["MEMBER"];
+  return (
+    <div className="card">
+      <CardHeader title="Zastępstwa i upoważnienia" />
+      <div className="card-body d-flex flex-column gap-2">
+        <div className="form-check mb-0">
+          <input className="form-check-input" type="checkbox" id="ou-deputies" disabled={pending} checked={unit.allowDeputies ?? true} onChange={(e) => save({ allowDeputies: e.target.checked })} />
+          <label className="form-check-label" htmlFor="ou-deputies">Stali zastępcy</label>
+        </div>
+        <div className="form-check mb-0">
+          <input className="form-check-input" type="checkbox" id="ou-proxies" disabled={pending} checked={unit.allowProxies ?? false} onChange={(e) => save({ allowProxies: e.target.checked })} />
+          <label className="form-check-label" htmlFor="ou-proxies">Upoważnienia na posiedzenie</label>
+        </div>
+        {unit.allowProxies && (
+          <div className="ms-4 d-flex flex-column gap-2">
+            <div className="d-flex flex-wrap gap-3 align-items-center">
+              <span className="small">Upoważnia:</span>
+              {GRANTORS.map(([k, l]) => (
+                <div key={k} className="form-check mb-0">
+                  <input className="form-check-input" type="checkbox" id={`ou-gr-${k}`} disabled={pending || (grantors.length === 1 && grantors.includes(k))}
+                    checked={grantors.includes(k)} onChange={(e) => save({ proxyGrantors: e.target.checked ? [...grantors, k] : grantors.filter((x) => x !== k) })} />
+                  <label className="form-check-label" htmlFor={`ou-gr-${k}`}>{l}</label>
+                </div>
+              ))}
+            </div>
+            <div className="form-check mb-0">
+              <input className="form-check-input" type="checkbox" id="ou-proxy-auto" disabled={pending} checked={unit.proxyAuto ?? false} onChange={(e) => save({ proxyAuto: e.target.checked })} />
+              <label className="form-check-label" htmlFor="ou-proxy-auto">Automatyczne przekazanie osobie upoważnionej</label>
+            </div>
+          </div>
         )}
       </div>
     </div>

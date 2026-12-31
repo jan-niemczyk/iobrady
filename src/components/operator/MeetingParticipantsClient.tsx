@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { Fragment, useCallback, useEffect, useState, useTransition } from "react";
 import type { MeetingParticipantsData } from "@/lib/meetingParticipantsData";
 import Link from "next/link";
 import { IconArrowLeft, IconTrash } from "@/components/ui/Icon";
 import { CardHeader, PageContainer, PageHeader } from "./ui";
 import { ask, notify, notifyFailure } from "@/lib/feedback";
+import { SeatPanel } from "./SeatPanel";
 
 interface AssignedParticipant {
   id: string; userId: string; name: string;
@@ -14,6 +15,7 @@ interface AssignedParticipant {
   priorityAgendaItemId?: string | null;
   priorityAgendaItemIds?: string[];
   deputyForUserId?: string | null; seatHandover?: boolean; seatRole?: "ACTING" | "REPLACED" | "IDLE" | null;
+  proxySeatUserId?: string | null;
 }
 
 interface AvailableUser {
@@ -44,6 +46,7 @@ export function MeetingParticipantsClient({
   const [pending, startTransition] = useTransition();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
+  const [openSeat, setOpenSeat] = useState<string | null>(null);
 
   function refetch() {
     if (onChanged) onChanged();
@@ -114,7 +117,8 @@ export function MeetingParticipantsClient({
                 </thead>
                 <tbody>
                   {assigned.map((p) => (
-                    <tr key={p.id} className={p.excludedFromMeeting ? "opacity-50" : undefined}>
+                    <Fragment key={p.id}>
+                    <tr className={p.excludedFromMeeting ? "opacity-50" : undefined}>
                       <td style={{ minWidth: 160 }}>
                         <div className="fw-medium">{p.name}</div>
                         {p.groupShort && (
@@ -200,6 +204,12 @@ export function MeetingParticipantsClient({
                       {features.deputies && (
                         <td style={{ minWidth: 190 }}>
                           <SeatCell p={p} assigned={assigned} onPatch={(b) => patch(p, b)} />
+                          {!p.isInvitedGuest && !p.deputyForUserId && !p.proxySeatUserId && (
+                            <button type="button" className="btn btn-sm btn-link p-0 mt-1" aria-expanded={openSeat === p.userId}
+                              onClick={() => setOpenSeat(openSeat === p.userId ? null : p.userId)}>
+                              Zastępstwa i upoważnienia
+                            </button>
+                          )}
                         </td>
                       )}
                       <td className="text-end">
@@ -212,6 +222,12 @@ export function MeetingParticipantsClient({
                         ><IconTrash size={16} /></button>
                       </td>
                     </tr>
+                    {openSeat === p.userId && features.deputies && (
+                      <tr><td colSpan={9} className="bg-body-tertiary">
+                        <SeatPanel meetingId={meetingId} memberUserId={p.userId} available={available} onChanged={refetch} />
+                      </td></tr>
+                    )}
+                    </Fragment>
                   ))}
                   {assigned.length === 0 && (
                     <tr><td colSpan={features.deputies ? 9 : 8} className="py-4 text-center text-body-secondary">Brak - dodaj uczestników z listy dostępnych.</td></tr>
@@ -414,7 +430,11 @@ function SeatCell({ p, assigned, onPatch }: { p: AssignedParticipant; assigned: 
     );
   }
   if (p.isInvitedGuest) return null;
-  const options = assigned.filter((x) => x.userId !== p.userId && !x.isInvitedGuest && !x.deputyForUserId
+  if (p.proxySeatUserId) {
+    const owner = assigned.find((x) => x.userId === p.proxySeatUserId);
+    return <span className="small">Upoważniony: miejsce {owner?.name ?? "-"}{p.seatRole === "ACTING" && <span className="badge text-bg-success fw-normal ms-1">reprezentuje</span>}</span>;
+  }
+  const options = assigned.filter((x) => x.userId !== p.userId && !x.isInvitedGuest && !x.deputyForUserId && !x.proxySeatUserId
     && (!assigned.some((y) => y.deputyForUserId === x.userId) || x.userId === p.deputyForUserId));
   return (
     <div className="d-flex flex-column gap-1">

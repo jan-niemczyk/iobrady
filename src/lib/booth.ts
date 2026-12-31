@@ -64,14 +64,15 @@ export async function boothIneligibility(tx: Tx, vote: { id: string; meetingId: 
   });
   if (!mp) return "Ta osoba nie należy do tego posiedzenia.";
   if (mp.excludedFromMeeting) return "Ta osoba została wykluczona z posiedzenia.";
-  if (!mp.hasVotingRight) return "Ta osoba nie ma prawa głosu.";
+  // Zakres grup albo miejsca z zastępcami: prawo głosu z migawki otwarcia (zmiany w toku od kolejnego głosowania).
+  const v = await tx.vote.findUnique({ where: { id: vote.id }, select: { orgUnitIds: true, rosterBound: true } });
+  const bound = !!v && (v.orgUnitIds.length > 0 || v.rosterBound);
+  const row = bound ? await tx.voteRoster.findFirst({ where: { voteId: vote.id, userId, hasVotingRight: true }, select: { seatRole: true } }) : null;
+  if (!mp.hasVotingRight && row?.seatRole !== "ACTING") return "Ta osoba nie ma prawa głosu.";
   if (mp.excludedFromVoteIds.includes(vote.id)) return "Ta osoba została wyłączona z tego głosowania.";
   if (mp.attendance?.status !== "PRESENT") return "Ta osoba nie ma potwierdzonej obecności.";
-  // Zakres grup albo miejsca z zastępcami: prawo głosu z migawki otwarcia.
-  const v = await tx.vote.findUnique({ where: { id: vote.id }, select: { orgUnitIds: true, rosterBound: true } });
-  if (v && (v.orgUnitIds.length > 0 || v.rosterBound)) {
-    const r = await tx.voteRoster.findFirst({ where: { voteId: vote.id, userId, hasVotingRight: true }, select: { id: true } });
-    if (!r) return "Z tego miejsca w tym głosowaniu głosuje inna osoba albo osoba jest spoza uprawnionych.";
+  if (bound) {
+    if (!row) return "Z tego miejsca w tym głosowaniu głosuje inna osoba albo osoba jest spoza uprawnionych.";
   }
   return null;
 }

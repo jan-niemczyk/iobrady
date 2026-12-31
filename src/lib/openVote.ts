@@ -10,7 +10,6 @@ import { HttpError, lockVoteRow } from "@/lib/booth";
 import { checkVoteScope, hasRightInScope, inScope, scopeLabelOf, votingUnitsInScope } from "@/lib/voteScope";
 import { resolveSeats } from "@/lib/seats";
 import { seatRules } from "@/lib/seatsServer";
-import { lastSeenAt } from "@/lib/events";
 
 export type OpenVoteResult = { ok: true; number: number | null } | { ok: false; status: number; message: string };
 
@@ -43,18 +42,26 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
     include: { attendance: true, user: { include: { group: true } }, units: { select: { orgUnitId: true, hasVotingRight: true } } },
   });
   // Rozdz. 4: miejsca członek-zastępca - reprezentant ustalony teraz, na cały czas głosowania.
-  const seats = resolveSeats(allParticipants, await seatRules());
+  const seats = resolveSeats(allParticipants, await seatRules(vote.meetingId));
   const byUser = new Map(allParticipants.map((p) => [p.userId, p]));
   const nameOf = (userId: string) => { const u = byUser.get(userId)?.user; return u ? `${u.firstName} ${u.lastName}` : null; };
   type P = (typeof allParticipants)[number];
   // Prawo głosu przed wyłączeniami: zastępca głosuje z miejsca członka (grupy i prawo członka),
   // członek zastąpiony i zastępca bez zastępstwa - bez głosu. Miejsce liczy się raz.
+  // Etap 3: reprezentant (zastępca lub upoważniony) - prawo i grupy z miejsca członka; wyłączenie
+  // miejsca (członka z posiedzenia albo z tego głosowania) obowiązuje także reprezentanta.
   const rightOf = (p: P): boolean => {
     const seat = seats.get(p.userId);
     if (!seat) return hasRightInScope(p, scope);
     if (seat.role !== "ACTING") return false;
-    const m = byUser.get(seat.partnerUserId);
-    return !!m && p.hasVotingRight && !p.excludedFromMeeting && !p.isInvitedGuest && hasRightInScope({ ...m, excludedFromMeeting: false }, scope);
+    const m = byUser.get(seat.ownerUserId);
+    return !!m && p.hasVotingRight && !p.excludedFromMeeting && !p.isInvitedGuest && !p.seatRestrictions.includes("VOTE")
+      && hasRightInScope(m, scope);
+  };
+  const excludedHere = (p: P) => {
+    if (p.excludedFromVoteIds.includes(vote.id)) return true;
+    const seat = seats.get(p.userId);
+    return seat?.role === "ACTING" && !!byUser.get(seat.ownerUserId)?.excludedFromVoteIds.includes(vote.id);
   };
   const unitsOf = (p: P) => {
     const seat = seats.get(p.userId);
@@ -66,7 +73,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
     const m = seat?.role === "ACTING" ? byUser.get(seat.partnerUserId) : undefined;
     return inScope(p, scope) || (!!m && inScope(m, scope));
   });
-  const eligible = participants.filter((p) => rightOf(p) && !p.excludedFromVoteIds.includes(vote.id));
+  const eligible = participants.filter((p) => rightOf(p) && !excludedHere(p));
   const present = eligible.filter((p) => p.attendance?.status === "PRESENT");
   // Pełny skład: z prawem głosu (w grupach zakresu), przed wyłączeniami z tego głosowania.
   const fullBody = participants.filter((p) => rightOf(p));
@@ -125,11 +132,13 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
         lastName: p.user.lastName,
         firstName: p.user.firstName,
         clubShort: p.user.group?.shortName ?? null,
-        hasVotingRight: rightOf(p) && !p.excludedFromVoteIds.includes(id),
-        excludedFromVote: rightOf(p) && p.excludedFromVoteIds.includes(id),
+        hasVotingRight: rightOf(p) && !excludedHere(p),
+        excludedFromVote: rightOf(p) && excludedHere(p),
         orgUnitIds: unitsOf(p),
         seatRole: seats.get(p.userId)?.role ?? null,
         seatPartnerName: seats.has(p.userId) ? nameOf(seats.get(p.userId)!.partnerUserId) : null,
+        seatKind: seats.has(p.userId) ? (seats.get(p.userId)!.role === "REPLACED" ? seats.get(seats.get(p.userId)!.partnerUserId)?.kind ?? null : seats.get(p.userId)!.kind) : null,
+        seatOwnerUserId: seats.get(p.userId)?.ownerUserId ?? null,
         // Kworum = sprawdzenie obecności OD ZERA: nikt nie jest z góry obecny (obecność wynika z oddania głosu).
         // Pozostałe głosowania: migawka bieżącej obecności w chwili otwarcia.
         present: vote.type === "QUORUM" ? false : (p.attendance?.status === "PRESENT"),
@@ -170,7 +179,7 @@ export async function openVoteNow(id: string, userId: string): Promise<OpenVoteR
       userId,
       metadata: {
         voteId: vote.id, eligible: eligible.length, present: present.length,
-        ...(seats.size ? { seats: [...seats.entries()].filter(([, s]) => s.role === "ACTING").map(([deputy, s]) => ({ deputy, member: s.partnerUserId, reason: s.reason })) } : {}),
+        ...(seats.size ? { seats: [...seats.entries()].filter(([, s]) => s.role === "ACTING").map(([actor, s]) => ({ actor, member: s.ownerUserId, kind: s.kind, reason: s.reason ?? null })) } : {}),
       },
     }, tx);
   });

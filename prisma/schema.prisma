@@ -195,6 +195,7 @@ enum AuditAction {
   PARTICIPANT_RIGHT_CHANGED
   SETTINGS_CHANGED
   FEATURE_CHANGED
+  SEAT_CHANGED
   MESSAGE_PUBLISHED
   EMAIL_SENT
   ATTACHMENT_UPLOADED
@@ -680,8 +681,22 @@ model MeetingParticipant {
 
   /// Rozdz. 4: zastępca miejsca członka (userId członka) - jedno miejsce, najwyżej jeden głos.
   deputyForUserId     String?
-  /// Członek przekazał głos zastępcy (obowiązuje od następnego otwieranego głosowania).
+  /// [deprecated] Przekazanie głosu zastępcy - zastąpione seatActiveUserId (scripts/post-migrate.ts).
   seatHandover        Boolean  @default(false)
+  /// Etap 3: reprezentowany podmiot miejsca członka (opcjonalny).
+  representedEntity   String?
+  /// Upoważniony na to posiedzenie: właściciel miejsca (userId członka).
+  proxySeatUserId     String?
+  /// Upoważniony: osoba bezpośrednio zastępowana (członek albo jego stały zastępca).
+  proxyReplacesUserId String?
+  /// Upoważniony: kto udzielił (MEMBER, DEPUTY, ENTITY) i osoba udzielająca (dla ENTITY - brak).
+  proxyGrantorKind    String?
+  proxyGrantorUserId  String?
+  /// Na wierszu członka: ręcznie wybrany reprezentant miejsca (członek, zastępca albo upoważniony);
+  /// null - wybór automatyczny. Pierwszeństwo przed automatyką.
+  seatActiveUserId    String?
+  /// Ograniczenia praw zastępcy lub upoważnionego: VOTE, DISCUSSION, MOTIONS, AMENDMENTS, MATERIALS.
+  seatRestrictions    String[] @default([])
 
   attendance Attendance?
   units      MeetingParticipantUnit[]
@@ -1082,6 +1097,9 @@ model VoteRoster {
   /// zastąpiony, IDLE - zastępca bez głosu. seatPartnerName - druga osoba tego miejsca.
   seatRole         String?
   seatPartnerName  String?
+  /// Etap 3: rodzaj reprezentacji (MEMBER, DEPUTY, PROXY) i właściciel miejsca.
+  seatKind         String?
+  seatOwnerUserId  String?
   order            Int // kolejność (posortowana po polsku przy zapisie)
 
   @@index([voteId])
@@ -1404,6 +1422,15 @@ model OrgUnit {
   children         OrgUnit[]   @relation("OrgUnitParent")
   active           Boolean     @default(true)
   archivedAt       DateTime?
+  /// Etap 3: zasady miejsc organu (moduł „Zastępstwa i upoważnienia”, docs/MODULY.md).
+  /// Stali zastępcy dopuszczeni (dotychczasowa konfiguracja zachowana).
+  allowDeputies    Boolean     @default(true)
+  /// Upoważnienia na posiedzenie dopuszczone.
+  allowProxies     Boolean     @default(false)
+  /// Kto może udzielić upoważnienia: MEMBER, DEPUTY, ENTITY (reprezentowany podmiot).
+  proxyGrantors    String[]    @default(["MEMBER"])
+  /// Automatyczne przekazanie osobie upoważnionej (po członku i zastępcy).
+  proxyAuto        Boolean     @default(false)
   /// Mapowanie z dawnego szablonu składu (MeetingTemplate.id), jeśli grupa powstała przy migracji.
   legacyTemplateId String?     @unique
   createdAt        DateTime    @default(now())
@@ -1434,6 +1461,8 @@ model OrgUnitMember {
   defaultVotingRight Boolean   @default(true)
   /// Zastępca miejsca członka tej grupy (userId członka).
   deputyForUserId    String?
+  /// Reprezentowany podmiot miejsca (opcjonalny, np. gmina w związku).
+  representedEntity  String?
   validFrom          DateTime?
   validTo            DateTime?
   createdAt          DateTime  @default(now())

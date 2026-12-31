@@ -136,6 +136,10 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
   // Wykluczeni z posiedzenia nie mogą się zgłaszać (punkt 34)
   if (mp.excludedFromMeeting)
     return new NextResponse("Uczestnik został wykluczony z posiedzenia", { status: 403 });
+  // Etap 3: ograniczenia praw zastępcy lub upoważnionego (dyskusja, wnioski formalne).
+  const restricted = parsed.data.entryType === "FORMAL_MOTION" ? "MOTIONS" : "DISCUSSION";
+  if (mp.seatRestrictions.includes(restricted))
+    return new NextResponse(restricted === "MOTIONS" ? "Bez prawa zgłaszania wniosków w tym posiedzeniu." : "Bez prawa udziału w dyskusji w tym posiedzeniu.", { status: 403 });
   // Nieobecni tracą funkcje - radny sam nie zapisze się będąc nieobecnym (operator w imieniu może).
   // Goście zgłaszają się do dyskusji bez potwierdzania obecności.
   if (session.user.role !== "OPERATOR" && !mp.isInvitedGuest) {

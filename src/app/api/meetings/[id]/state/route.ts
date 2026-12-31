@@ -1,7 +1,7 @@
 import { getFeatures } from "@/lib/features";
 import { ensureDisplayToken } from "@/lib/displayAccess";
 import { currentSeats } from "@/lib/seatsServer";
-import { countsForSeat } from "@/lib/seats";
+import { countsForSeat, isSeatAttached } from "@/lib/seats";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { configuredOrigin } from "@/lib/http";
@@ -117,6 +117,12 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       present: meeting.participants.filter(p => p.attendance?.status === "PRESENT").length,
       presentEligible: presentEligible.length,
       checkPresentEligible,
+      // Etap 3: skład organu (miejsca), ludzie obecni na sali, miejsca reprezentowane, połączone urządzenia.
+      seats: meeting.participants.filter((p) => p.hasVotingRight && !isSeatAttached(p) && !p.isInvitedGuest).length,
+      presentPeople: meeting.participants.filter((p) => p.attendance?.status === "PRESENT").length,
+      representedSeats: presentEligible.length,
+      connected: meeting.participants.filter((p) => onlineIds.has(p.userId)).length,
+      withSeats: seats.size > 0,
     },
     quorum,
     participants: meeting.participants.map(p => ({

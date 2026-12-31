@@ -74,7 +74,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
   const votedUserIds = isSecret && !isQuorum
     ? new Set((await prisma.secretBallotMarker.findMany({ where: { voteId }, select: { userId: true } })).map((m) => m.userId))
     : new Set(vote.ballots.map((b) => b.userId).filter((x): x is string => !!x));
-  const persons = classifyVotePeople({ voteId: vote.id, isQuorum, roster: vote.roster, participants: vote.meeting.participants, votedUserIds });
+  const persons = classifyVotePeople({ voteId: vote.id, secret: vote.visibility === "SECRET", isQuorum, roster: vote.roster, participants: vote.meeting.participants, votedUserIds });
 
   // Stały numer porządkowy (nazwisko, imię, identyfikator) - deterministyczna kolejność przy
   // identycznym imieniu i nazwisku. Identyfikator nie trafia do raportu.

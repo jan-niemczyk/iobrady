@@ -1,3 +1,4 @@
+import { seatLabel } from "@/lib/seats";
 import { getFeatures } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { decisionFor, optionDecisionFor } from "@/lib/resultAudience";
@@ -168,7 +169,8 @@ async function buildDisplayPayload(meetingId: string) {
       // Miejsce członka i zastępcy: na tablicy wyłącznie osoba głosująca z miejsca.
       boardVoters = roster.filter((r) => r.seatRole !== "REPLACED" && r.seatRole !== "IDLE").map((r) => ({
         id: r.userId ?? r.id,
-        name: `${r.lastName} ${r.firstName}`,
+        // Etap 3: osoba głosująca z cudzego miejsca - z informacją o reprezentacji.
+        name: `${r.lastName} ${r.firstName}${r.seatRole === "ACTING" && targetVote.visibility !== "SECRET" && seatLabel(r.seatKind, r.seatPartnerName) ? ` (${seatLabel(r.seatKind, r.seatPartnerName)})` : ""}`,
         present: r.present,
         groupShort: groupsEnabled ? (r.clubShort ?? null) : null,
         excluded: false,
@@ -214,16 +216,19 @@ async function buildDisplayPayload(meetingId: string) {
     const detail: PlanDetail = open
       ? (pv.type === "STANDARD" && m.displayShowByName && m.displayShowIndividualVotes ? "CHOICES" : m.displayShowByName ? "PARTICIPATION" : "PRESENCE")
       : (m.displayShowByName && !m.displaySummaryAfterClose ? "CHOICES" : "PRESENCE");
-    const roster = await prisma.voteRoster.findMany({ where: { voteId: pv.id }, select: { userId: true, hasVotingRight: true, present: true, excludedFromVote: true, seatRole: true } });
-    // Rozdz. 4: zastępca głosujący z miejsca członka bez własnego miejsca - stan na miejscu członka.
+    const roster = await prisma.voteRoster.findMany({ where: { voteId: pv.id }, select: { userId: true, hasVotingRight: true, present: true, excludedFromVote: true, seatRole: true, seatOwnerUserId: true } });
+    // Rozdz. 4 i etap 3: zastępca albo upoważniony głosujący z miejsca członka bez własnego miejsca - stan na miejscu członka.
     const assignment: Record<string, string> = { ...snap.seats };
     const acting = roster.filter((r) => r.seatRole === "ACTING" && r.userId).map((r) => r.userId as string);
     if (acting.length) {
       const seated = new Set(Object.values(assignment));
-      const pairs = await prisma.meetingParticipant.findMany({ where: { meetingId: pv.meetingId, userId: { in: acting } }, select: { userId: true, deputyForUserId: true } });
+      // Właściciel miejsca z migawki; starsze migawki - z bieżącego przypisania zastępcy.
+      const owners = new Map(roster.filter((r) => r.seatRole === "ACTING" && r.userId && r.seatOwnerUserId).map((r) => [r.userId as string, r.seatOwnerUserId as string]));
+      const pairs = await prisma.meetingParticipant.findMany({ where: { meetingId: pv.meetingId, userId: { in: acting } }, select: { userId: true, deputyForUserId: true, proxySeatUserId: true } });
       for (const d of pairs) {
-        if (!d.deputyForUserId || seated.has(d.userId)) continue;
-        for (const [sid, uid] of Object.entries(assignment)) if (uid === d.deputyForUserId) assignment[sid] = d.userId;
+        const owner = owners.get(d.userId) ?? d.deputyForUserId ?? d.proxySeatUserId;
+        if (!owner || seated.has(d.userId)) continue;
+        for (const [sid, uid] of Object.entries(assignment)) if (uid === owner) assignment[sid] = d.userId;
       }
     }
     const ballots = detail === "PRESENCE" ? new Map<string, string | null>() : new Map(
@@ -467,7 +472,7 @@ async function buildDisplayPayload(meetingId: string) {
           where: { id: { in: roster.map((r) => r.userId).filter((x): x is string => !!x) }, femaleForms: true }, select: { id: true },
         })).map((u) => u.id));
         const bv = roster.filter((r) => r.seatRole !== "REPLACED" && r.seatRole !== "IDLE").map((r) => ({
-          id: r.userId ?? r.id, name: `${r.lastName} ${r.firstName}`, present: r.present,
+          id: r.userId ?? r.id, name: `${r.lastName} ${r.firstName}${r.seatRole === "ACTING" && v.visibility !== "SECRET" && seatLabel(r.seatKind, r.seatPartnerName) ? ` (${seatLabel(r.seatKind, r.seatPartnerName)})` : ""}`, present: r.present,
           groupShort: groupsEnabled ? (r.clubShort ?? null) : null, excluded: false, female: !!r.userId && female.has(r.userId),
         }));
         const names = new Map(bv.map((x) => [x.id, x.name]));

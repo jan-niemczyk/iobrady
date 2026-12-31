@@ -37,6 +37,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!mp) return new NextResponse("Nie jest uczestnikiem tego posiedzenia", { status: 400 });
   if (mp.excludedFromMeeting)
     return new NextResponse("Uczestnik został wykluczony z posiedzenia", { status: 403 });
+  if (mp.seatRestrictions.includes("MOTIONS"))
+    return new NextResponse("Bez prawa zgłaszania wniosków w tym posiedzeniu.", { status: 403 });
 
   const queue = await prisma.speakerList.findFirst({ where: { meetingId, kind: "FORMAL_MOTIONS" } })
     ?? await prisma.speakerList.create({

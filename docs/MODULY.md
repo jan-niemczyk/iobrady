@@ -86,10 +86,32 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
     - przypisanie więcej niż jednej grupy do posiedzenia (`/api/meetings/[id]/org-units`, akcja `link`);
     - głosowanie z `scopeMode` różnym od `ALL` albo z `orgUnitIds` (`src/lib/voteFeatures.ts`), przy tworzeniu, edycji i otwarciu.
   - Interfejs: bez modułu wybór komisji w kreatorze głosowania jest ukryty, a pasek grup posiedzenia pozwala przypisać tylko jedną grupę.
-- **`deputies`**
-  - Serwer: przypisanie zastępcy i przekazania głosu (`/api/meeting-participants/[mpId]`, `/api/org-units/[id]/members/[memberId]`). Odpięcie jest zawsze możliwe.
-  - Reguły miejsc: `seatRules()` w `src/lib/seatsServer.ts`. Bez modułu zastępca nie przejmuje głosu i nie działa zastępstwo automatyczne, więc skład się nie rozszerza.
-  - Interfejs: kolumna „Zastępuje” (skład posiedzenia, grupy), lista miejsc w panelu, ustawienie minut zastępstwa automatycznego (pod kartą modułu).
+- **`deputies`** (etap 3/8: miejsce członka, stały zastępca, osoba upoważniona)
+  - Model:
+    - Miejsce należy do członka organu (`MeetingParticipant` bez `deputyForUserId` i bez `proxySeatUserId`). Reprezentowany podmiot (`representedEntity`) jest opcjonalny, w składzie organu i w posiedzeniu.
+    - Stały zastępca: `deputyForUserId` (jeden na miejsce, konfiguracja przenoszona ze składu organu).
+    - Osoba upoważniona na posiedzenie: wiersz uczestnika z `proxySeatUserId` (właściciel miejsca), `proxyReplacesUserId` (bezpośrednio zastępowany: członek albo zastępca), `proxyGrantorKind` i `proxyGrantorUserId` (kto upoważnił). Jedna na miejsce, bez wpisu do stałego składu organu.
+    - Wykluczone: cykle, wzajemne zastępstwa, drugi zastępca, łańcuchy (zastępca z własnym zastępcą, upoważnienie do miejsca zastępcy), ta sama osoba w dwóch miejscach, członek z własnym miejscem jako reprezentant (`src/lib/seatAdmin.ts`).
+  - Konfiguracja organu (karta „Zastępstwa i upoważnienia” w edytorze grupy, `PATCH /api/org-units/[id]`):
+    - `allowDeputies` (domyślnie tak), `allowProxies` (domyślnie nie), niezależne od siebie;
+    - `proxyGrantors`: kto upoważnia - członek, zastępca, reprezentowany podmiot (co najmniej jedno);
+    - `proxyAuto`: automatyczne przekazanie osobie upoważnionej (domyślnie wyłączone).
+    - Posiedzenie z kilkoma organami: dopuszczenie, jeśli pozwala którykolwiek organ członka. Posiedzenie bez organu: zastępcy tak, upoważnienia nie.
+  - Reprezentacja (`resolveSeats()` w `src/lib/seats.ts`, jedna funkcja dla uprawnień, kworum, większości, komisji, automatycznego zamykania, kart i kabiny):
+    - Ręczny wybór operatora (`seatActiveUserId` na wierszu członka) ma pierwszeństwo; wymaga potwierdzenia, bez uzasadnienia.
+    - Automatyka tylko przy formalnej nieobecności członka: najpierw zastępca (minuty zastępstwa automatycznego w ustawieniach), potem osoba upoważniona (gdy `proxyAuto`). Logowanie, powrót i rozłączenie nie zmieniają reprezentacji.
+    - Jedno miejsce daje najwyżej jeden głos. Wyłączenie miejsca (członka z posiedzenia lub z głosowania) obowiązuje każdego reprezentanta.
+    - W chwili otwarcia migawka (`VoteRoster.seatRole`, `seatKind`, `seatOwnerUserId`) utrwala osobę głosującą i miejsce. Zmiana lub cofnięcie upoważnienia w toku działa od kolejnego głosowania (karta i oddanie głosu w bieżącym rozstrzyga migawka).
+    - Grupa i klub w wynikach pochodzą z miejsca. Panel rozróżnia skład, osoby na sali, reprezentowane miejsca, uprawnionych i połączone urządzenia.
+  - Prawa reprezentanta (`seatRestrictions`): domyślnie jak zastępowanej osoby, z możliwością ograniczenia: głosowanie (udział bez głosu), dyskusja, wnioski formalne, poprawki, materiały (tylko publiczne). Funkcje przewodniczącego, wiceprzewodniczącego, operatora i administratora nie przechodzą.
+  - API: `GET /api/meetings/[id]/seats` (przegląd miejsc i historia), `POST` z akcją `proxy` (dodanie lub zmiana, także nowa osoba z jednorazowo pokazanym hasłem), `revoke`, `active` (wybór reprezentanta, `null` = automatycznie), `restrictions`, `entity`. Trasa `PATCH /api/meeting-participants/[mpId]` z `seatHandover` działa dalej (zgodność).
+  - Historia: wpisy `SEAT_CHANGED` z czasem i operatorem; rzeczywista obecność każdej osoby zostaje (cofnięty upoważniony pozostaje w posiedzeniu bez prawa głosu).
+  - Raporty: w jawnych faktyczny głosujący z dopiskiem „w zastępstwie: X” albo „z upoważnienia: X” (PDF, CSV, protokół, statystyki, tablica). W tajnych bez dopisku. Plan sali: miejsce członka, jeśli reprezentant nie ma własnego.
+  - Kopiowanie posiedzenia nie przenosi uczestników, więc pomija jednorazowe upoważnienia. Odświeżenie składu z organu ich nie usuwa.
+  - Migracja: dawne `seatHandover = true` zamieniane w `scripts/post-migrate.ts` na ręczny wybór zastępcy (idempotentnie).
+  - Bez modułu: zapis zastępcy i upoważnień zwraca 403, zastępca i upoważniony nie przejmują głosu, skład się nie rozszerza. Odpięcie jest zawsze możliwe.
+  - Interfejs: rozwijany wiersz „Zastępstwa i upoważnienia” przy członku w składzie posiedzenia, kolumna „Zastępuje”, lista miejsc w panelu, karta organu, minuty zastępstwa automatycznego (pod kartą modułu).
+  - Ograniczenie: uczestnik nie zgłasza poprawek samodzielnie (rejestruje je operator), więc ograniczenie „poprawki” jest zapisywane i widoczne, ale nie blokuje żadnej akcji uczestnika.
 - **`elections`**
   - Serwer: seria `kind = ELECTION` i `/api/vote-series/[id]/next-round`.
   - Interfejs: „Wybory w turach…” przy zamkniętej liście kandydatów.

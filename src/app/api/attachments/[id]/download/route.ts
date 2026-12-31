@@ -33,7 +33,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     allowed = true;
   } else if (session?.user.id) {
     const mp = await getMeetingParticipant(session.user.id, attachment.meetingId);
-    allowed = !!mp && attachment.visibleToParticipants;
+    // Etap 3: zastępca lub upoważniony bez prawa do materiałów - tylko materiały publiczne.
+    allowed = !!mp && (mp.seatRestrictions?.includes("MATERIALS")
+      ? attachment.visibleToPublic && attachment.meeting.publicEnabled
+      : attachment.visibleToParticipants);
   } else {
     allowed = attachment.meeting.publicEnabled && attachment.visibleToPublic;
   }

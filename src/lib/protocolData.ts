@@ -66,7 +66,7 @@ export async function buildProtocolData(id: string) {
       (secret && vote.type !== "QUORUM" ? vote.secretMarkers.map((m) => m.userId) : vote.ballots.map((b) => b.userId))
         .filter((x): x is string => !!x),
     );
-    return classifyVotePeople({ voteId: vote.id, isQuorum: vote.type === "QUORUM", roster: vote.roster, participants: mtg.participants, votedUserIds });
+    return classifyVotePeople({ voteId: vote.id, secret: vote.visibility === "SECRET", isQuorum: vote.type === "QUORUM", roster: vote.roster, participants: mtg.participants, votedUserIds });
   }
 
   function namedResult(vote: MtgVote) {

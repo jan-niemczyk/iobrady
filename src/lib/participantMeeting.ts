@@ -17,7 +17,7 @@ export async function loadParticipantMeeting(userId: string, meetingId: string) 
       where: { id: meetingId },
       include: {
         agenda: { orderBy: { order: "asc" }, where: { hiddenFromDisplay: false } },
-        attachments: { where: { visibleToParticipants: true }, orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, sizeBytes: true, mimeType: true, agendaItemId: true } },
+        attachments: { where: mp.seatRestrictions.includes("MATERIALS") ? { visibleToPublic: true, meeting: { publicEnabled: true } } : { visibleToParticipants: true }, orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, sizeBytes: true, mimeType: true, agendaItemId: true } },
         votes: { where: { status: { in: ["CLOSED", "OPEN"] } }, orderBy: [{ number: "asc" }, { openedAt: "asc" }], select: { id: true, number: true, title: true, type: true, status: true, visibility: true, agendaItemId: true, closedAt: true, resultPassed: true, contextLabel: true } },
       },
     }),

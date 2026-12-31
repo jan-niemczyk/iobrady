@@ -14,6 +14,8 @@ const schema = z.object({
   validTo: dateish,
   /** Zastępca miejsca członka tej grupy (userId członka; null - bez zastępstwa). */
   deputyForUserId: z.string().max(64).nullable().optional(),
+  /** Reprezentowany podmiot miejsca (opcjonalny). */
+  representedEntity: z.string().trim().max(200).nullable().optional(),
 });
 
 async function load(id: string, memberId: string) {
@@ -35,6 +37,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; m
   const validTo = d.validTo === undefined ? m.validTo : d.validTo ? new Date(d.validTo) : null;
   if (validFrom && validTo && validTo < validFrom) return new NextResponse("Data końca członkostwa jest wcześniejsza niż początku.", { status: 400 });
   if (d.deputyForUserId && !(await isEnabled("deputies"))) return NextResponse.json({ error: "Funkcja „Zastępstwa i upoważnienia” jest wyłączona." }, { status: 403 });
+  if (d.deputyForUserId && !(await prisma.orgUnit.findUnique({ where: { id }, select: { allowDeputies: true } }))?.allowDeputies)
+    return NextResponse.json({ error: "Ten organ nie dopuszcza stałych zastępców." }, { status: 409 });
   if (d.deputyForUserId) {
     if (d.deputyForUserId === m.userId) return NextResponse.json({ error: "Osoba nie może zastępować samej siebie." }, { status: 400 });
     const [target, other, mine] = await Promise.all([
@@ -54,6 +58,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; m
         ...(d.functionName !== undefined ? { functionName: d.functionName || null } : {}),
         ...(d.defaultVotingRight !== undefined ? { defaultVotingRight: d.defaultVotingRight } : {}),
         ...(d.deputyForUserId !== undefined ? { deputyForUserId: d.deputyForUserId } : {}),
+        ...(d.representedEntity !== undefined ? { representedEntity: d.representedEntity || null } : {}),
         validFrom, validTo,
       },
     });

@@ -89,8 +89,11 @@ export async function GET(req: Request) {
         booth = {
           voteId: open.id,
           title: open.title,
-          canVote: active.hasVotingRight && !active.excludedFromVoteIds.includes(open.id) && active.attendance?.status === "PRESENT"
-            && (!(open.orgUnitIds.length > 0 || open.rosterBound) || !!(await prisma.voteRoster.findFirst({ where: { voteId: open.id, userId: session.user.id, hasVotingRight: true }, select: { id: true } }))),
+          canVote: await (async () => {
+            const bound = open.orgUnitIds.length > 0 || open.rosterBound;
+            const row = bound ? await prisma.voteRoster.findFirst({ where: { voteId: open.id, userId: session.user.id, hasVotingRight: true }, select: { seatRole: true } }) : null;
+            return (active.hasVotingRight || row?.seatRole === "ACTING") && !active.excludedFromVoteIds.includes(open.id) && active.attendance?.status === "PRESENT" && (!bound || !!row);
+          })(),
           granted: open.boothUserId === session.user.id && !alreadyVoted,
           voted: alreadyVoted,
           busy: !!open.boothUserId,
@@ -138,7 +141,7 @@ export async function GET(req: Request) {
   // radny będący uczestnikiem posiedzenia widzi pliki oznaczone jako widoczne dla uczestników.
   const currentItemAttachments = active.meeting.currentAgendaItemId
     ? await prisma.attachment.findMany({
-        where: { agendaItemId: { in: joint ? joint.items.map((i) => i.id) : [active.meeting.currentAgendaItemId] }, meetingId: active.meetingId, visibleToParticipants: true },
+        where: { agendaItemId: { in: joint ? joint.items.map((i) => i.id) : [active.meeting.currentAgendaItemId] }, meetingId: active.meetingId, ...(active.seatRestrictions?.includes("MATERIALS") ? { visibleToPublic: true, meeting: { publicEnabled: true } } : { visibleToParticipants: true }) },
         orderBy: { createdAt: "asc" },
         select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
       })

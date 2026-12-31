@@ -14,6 +14,11 @@ const patchSchema = z.object({
   active: z.boolean().optional(),
   /** Domyślny profil dyskusji posiedzeń grupy (rozdz. 9). */
   discussionProfileId: z.string().max(64).optional().nullable(),
+  /** Zasady miejsc organu (etap 3/8): stali zastępcy, upoważnienia, kto upoważnia, automatyka. */
+  allowDeputies: z.boolean().optional(),
+  allowProxies: z.boolean().optional(),
+  proxyGrantors: z.array(z.enum(["MEMBER", "DEPUTY", "ENTITY"])).min(1).max(3).optional(),
+  proxyAuto: z.boolean().optional(),
 });
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {

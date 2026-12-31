@@ -154,7 +154,8 @@ export interface MeetingClientState {
     candidateSort: string;
   };
   agenda: { id: string; order: number; number: string; title: string; status: AgendaItemStatus; isSubItem?: boolean; unnumbered?: boolean; manuallyCompleted?: boolean; hasRun?: boolean; discussionLeadId?: string | null; separateDiscussion?: boolean; resolutionDraftId?: string | null; draftNumber?: string | null; opinionCount?: number }[];
-  counts: { total: number; eligible: number; nonVoting: number; present: number; presentEligible: number; checkPresentEligible?: number | null };
+  counts: { total: number; eligible: number; nonVoting: number; present: number; presentEligible: number; checkPresentEligible?: number | null;
+    seats?: number; presentPeople?: number; representedSeats?: number; connected?: number; withSeats?: boolean };
   quorum: QuorumStatus;
   participants: {
     id: string;
@@ -167,7 +168,7 @@ export interface MeetingClientState {
     groupColor: string | null;
     attendance: AttendanceStatus | null;
     online?: boolean;
-    seat?: { role: "ACTING" | "REPLACED" | "IDLE"; partnerUserId: string; reason?: "HANDOVER" | "AUTO" } | null;
+    seat?: { role: "ACTING" | "REPLACED" | "IDLE"; partnerUserId: string; ownerUserId: string; kind: "MEMBER" | "DEPUTY" | "PROXY"; reason?: "MANUAL" | "AUTO" } | null;
     deputyForUserId?: string | null;
   }[];
   votes: VoteState[];
@@ -916,7 +917,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         <StatCell label="Uczestnicy" value={state.counts.eligible} sub="z prawem głosu" />
         {state.counts.checkPresentEligible != null
           ? <StatCell label="Obecni - trwa sprawdzenie" value={state.counts.checkPresentEligible} sub={`potwierdziło z ${state.counts.eligible} uprawnionych`} />
-          : <StatCell label="Obecni" value={state.counts.presentEligible} sub="z prawem głosu" />}
+          : <StatCell label="Obecni" value={state.counts.presentEligible}
+              sub={state.counts.withSeats ? `miejsc reprezentowanych - osób na sali: ${state.counts.presentPeople}` : "z prawem głosu"} />}
         <StatCell label="Online" value={state.participants.filter((p) => p.online).length} sub="połączeni" />
         <QuorumCell quorum={state.quorum} />
       </section>
@@ -3113,22 +3115,22 @@ function OnlineList({ participants }: { participants: { userId: string; name: st
 /** Rozdz. 4: miejsca członek-zastępca - kto teraz reprezentuje miejsce (stan łączności osobno). */
 function SeatsList({ participants }: { participants: MeetingClientState["participants"] }) {
   const byUser = new Map(participants.map((p) => [p.userId, p]));
-  const pairs = participants
-    .filter((d) => d.deputyForUserId && byUser.has(d.deputyForUserId) && d.seat)
-    .map((d) => ({ member: byUser.get(d.deputyForUserId!)!, deputy: d }));
-  if (!pairs.length) return null;
+  // Miejsca członków z przypiętym zastępcą lub upoważnionym (seat.ownerUserId z serwera).
+  const owners = [...new Set(participants.map((p) => p.seat?.ownerUserId).filter((x): x is string => !!x && byUser.has(x)))];
+  if (!owners.length) return null;
   const dot = (p: { online?: boolean }) => <span className={`d-inline-block rounded-circle ${p.online ? "bg-success" : "bg-secondary"}`} style={{ width: 6, height: 6 }} title={p.online ? "połączony" : "rozłączony"} />;
   return (
     <div className="mb-3 small">
-      <div className="text-body-secondary mb-1">Miejsca z zastępcami</div>
+      <div className="text-body-secondary mb-1">Miejsca z zastępcami i upoważnionymi</div>
       <div className="d-flex flex-wrap gap-1">
-        {pairs.map(({ member, deputy }) => {
-          const acting = deputy.seat?.role === "ACTING";
-          const rep = acting ? deputy : member;
+        {owners.map((ownerId) => {
+          const member = byUser.get(ownerId)!;
+          const actor = participants.find((p) => p.seat?.role === "ACTING" && p.seat.ownerUserId === ownerId);
+          const rep = actor ?? member;
           return (
-            <span key={deputy.userId} className="badge text-bg-light border fw-normal d-inline-flex align-items-center gap-1">
+            <span key={ownerId} className="badge text-bg-light border fw-normal d-inline-flex align-items-center gap-1">
               {member.name}: głosuje {dot(rep)} <strong className="fw-medium">{rep.name}</strong>
-              {acting && <span className="text-body-secondary">({deputy.seat?.reason === "AUTO" ? "zastępstwo automatyczne" : "głos przekazany"})</span>}
+              {actor && <span className="text-body-secondary">({actor.seat?.kind === "PROXY" ? "upoważniony" : "zastępca"}, {actor.seat?.reason === "AUTO" ? "automatycznie" : "wybór operatora"})</span>}
             </span>
           );
         })}

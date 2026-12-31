@@ -14,7 +14,11 @@ export async function GET() {
   const parts = await prisma.meetingParticipant.findMany({
     where: {
       userId,
-      hasVotingRight: true,
+      // Reprezentant cudzego miejsca z migawki otwarcia zachowuje kartę do końca tego głosowania (etap 3/8).
+      OR: [
+        { hasVotingRight: true },
+        { meeting: { votes: { some: { status: "OPEN", roster: { some: { userId, seatRole: "ACTING", hasVotingRight: true } } } } } },
+      ],
       excludedFromMeeting: false,
       meeting: { status: { in: [MeetingStatus.OPEN, MeetingStatus.IN_PROGRESS, MeetingStatus.PAUSED] } },
     },

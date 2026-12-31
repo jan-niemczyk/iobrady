@@ -1,3 +1,4 @@
+import { seatLabel } from "@/lib/seats";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { comparePl } from "@/lib/sortPl";
@@ -103,7 +104,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   /** Imię; zastępca głosujący z miejsca członka - z nazwiskiem członka. */
   const firstOf = (p: (typeof voters)[number]) => {
     const r = rosterRow.get(p.userId);
-    return r?.seatRole === "ACTING" && r.seatPartnerName ? `${p.user.firstName} (w zastępstwie: ${r.seatPartnerName})` : p.user.firstName;
+    const label = r?.seatRole === "ACTING" && !isSecret ? seatLabel(r.seatKind, r.seatPartnerName) : null;
+    return label ? `${p.user.firstName} (${label})` : p.user.firstName;
   };
   /** Status uczestnika bez oddanego głosu: obecny -> "ng.", nieobecny -> "nb." */
   const noVoteStatus = (p: (typeof voters)[number]) =>

@@ -66,6 +66,11 @@ export async function applyOrgUnitsToMeeting(tx: Tx, meetingId: string, orgUnitI
       taken.add(m.userId); taken.add(target);
     }
   }
+  // Reprezentowany podmiot miejsca z członkostwa (bez nadpisania ustalonego w posiedzeniu).
+  for (const u of units) for (const m of u.members) {
+    if (!m.representedEntity || !inMeeting.has(m.userId) || !memberActiveAt(m, at)) continue;
+    await tx.meetingParticipant.updateMany({ where: { meetingId, userId: m.userId, representedEntity: null }, data: { representedEntity: m.representedEntity } });
+  }
   // Przynależność i prawo głosu w każdej grupie (także osób, które już były w posiedzeniu).
   await syncParticipantUnits(tx, meetingId, units.map((u) => u.id));
   return { added: toAdd.length, skipped: voting.size - toAdd.length, linked };
@@ -81,7 +86,7 @@ export async function orgUnitDiff(meetingId: string) {
     select: {
       scheduledAt: true, status: true,
       orgUnits: { select: { orgUnit: { select: { id: true, name: true, members: { include: { user: { select: { id: true, firstName: true, lastName: true, active: true } } } } } } } },
-      participants: { select: { id: true, userId: true, hasVotingRight: true, isInvitedGuest: true, user: { select: { firstName: true, lastName: true } } } },
+      participants: { select: { id: true, userId: true, hasVotingRight: true, isInvitedGuest: true, proxySeatUserId: true, user: { select: { firstName: true, lastName: true } } } },
     },
   });
   if (!meeting) return null;
@@ -98,7 +103,8 @@ export async function orgUnitDiff(meetingId: string) {
   const assigned = new Set(meeting.participants.map((p) => p.userId));
   const missing = [...inGroups.values()].filter((g) => !assigned.has(g.userId));
   const extra = meeting.participants
-    .filter((p) => !inGroups.has(p.userId) && !p.isInvitedGuest)
+    // Upoważnieni na posiedzenie są poza stałym składem z założenia - nie są „nadmiarowi”.
+    .filter((p) => !inGroups.has(p.userId) && !p.isInvitedGuest && !p.proxySeatUserId)
     .map((p) => ({ participantId: p.id, userId: p.userId, name: `${p.user.lastName} ${p.user.firstName}` }));
   return { status: meeting.status, units: meeting.orgUnits.map((o) => ({ id: o.orgUnit.id, name: o.orgUnit.name })), missing, extra };
 }

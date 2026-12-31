@@ -23,6 +23,14 @@ async function main() {
   const seeded = await seedFeatures(prisma);
   if (seeded) console.log(`[migrate] Moduły: stan początkowy (${seeded === "upgrade" ? "aktualizacja - zachowane dotychczasowe funkcje" : "nowa instalacja - profil prosty"})`);
 
+  // Etap 3/8: przekazanie głosu zastępcy (seatHandover) -> ręczny wybór reprezentanta na wierszu członka.
+  const handovers = await prisma.meetingParticipant.findMany({ where: { seatHandover: true, deputyForUserId: { not: null } }, select: { id: true, meetingId: true, userId: true, deputyForUserId: true } });
+  for (const h of handovers) {
+    await prisma.meetingParticipant.updateMany({ where: { meetingId: h.meetingId, userId: h.deputyForUserId!, seatActiveUserId: null }, data: { seatActiveUserId: h.userId } });
+    await prisma.meetingParticipant.update({ where: { id: h.id }, data: { seatHandover: false } });
+  }
+  if (handovers.length) console.log(`[migrate] Przekazania głosu zastępcom przeniesione do wyboru reprezentanta: ${handovers.length}`);
+
   // SA-07
   const noToken = await prisma.meeting.findMany({ where: { displayToken: null }, select: { id: true } });
   for (const m of noToken) {

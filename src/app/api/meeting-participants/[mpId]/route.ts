@@ -1,3 +1,5 @@
+import { HttpError } from "@/lib/booth";
+import { setActive, validateDeputy } from "@/lib/seatAdmin";
 import { isEnabled } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -41,38 +43,34 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ mpId: string 
   // Przypisanie zastępcy i przekazanie głosu - moduł „deputies” (usunięcie przypisania zawsze).
   if (((data.deputyForUserId ?? null) !== null || data.seatHandover === true) && !(await isEnabled("deputies"))) return NextResponse.json({ error: "Funkcja „Zastępstwa i upoważnienia” jest wyłączona." }, { status: 403 });
 
-  // Miejsce członka i zastępcy: jedna para na miejsce, bez łańcuchów; gość nie zastępuje.
+  // Miejsce członka i zastępcy: wspólna walidacja (bez łańcuchów, cykli i dwóch zastępców; organ dopuszcza).
   if (data.deputyForUserId !== undefined && data.deputyForUserId !== null) {
-    const target = data.deputyForUserId;
-    if (target === mp.userId) return NextResponse.json({ error: "Osoba nie może zastępować samej siebie." }, { status: 400 });
-    const [member, otherDeputy, mineDeputy] = await Promise.all([
-      prisma.meetingParticipant.findUnique({ where: { meetingId_userId: { meetingId: mp.meetingId, userId: target } }, select: { deputyForUserId: true, isInvitedGuest: true } }),
-      prisma.meetingParticipant.findFirst({ where: { meetingId: mp.meetingId, deputyForUserId: target, NOT: { id: mpId } }, select: { id: true } }),
-      prisma.meetingParticipant.findFirst({ where: { meetingId: mp.meetingId, deputyForUserId: mp.userId }, select: { id: true } }),
-    ]);
-    if (!member || member.isInvitedGuest) return NextResponse.json({ error: "Zastępować można członka tego posiedzenia." }, { status: 400 });
-    if (member.deputyForUserId) return NextResponse.json({ error: "Wskazana osoba sama jest zastępcą." }, { status: 409 });
-    if (otherDeputy) return NextResponse.json({ error: "To miejsce ma już zastępcę." }, { status: 409 });
-    if (mineDeputy) return NextResponse.json({ error: "Ta osoba ma własnego zastępcę." }, { status: 409 });
-    if (mp.isInvitedGuest) return NextResponse.json({ error: "Gość nie może być zastępcą." }, { status: 400 });
+    try { await validateDeputy(mp.meetingId, mpId, data.deputyForUserId); }
+    catch (e) { if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status }); throw e; }
   }
-  if (data.deputyForUserId === null) data.seatHandover = false;
-  if (data.seatHandover === true) {
-    const deputyFor = data.deputyForUserId !== undefined ? data.deputyForUserId : mp.deputyForUserId;
-    if (!deputyFor) return NextResponse.json({ error: "Ta osoba nie jest zastępcą." }, { status: 400 });
-    const hasRight = data.hasVotingRight ?? mp.hasVotingRight;
-    const excluded = data.excludedFromMeeting ?? mp.excludedFromMeeting;
-    if (!hasRight || excluded) return NextResponse.json({ error: "Zastępca bez prawa głosu w tym posiedzeniu nie może przejąć głosu." }, { status: 409 });
-  }
-
+  // Zgodność wsteczna: seatHandover na wierszu zastępcy = ręczny wybór reprezentanta miejsca.
+  const handover = data.seatHandover;
+  delete data.seatHandover;
+  const deputyFor = data.deputyForUserId !== undefined ? data.deputyForUserId : mp.deputyForUserId;
+  if (handover === true && !deputyFor) return NextResponse.json({ error: "Ta osoba nie jest zastępcą." }, { status: 400 });
   await prisma.meetingParticipant.update({ where: { id: mpId }, data });
+  // Usunięcie zastępcy kasuje ręczny wybór wskazujący na niego.
+  if (data.deputyForUserId !== undefined && mp.deputyForUserId && mp.deputyForUserId !== data.deputyForUserId)
+    await prisma.meetingParticipant.updateMany({ where: { meetingId: mp.meetingId, userId: mp.deputyForUserId, seatActiveUserId: mp.userId }, data: { seatActiveUserId: null } });
+  if (handover !== undefined && deputyFor) {
+    const owner = await prisma.meetingParticipant.findUnique({ where: { meetingId_userId: { meetingId: mp.meetingId, userId: deputyFor } }, select: { seatActiveUserId: true } });
+    if (handover || owner?.seatActiveUserId === mp.userId) {
+      try { await setActive(mp.meetingId, deputyFor, handover ? mp.userId : null, session.user.id); }
+      catch (e) { if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status }); throw e; }
+    }
+  }
 
-  const seatChange = data.deputyForUserId !== undefined || data.seatHandover !== undefined;
+  const seatChange = data.deputyForUserId !== undefined || handover !== undefined;
   const openVote = seatChange ? await prisma.vote.findFirst({ where: { meetingId: mp.meetingId, status: "OPEN" }, select: { id: true } }) : null;
   await audit({
     action: "PARTICIPANT_RIGHT_CHANGED",
-    description: data.seatHandover === true ? "Przekazano głos z miejsca członka zastępcy"
-      : data.seatHandover === false && mp.seatHandover ? "Przywrócono głos z miejsca członkowi"
+    description: handover === true ? "Przekazano głos z miejsca członka zastępcy"
+      : handover === false ? "Przywrócono głos z miejsca członkowi"
       : data.deputyForUserId !== undefined ? (data.deputyForUserId ? "Przypisano zastępcę miejsca" : "Usunięto zastępcę miejsca")
       : `Zmieniono uprawnienia uczestnika`,
     meetingId: mp.meetingId, userId: session.user.id,

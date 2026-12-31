@@ -1,3 +1,4 @@
+import { seatLabel } from "@/lib/seats";
 /**
  * Klasyfikacja osób w jednym głosowaniu - wspólna dla protokołu i raportu głosowania.
  *
@@ -33,6 +34,8 @@ interface RosterRow {
   /** Rozdz. 4: zastępca głosujący z miejsca członka (ACTING) - w raporcie z nazwiskiem członka. */
   seatRole?: string | null;
   seatPartnerName?: string | null;
+  /** Etap 3: DEPUTY albo PROXY (zastępstwo albo upoważnienie). */
+  seatKind?: string | null;
 }
 
 interface ParticipantRow {
@@ -47,12 +50,14 @@ interface ParticipantRow {
 export function classifyVotePeople(input: {
   voteId: string;
   isQuorum: boolean;
+  /** Tajne: bez informacji o reprezentacji miejsca (etap 3/8). */
+  secret?: boolean;
   roster: RosterRow[];
   participants: ParticipantRow[];
   /** Kto oddał głos: jawne - karty, tajne - anonimowe znaczniki. */
   votedUserIds: Set<string>;
 }): VotePerson[] {
-  const { voteId, isQuorum, roster, participants, votedUserIds } = input;
+  const { voteId, isQuorum, roster, participants, votedUserIds, secret } = input;
   const byUser = new Map(participants.map((p) => [p.userId, p]));
   const clubOf = (p: ParticipantRow) => p.user.group ? (p.user.group.shortName ?? p.user.group.name) : null;
   const voted = (userId: string | null) => !!userId && votedUserIds.has(userId);
@@ -70,7 +75,8 @@ export function classifyVotePeople(input: {
       const excluded = r.excludedFromVote === true
         || (!r.hasVotingRight && !!mp && mp.hasVotingRight && mp.excludedFromVoteIds.includes(voteId));
       if (!r.hasVotingRight && !excluded) continue; // bez prawa głosu - poza składem głosującym
-      const firstName = r.seatRole === "ACTING" && r.seatPartnerName ? `${r.firstName} (w zastępstwie: ${r.seatPartnerName})` : r.firstName;
+      const label = r.seatRole === "ACTING" && !secret ? seatLabel(r.seatKind, r.seatPartnerName) : null;
+      const firstName = label ? `${r.firstName} (${label})` : r.firstName;
       const base = { userId: r.userId, lastName: r.lastName, firstName, club: r.clubShort ?? null };
       if (excluded) { out.push({ ...base, category: "EXCLUDED_VOTE" }); continue; }
       const present = isQuorum
