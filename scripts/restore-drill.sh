@@ -11,20 +11,24 @@ set -eu
 DIR="${1:-${BACKUP_DIR:-$HOME/iobrady-backups}}"
 DIR=$(cd "$DIR" && pwd)
 STAMP="${2:-$(ls "$DIR"/iobrady-db-*.sql.gz.enc 2>/dev/null | sed 's/.*iobrady-db-\(.*\)\.sql\.gz\.enc$/\1/' | sort | tail -n 1)}"
-[ -n "$STAMP" ] || { echo "Brak kopii w $DIR" >&2; exit 1; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+MT_ROOT="$ROOT"; . "$ROOT/scripts/lib-maintenance.sh"
+[ -n "$STAMP" ] || { echo "Brak kopii w $DIR" >&2; record_run RESTORE_DRILL false "brak kopii do sprawdzenia"; exit 1; }
 echo "Próba odtworzenia kopii $STAMP z $DIR"
 
 if [ -n "${DRILL_DATABASE_URL:-}" ]; then
   PSQL="psql -v ON_ERROR_STOP=1 -q $DRILL_DATABASE_URL"
   cleanup() { :; }
+  trap 'st=$?; cleanup; [ "$st" = 0 ] || [ "$MT_RECORDED" = 1 ] || record_run RESTORE_DRILL false "próba przerwana (kod $st)"' EXIT
+  trap 'exit 130' INT TERM
 else
   C="iobrady-restore-drill-$$"
   PW=$(openssl rand -hex 16)
   docker run -d --rm --name "$C" --network none -e POSTGRES_USER=drill -e POSTGRES_PASSWORD="$PW" \
     -e POSTGRES_DB=drill postgres:16-alpine > /dev/null
   cleanup() { docker rm -f "$C" > /dev/null 2>&1 || true; }
-  trap cleanup EXIT INT TERM
+  trap 'st=$?; cleanup; [ "$st" = 0 ] || [ "$MT_RECORDED" = 1 ] || record_run RESTORE_DRILL false "próba przerwana (kod $st)"' EXIT
+  trap 'exit 130' INT TERM
   i=0; until docker exec "$C" pg_isready -U drill -d drill > /dev/null 2>&1; do
     i=$((i+1)); [ $i -lt 60 ] || { echo "Kontener PostgreSQL nie wystartował" >&2; exit 1; }; sleep 1
   done
@@ -45,5 +49,6 @@ done
 LIST="${TMPDIR:-/tmp}/iobrady-drill-files-$$.txt"
 echo "  pliki w archiwum: $(grep -vc '/$' "$LIST" 2>/dev/null || echo 0)"
 rm -f "$LIST"
-if [ "$fails" = 0 ]; then echo "PRÓBA ODTWORZENIA: OK ($STAMP)"; else echo "PRÓBA ODTWORZENIA: BŁĄD ($STAMP)" >&2; fi
+if [ "$fails" = 0 ]; then echo "PRÓBA ODTWORZENIA: OK ($STAMP)"; record_run RESTORE_DRILL true "$STAMP"
+else echo "PRÓBA ODTWORZENIA: BŁĄD ($STAMP)" >&2; record_run RESTORE_DRILL false "kopia $STAMP: niepełne dane po odtworzeniu"; fi
 exit $fails

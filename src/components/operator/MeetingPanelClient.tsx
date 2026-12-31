@@ -16,6 +16,7 @@ import { DiscussionClockPanel } from "@/components/operator/DiscussionClockPanel
 import { AttendanceCheckPanel } from "@/components/operator/AttendanceCheckPanel";
 import { CardHeader } from "@/components/operator/ui";
 import { ChairMessagesCard } from "@/components/operator/ChairMessagesCard";
+import { ReadinessCard } from "@/components/operator/ReadinessCard";
 import { AgendaMemosModal } from "@/components/operator/AgendaMemosModal";
 import { OpinionFromVoteModal } from "@/components/operator/OpinionFromVoteModal";
 import { VotesReportModal } from "@/components/operator/VotesReportModal";
@@ -128,6 +129,9 @@ export interface MeetingClientState {
   locationInflected?: string | null;
   /** Adres instalacji z konfiguracji (link widoku publicznego); null - bieżąca domena. */
   publicOrigin?: string | null;
+  /** Rozdz. 21: próba posiedzenia i posiedzenie, z którego ją utworzono. */
+  isRehearsal?: boolean;
+  rehearsalOfId?: string | null;
   openedAt: string | null;
   attendanceMode: AttendanceMode;
   attendanceOpen: boolean;
@@ -583,12 +587,6 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
       },
     },
     {
-      key: "Escape",
-      enabled: !!resultsModal,
-      description: "Zamknij komunikat wyników (ukryj z prezentacji, powrót do AUTO)",
-      action: () => { act(`/api/meetings/${state.id}/display`, { displayPinnedVoteId: null, displayMode: "AUTO" }, undefined, "PATCH"); setResultsModal(null); },
-    },
-    {
       key: "a",
       enabled: !pending && !resultsModal,
       description: "Prezentacja: powrót do trybu automatycznego",
@@ -933,6 +931,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             <span>Posiedzenie nr <span className="mono">{state.number}</span> - godz. {formatTime(state.scheduledAt)}</span>
             {live && <span className="badge badge-live">Na żywo</span>}
             <span className="badge text-bg-light border">{MEETING_STATUS_LABEL[state.status]}</span>
+            {state.isRehearsal && <span className="badge text-bg-warning">Próba</span>}
+            {state.isRehearsal && state.rehearsalOfId && <a className="small" href={`/meetings/${state.rehearsalOfId}`}>posiedzenie właściwe</a>}
           </div>
           <h1>{state.name}</h1>
         </div>
@@ -958,15 +958,33 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   }}
                 >Nowy link ekranu (unieważnij stary)</button>
               </li>
-              <li><h6 className="dropdown-header">Widok publiczny</h6></li>
-              {state.settings.publicEnabled ? (
+              {!state.isRehearsal && <li><h6 className="dropdown-header">Widok publiczny</h6></li>}
+              {state.isRehearsal ? null : state.settings.publicEnabled ? (
                 <>
                   <li><a className="dropdown-item" href={`/public/${state.id}`} target="_blank" rel="noopener noreferrer">Otwórz widok publiczny</a></li>
                   <li><button type="button" className="dropdown-item" onClick={() => copyPublicLink(state.id, state.publicOrigin)}>Kopiuj link</button></li>
                 </>
               ) : <li><span className="dropdown-item-text small text-body-secondary">Posiedzenie nieopublikowane</span></li>}
               <li><hr className="dropdown-divider" /></li>
-              {on("notices") && <li><a className="dropdown-item" href={`/meetings/${state.id}/notices`}>Utwórz zawiadomienie</a></li>}
+              {on("notices") && !state.isRehearsal && <li><a className="dropdown-item" href={`/meetings/${state.id}/notices`}>Utwórz zawiadomienie</a></li>}
+              {!state.isRehearsal && (
+                <li>
+                  <button type="button" className="dropdown-item" disabled={pending}
+                    onClick={async () => {
+                      if (!(await ask({
+                        title: "Utworzyć próbę posiedzenia?",
+                        message: "Powstanie kopia z porządkiem, materiałami, przygotowanymi głosowaniami, składem i planem sali. Próba nie trafia do rejestrów, zestawień obecności, kalendarza ani widoku publicznego.",
+                        confirmLabel: "Utwórz próbę",
+                      }))) return;
+                      try {
+                        const r = await fetch(`/api/meetings/${state.id}/rehearsal`, { method: "POST" });
+                        if (!r.ok) { await notifyFailure(r); return; }
+                        const { id } = await r.json();
+                        window.location.href = `/meetings/${id}`;
+                      } catch (e) { await notifyFailure(e); }
+                    }}>Utwórz próbę posiedzenia</button>
+                </li>
+              )}
               {on("roomPlan") && <li><a className="dropdown-item" href={`/meetings/${state.id}/seating`}>Sala i rozmieszczenie</a></li>}
               <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => setEditingMeeting(true)}>Edytuj dane posiedzenia</button></li>
               {(state.status === "OPEN" || state.status === "IN_PROGRESS" || state.status === "PAUSED" || state.status === "CLOSED") && (
@@ -1122,7 +1140,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
           ? <StatCell label="Obecni - trwa sprawdzenie" value={state.counts.checkPresentEligible} sub={`potwierdziło z ${state.counts.eligible} uprawnionych`} />
           : <StatCell label="Obecni" value={state.counts.presentEligible}
               sub={state.counts.withSeats ? `miejsc reprezentowanych - osób na sali: ${state.counts.presentPeople}` : "z prawem głosu"} />}
-        <StatCell label="Online" value={state.participants.filter((p) => p.online).length} sub="połączeni" />
+        {/* Rozdz. 21: brak połączenia nie zmienia obecności - pokazywany osobno. */}
+        <StatCell label="Online" value={state.participants.filter((p) => p.online).length}
+          sub={(() => { const n = state.participants.filter((p) => p.attendance === "PRESENT" && !p.online).length; return n ? `połączeni; obecni bez połączenia: ${n}` : "połączeni"; })()} />
         <QuorumCell quorum={state.quorum} />
       </section>
       <OnlineList participants={state.participants} />
@@ -1523,6 +1543,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             onUpdate={refetch}
           />
 
+          {state.status !== "CLOSED" && state.status !== "ARCHIVED" && state.status !== "CANCELLED" && <ReadinessCard meetingId={state.id} />}
+
           <AttendanceCheckPanel
             meetingId={state.id}
             activeCheckId={state.activeAttendanceCheckId ?? null}
@@ -1595,7 +1617,6 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         <Modal
           title="Wynik głosowania"
           onClose={closeResults}
-          closeOnEscape={false}
           headerExtra={<span className="small text-body-secondary">nr {resultsModal.number ?? "-"}</span>}
           footer={<>
             <button
@@ -1898,6 +1919,7 @@ function PreparationView({
           „+ Głosowanie” przy punkcie, a hurtowo (seryjnie) w planerze poniżej.
         </span>
       </div>
+      <ReadinessCard meetingId={meetingId} />
       <AgendaEditorClient
         embedded
         meetingId={meetingId}

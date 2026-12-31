@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { isRehearsal } from "@/lib/rehearsal";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
@@ -48,6 +49,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   else if ((data.number ?? item.number).trim() === "")
     return new NextResponse("Podaj numer punktu albo zaznacz „bez numeru”.", { status: 400 });
 
+  if (data.resolutionDraftId && (await isRehearsal(item.meetingId)))
+    return new NextResponse("W próbie posiedzenia punkt nie jest wiązany z projektem uchwały.", { status: 400 });
   if (data.resolutionDraftId && !(await prisma.resolutionDraft.findUnique({ where: { id: data.resolutionDraftId }, select: { id: true } })))
     return new NextResponse("Nie znaleziono projektu uchwały.", { status: 400 });
   if (data.discussionProfileId && !(await prisma.discussionProfile.findUnique({ where: { id: data.discussionProfileId }, select: { id: true } })))

@@ -1,8 +1,13 @@
 # Zakres rozwoju - plan na czas po etapach 1-8
 
-Stan realizacji (30.12.2026): wykonane rozdz. 2-13, 15-20 (z 23.1 i 25) oraz rozdz. 4.
+Stan realizacji (31.12.2026): wykonane rozdz. 2-13, 15-21 (z 23.1 i 25) oraz rozdz. 4.
+Rozdz. 21: próba posiedzenia (menu „Więcej” w panelu posiedzenia; kopia składu, porządku, materiałów,
+głosowań i planu sali, bez projektów uchwał, rejestrów, widoku publicznego, zawiadomień, kalendarza
+i zestawień obecności), karta „Gotowość” w panelu, stan kopii zapasowych w Ustawieniach
+(karta „Bezpieczeństwo”; zapis ze scripts/backup.sh i scripts/restore-drill.sh), obecni bez połączenia
+w panelu operatora.
 Do podjęcia po zakończeniu serii briefów „Etap 1/8 ... 8/8” (briefy rozstrzygają kolizje w swoim zakresie):
-- etap 5 planu: rozdz. 21 (próba posiedzenia, diagnostyka, utrzymanie), rozdz. 23 (dostępność i wygoda pracy),
+- etap 5 planu: rozdz. 23 (dostępność i wygoda pracy),
 - etap 6 planu: rozdz. 14 (opcjonalne zgłaszanie projektów), rozdz. 22 (nagrania i odnośniki), rozdz. 24 (głosowania obiegowe, wagi głosów),
 - rozdz. 24A (posiedzenie jednorazowe - osobna instancja wydarzeniowa).
 Przed podjęciem sprawdź, co z tych rozdziałów zrealizowały już etapy 1-8 (zob. docs/MODULY.md).

@@ -90,7 +90,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
           await tx.resolutionDraft.update({ where: { id }, data: { finalVoteId: null, status: "PENDING" } });
           await log("odłączono głosowanie końcowe");
         } else {
-          const v = await tx.vote.findUnique({ where: { id: p.finalVoteId }, select: { status: true, resultPassed: true, number: true } });
+          const v = await tx.vote.findUnique({ where: { id: p.finalVoteId }, select: { status: true, resultPassed: true, number: true, meeting: { select: { isRehearsal: true } } } });
+          if (v?.meeting.isRehearsal) throw new HttpError(409, "Próba posiedzenia nie zmienia rejestrów projektów i uchwał.");
           if (!v || v.status !== "CLOSED" || v.resultPassed == null) throw new HttpError(409, "Głosowanie końcowe musi być zamknięte i rozstrzygnięte.");
           await tx.resolutionDraft.update({ where: { id }, data: { finalVoteId: p.finalVoteId, status: v.resultPassed ? "ADOPTED" : "REJECTED" } });
           await log(`głosowanie końcowe nr ${v.number}: ${v.resultPassed ? "przyjęty" : "odrzucony"}`);

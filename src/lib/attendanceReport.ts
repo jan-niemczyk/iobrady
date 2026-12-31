@@ -291,6 +291,7 @@ export async function attendanceSummary(f: SummaryFilters): Promise<AttendanceSu
   const units = f.orgUnitIds?.length ? await prisma.orgUnit.findMany({ where: { id: { in: f.orgUnitIds } }, include: { members: true } }) : [];
   const meetings = await prisma.meeting.findMany({
     where: {
+      isRehearsal: false,
       status: { in: statuses as never },
       scheduledAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) },
       ...(f.meetingType ? { meetingType: f.meetingType } : {}),

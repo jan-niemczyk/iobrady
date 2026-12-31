@@ -48,6 +48,8 @@ export default async function MeetingPanelPage({ params }: { params: Promise<{ i
     scheduledAt: meeting.scheduledAt.toISOString(),
     location: meeting.location ?? null,
     publicOrigin: configuredOrigin(),
+    isRehearsal: meeting.isRehearsal,
+    rehearsalOfId: meeting.rehearsalOfId,
     openedAt: meeting.openedAt?.toISOString() ?? null,
     attendanceMode: meeting.attendanceMode,
     attendanceOpen: meeting.attendanceOpen,

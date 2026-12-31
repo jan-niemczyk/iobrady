@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ArchivePage() {
   const meetings = await prisma.meeting.findMany({
-    where: { status: { in: [MeetingStatus.CLOSED, MeetingStatus.ARCHIVED, MeetingStatus.CANCELLED] } },
+    where: { status: { in: [MeetingStatus.CLOSED, MeetingStatus.ARCHIVED, MeetingStatus.CANCELLED] }, isRehearsal: false },
     include: { _count: { select: { participants: true, votes: true } } },
     orderBy: { closedAt: "desc" },
     take: 200,

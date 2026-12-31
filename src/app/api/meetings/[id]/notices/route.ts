@@ -30,8 +30,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   const parsed = schema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return validationError(parsed.error);
-  const meeting = await prisma.meeting.findUnique({ where: { id }, select: { id: true, number: true } });
+  const meeting = await prisma.meeting.findUnique({ where: { id }, select: { id: true, number: true, isRehearsal: true } });
   if (!meeting) return new NextResponse("Nie znaleziono posiedzenia", { status: 404 });
+  if (meeting.isRehearsal) return new NextResponse("Do próby posiedzenia nie wysyła się zawiadomień.", { status: 409 });
   const tpl = parsed.data.templateId
     ? await prisma.noticeTemplate.findUnique({ where: { id: parsed.data.templateId } })
     : await defaultTemplateFor(id);

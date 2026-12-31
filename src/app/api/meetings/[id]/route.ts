@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { isRehearsal } from "@/lib/rehearsal";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { publishToMeeting } from "@/lib/events";
@@ -66,7 +67,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (parsed.data.speakerDefaultRegular !== undefined) data.speakerDefaultRegular = parsed.data.speakerDefaultRegular;
   if (parsed.data.speakerDefaultAdVocem !== undefined) data.speakerDefaultAdVocem = parsed.data.speakerDefaultAdVocem;
   if (parsed.data.speakerDefaultFormalMotion !== undefined) data.speakerDefaultFormalMotion = parsed.data.speakerDefaultFormalMotion;
-  if (parsed.data.publicEnabled !== undefined) data.publicEnabled = parsed.data.publicEnabled;
+  if (parsed.data.publicEnabled !== undefined) {
+    if (parsed.data.publicEnabled && (await isRehearsal(id))) return new NextResponse("Próba posiedzenia nie ma widoku publicznego.", { status: 409 });
+    data.publicEnabled = parsed.data.publicEnabled;
+  }
   if (parsed.data.autoCloseVotes !== undefined) data.autoCloseVotes = parsed.data.autoCloseVotes;
   if (parsed.data.discussionProfileId !== undefined) {
     if (parsed.data.discussionProfileId && !(await prisma.discussionProfile.findUnique({ where: { id: parsed.data.discussionProfileId }, select: { id: true } })))

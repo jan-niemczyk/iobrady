@@ -215,7 +215,7 @@ export async function applySettings(tx: Prisma.TransactionClient, meetingId: str
 export async function copySources() {
   const [templates, meetings] = await Promise.all([
     prisma.proceedingTemplate.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, agenda: true, orgUnitIds: true } }),
-    prisma.meeting.findMany({ orderBy: { scheduledAt: "desc" }, take: 60, select: { id: true, number: true, name: true, scheduledAt: true, _count: { select: { agenda: true } } } }),
+    prisma.meeting.findMany({ where: { isRehearsal: false }, orderBy: { scheduledAt: "desc" }, take: 60, select: { id: true, number: true, name: true, scheduledAt: true, _count: { select: { agenda: true } } } }),
   ]);
   return {
     templates: templates.map((t) => ({ id: t.id, name: t.name, items: Array.isArray(t.agenda) ? t.agenda.length : 0 })),

@@ -23,7 +23,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
       const d = await tx.resolutionDraft.findUnique({ where: { id } });
       if (!d) throw new HttpError(404, "Nie znaleziono projektu.");
       if (d.status !== "ADOPTED" || !d.finalVoteId) throw new HttpError(409, "Uchwałę tworzy się z projektu przyjętego w głosowaniu końcowym.");
-      const vote = await tx.vote.findUnique({ where: { id: d.finalVoteId }, select: { id: true, closedAt: true, meeting: { select: { id: true, number: true } } } });
+      const vote = await tx.vote.findUnique({ where: { id: d.finalVoteId }, select: { id: true, closedAt: true, meeting: { select: { id: true, number: true, isRehearsal: true } } } });
+      if (vote?.meeting.isRehearsal) throw new HttpError(409, "Próba posiedzenia nie zmienia rejestrów projektów i uchwał.");
       if (!vote?.closedAt) throw new HttpError(409, "Głosowanie końcowe nie jest zamknięte.");
       const scope = await scopeFor(tx, "RESOLUTION", d.orgUnitId, vote.closedAt);
       const organ = await organName(tx, d.orgUnitId);

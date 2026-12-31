@@ -73,6 +73,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     nameInflected: meeting.nameInflected ?? null,
     locationInflected: meeting.locationInflected ?? null,
     publicOrigin: configuredOrigin(),
+    isRehearsal: meeting.isRehearsal,
+    rehearsalOfId: meeting.rehearsalOfId,
     openedAt: meeting.openedAt?.toISOString() ?? null,
     attendanceMode: meeting.attendanceMode,
     attendanceOpen: meeting.attendanceOpen,

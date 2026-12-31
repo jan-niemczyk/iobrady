@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { isRehearsal } from "@/lib/rehearsal";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
@@ -36,6 +37,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!parsed.success) return validationError(parsed.error);
 
   const d = parsed.data;
+  // Próba posiedzenia: punkt bez powiązania z projektem uchwały (rejestry bez zmian).
+  if (d.resolutionDraftId && (await isRehearsal(meetingId))) d.resolutionDraftId = null;
 
   const last = await prisma.agendaItem.findFirst({
     where: { meetingId },

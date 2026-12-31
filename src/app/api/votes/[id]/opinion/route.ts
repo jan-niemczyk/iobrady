@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assertNotRehearsal } from "@/lib/rehearsal";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -55,6 +56,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const p = parsed.data;
     const v = await prisma.vote.findUnique({ where: { id }, select: { status: true, closedAt: true, number: true, meetingId: true } });
     if (!v || v.status !== "CLOSED" || !v.closedAt) throw new HttpError(409, "Opinią może być wyłącznie wynik zamkniętego głosowania.");
+    await assertNotRehearsal(v.meetingId);
     const d = await prisma.resolutionDraft.findUnique({ where: { id: p.draftId }, select: { number: true } });
     if (!d) throw new HttpError(404, "Nie znaleziono projektu.");
     if (p.targetAgendaItemId) {

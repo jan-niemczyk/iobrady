@@ -33,7 +33,7 @@ export async function feedMeetings(user: { id: string; role: string }, scope: Fe
   } else if (scope === "MINE") and.push({ participants: { some: { userId: user.id } } });
   if (scope === "ORG_UNIT") and.push(orgUnitId ? { orgUnits: { some: { orgUnitId } } } : { id: "__none__" });
   return prisma.meeting.findMany({
-    where: { AND: and },
+    where: { AND: [...and, { isRehearsal: false }] },
     select: { id: true, number: true, name: true, scheduledAt: true, location: true, status: true, updatedAt: true },
     orderBy: { scheduledAt: "asc" },
     take: 1000,

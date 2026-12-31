@@ -2,6 +2,7 @@ import { getFeatures, pendingDisables } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { SettingsForm } from "@/components/operator/SettingsForm";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
+import { MaintenanceStatus } from "@/components/operator/MaintenanceStatus";
 import { PageContainer, PageHeader } from "@/components/operator/ui";
 
 export const dynamic = "force-dynamic";
@@ -87,14 +88,15 @@ export default async function SettingsPage() {
         smtpUser: s.smtpUser,
         smtpPasswordSet: !!s.smtpPassword,
         smtpFrom: s.smtpFrom,
-      }} securityExtra={
-        <section className="card">
+      }} securityExtra={<>
+        <MaintenanceStatus />
+        <section className="card mt-4">
           <div className="card-header"><h2 className="card-title-text">Zmiana hasła</h2></div>
           <div className="card-body">
             <ChangePasswordForm />
           </div>
         </section>
-      } />
+      </>} />
     </PageContainer>
   );
 }

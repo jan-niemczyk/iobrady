@@ -11,9 +11,12 @@
 # Użycie na serwerze (katalog z docker-compose.yml):   ./scripts/backup.sh [katalog_docelowy]
 # Zmienne do testów lokalnych: DB_DUMP_CMD, FILES_TAR_CMD (polecenia zapisujące na stdout).
 set -eu
+MT_ROOT=$(cd "$(dirname "$0")/.." && pwd); . "$MT_ROOT/scripts/lib-maintenance.sh"
+# Każde zakończenie z błędem trafia do stanu kopii w Ustawieniach (fail() zapisuje własny opis).
+trap 'st=$?; [ "$st" = 0 ] || [ "$MT_RECORDED" = 1 ] || record_run BACKUP false "kopia przerwana (kod $st)"' EXIT
 OUT="${1:-${BACKUP_DIR:-$HOME/iobrady-backups}}"
 KEY="${BACKUP_KEY_FILE:-$HOME/iobrady-backup.key}"
-[ -r "$KEY" ] || { echo "Brak pliku klucza kopii: $KEY (utwórz: openssl rand -base64 48 > $KEY && chmod 600 $KEY)" >&2; exit 1; }
+[ -r "$KEY" ] || { echo "Brak pliku klucza kopii: $KEY (utwórz: openssl rand -base64 48 > $KEY && chmod 600 $KEY)" >&2; record_run BACKUP false "brak pliku klucza kopii"; exit 1; }
 mkdir -p "$OUT"; chmod 700 "$OUT"
 OUT=$(cd "$OUT" && pwd); KEY=$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY")
 STAMP=$(date +%F-%H%M%S)
@@ -37,8 +40,9 @@ MK=$(mac_key)
 # polecenia - błąd pg_dump/tar byłby przesłonięty sukcesem szyfrowania. Statusy etapów trafiają do
 # plików, kopia powstaje w katalogu tymczasowym i jest publikowana dopiero po sprawdzeniu.
 T=$(mktemp -d "$OUT/.niedokonczona-$STAMP.XXXXXX")
-trap 'rm -rf "$T"' EXIT INT TERM
-fail() { echo "BŁĄD KOPII: $*" >&2; exit 1; }
+trap 'st=$?; rm -rf "$T"; [ "$st" = 0 ] || [ "$MT_RECORDED" = 1 ] || record_run BACKUP false "kopia przerwana (kod $st)"' EXIT
+trap 'exit 130' INT TERM
+fail() { echo "BŁĄD KOPII: $*" >&2; record_run BACKUP false "$*"; exit 1; }
 
 # $1 - polecenie źródłowe, $2 - plik wynikowy; tworzy zaszyfrowany plik albo kończy skrypt błędem.
 backup_part() {
@@ -74,4 +78,5 @@ mv "$T/files.enc" "$OUT/iobrady-files-$STAMP.tar.gz.enc"
   done; } > "$T/mac" || fail "podpis HMAC nieudany"
 mv "$T/mac" "$OUT/iobrady-$STAMP.mac"
 chmod 600 "$OUT"/iobrady-*-"$STAMP".* "$OUT/iobrady-$STAMP.sha256" "$OUT/iobrady-$STAMP.mac"
+record_run BACKUP true "$STAMP"
 echo "Kopia: $OUT/iobrady-db-$STAMP.sql.gz.enc, $OUT/iobrady-files-$STAMP.tar.gz.enc (+ .sha256, .mac)"

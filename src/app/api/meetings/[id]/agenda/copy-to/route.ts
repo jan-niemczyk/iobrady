@@ -24,7 +24,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const d = parsed.data;
     const src = await prisma.meeting.findUnique({ where: { id }, select: { number: true } });
     if (!src) throw new HttpError(404, "Nie znaleziono posiedzenia.");
-    const targets = await prisma.meeting.findMany({ where: { id: { in: d.targets.filter((t) => t !== id) } }, select: { id: true, number: true, status: true } });
+    const targets = await prisma.meeting.findMany({ where: { id: { in: d.targets.filter((t) => t !== id) }, isRehearsal: false }, select: { id: true, number: true, status: true } });
     if (!targets.length) throw new HttpError(400, "Wskaż posiedzenie docelowe.");
     const closed = targets.find((t) => t.status === "CLOSED" || t.status === "ARCHIVED" || t.status === "CANCELLED");
     if (closed) throw new HttpError(409, `Posiedzenie ${closed.number} jest zamknięte.`);

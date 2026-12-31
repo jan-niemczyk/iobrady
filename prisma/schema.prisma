@@ -248,6 +248,7 @@ enum AuditAction {
   MEETING_TEMPLATE_CHANGED // szablon przebiegu posiedzenia: utworzenie, zmiana, usunięcie
   AGENDA_CHANGED // operacje zbiorcze, zdjęcie z porządku, zatwierdzenie nowej kolejności
   MEETING_COPIED // przeniesienie porządku, materiałów, ustawień lub głosowań z szablonu albo posiedzenia
+  MEETING_REHEARSAL_CREATED // rozdz. 21: próba posiedzenia (kopia poza rejestrami i zestawieniami)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -564,6 +565,12 @@ model Meeting {
    * głosowań - operator włącza świadomie per posiedzenie (domyślnie wyłączony).
    */
   publicEnabled Boolean @default(false)
+
+  /// Rozdz. 21: próba posiedzenia - kopia do sprawdzenia urządzeń, kart, ekranu i transmisji.
+  /// Poza numeracją uchwał, rejestrami, zestawieniami obecności, kalendarzem i widokiem publicznym.
+  isRehearsal   Boolean @default(false)
+  /// Posiedzenie, z którego utworzono próbę.
+  rehearsalOfId String?
 
   // stan w trakcie posiedzenia
   currentAgendaItemId String?     @unique
@@ -1442,6 +1449,18 @@ model Message {
 // ─────────────────────────────────────────────────────────────────
 //  AUDIT LOG (sekcja 20)
 // ─────────────────────────────────────────────────────────────────
+
+/// Rozdz. 21: przebiegi utrzymaniowe zgłaszane przez skrypty serwera (kopia zapasowa, próba odtworzenia).
+model MaintenanceRun {
+  id        String   @id @default(cuid())
+  /// BACKUP albo RESTORE_DRILL.
+  kind      String
+  ok        Boolean
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+}
 
 model AuditLog {
   id          String      @id @default(cuid())

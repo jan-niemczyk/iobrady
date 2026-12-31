@@ -205,8 +205,19 @@ lub pulpitu - kreatora nie da się uruchomić drugi raz.
    scp root@ADRES-IP-SERWERA:/root/iobrady-backup.key .
    ```
 
-Kopie leżą na tym samym serwerze. Aby chroniły przed awarią serwera, regularnie kopiuj katalog
-`~/iobrady-backups` w inne miejsce (np. `scp -r` lub `rsync` na inny komputer).
+5. Kopia poza serwerem. Kopie leżą na tym samym serwerze - przed awarią serwera chroni dopiero
+   kopia w innym miejscu. Przykład: codziennie o 4:00 `rsync` na inny serwer (dostęp kluczem SSH,
+   konto `kopie` na serwerze `kopie.twoja-domena.pl`):
+
+   ```bash
+   (crontab -l 2>/dev/null; echo "0 4 * * * rsync -a --delete-after \$HOME/iobrady-backups/ kopie@kopie.twoja-domena.pl:iobrady-backups/ >> \$HOME/iobrady-backup.log 2>&1") | crontab -
+   ```
+
+   Kopie są zaszyfrowane - serwer docelowy nie potrzebuje klucza. Klucz trzymaj osobno (punkt 4).
+
+**Sprawdzenie w aplikacji:** Ustawienia, karta „Bezpieczeństwo”, sekcja „Kopie zapasowe” - data
+ostatniej udanej kopii i próby odtworzenia oraz ostatni błąd. Brak udanej kopii w ciągu doby albo
+próby odtworzenia w ciągu miesiąca jest oznaczony na czerwono.
 
 Skrypt aktualizacji (część B) wykonuje kopię automatycznie przed każdą aktualizacją.
 

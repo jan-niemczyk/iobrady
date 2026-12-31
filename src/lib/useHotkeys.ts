@@ -18,7 +18,9 @@ export interface Hotkey {
  *  - skróty NIE działają, gdy fokus jest w polu tekstowym / textarea / select / contentEditable
  *    (żeby nie kolidowały z pisaniem),
  *  - dopasowanie klawisza jest niewrażliwe na wielkość liter,
- *  - modyfikatory Ctrl/Meta/Alt są ignorowane (skróty aplikacji nie przechwytują skrótów przeglądarki).
+ *  - modyfikatory Ctrl/Meta/Alt są ignorowane (skróty aplikacji nie przechwytują skrótów przeglądarki),
+ *  - przy otwartym oknie modalnym (pytanie, potwierdzenie, formularz) skróty panelu nie działają,
+ *    a przytrzymany klawisz nie powtarza czynności (rozdz. 23).
  */
 export function useHotkeys(hotkeys: Hotkey[], deps: unknown[] = []) {
   useEffect(() => {
@@ -31,6 +33,8 @@ export function useHotkeys(hotkeys: Hotkey[], deps: unknown[] = []) {
       }
       // Nie kolidujemy ze skrótami przeglądarki/systemu.
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.repeat || e.isComposing) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
 
       for (const h of hotkeys) {
         if (h.enabled === false) continue;
