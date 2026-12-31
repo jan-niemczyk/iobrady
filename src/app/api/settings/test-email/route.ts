@@ -1,13 +1,14 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { sendMail } from "@/lib/mail";
+import { isEmailAddress } from "@/lib/login";
 import { NextResponse } from "next/server";
 
 /** POST /api/settings/test-email - wysyła testowy e-mail na adres bieżącego operatora. */
 export async function POST() {
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
-  if (!session.user.email) return new NextResponse("Brak adresu e-mail na koncie", { status: 400 });
+  if (!isEmailAddress(session.user.email)) return new NextResponse("Login tego konta nie jest adresem e-mail - test wysyłki niemożliwy.", { status: 400 });
 
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
   try {

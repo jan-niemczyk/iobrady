@@ -3,12 +3,18 @@ import { audit } from "@/lib/audit";
 import nodemailer from "nodemailer";
 import { decryptSecret } from "@/lib/secretBox";
 import { safeErrorText } from "@/lib/logSafe";
+import { isEmailAddress } from "@/lib/login";
 
 /** Kontekst szyfrowania hasła SMTP w bazie (lib/secretBox). */
 export const SMTP_PASSWORD_CONTEXT = "settings.smtpPassword";
 
 export class MailNotConfiguredError extends Error {
   constructor() { super("Skonfiguruj SMTP w Ustawieniach, zanim wyślesz e-mail."); }
+}
+
+/** Żaden odbiorca nie ma adresu e-mail (login konta bez „@”). */
+export class NoEmailAddressError extends Error {
+  constructor() { super("Brak adresu e-mail - login konta nie jest adresem e-mail."); }
 }
 
 /**
@@ -26,7 +32,9 @@ export async function sendMail(params: {
   attachments?: { filename: string; content: Buffer; contentType: string }[];
 }) {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
-  const recipients = Array.isArray(params.to) ? params.to : [params.to];
+  // Loginy niebędące adresami e-mail są pomijane (lib/login).
+  const recipients = (Array.isArray(params.to) ? params.to : [params.to]).filter(isEmailAddress);
+  if (recipients.length === 0) throw new NoEmailAddressError();
 
   if (!settings?.smtpHost) {
     await logEmail({ ...params, recipients, success: false, error: "SMTP nieskonfigurowane" });

@@ -12,6 +12,7 @@ import { noticeValues } from "@/lib/notices";
 import { logoFilePath } from "@/lib/noticeDocx";
 import { buildNoticePdf } from "@/lib/noticePdf";
 import { sendMail } from "@/lib/mail";
+import { isEmailAddress } from "@/lib/login";
 import { noticeEmail } from "@/lib/mailTemplates";
 import { appOrigin, validationError } from "@/lib/http";
 import { safeErrorText } from "@/lib/logSafe";
@@ -44,7 +45,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!settings?.smtpHost) throw new HttpError(400, "Skonfiguruj SMTP w Ustawieniach, zanim wyślesz e-mail.");
 
     const all = normalizeRecipients(n.recipients).filter((r) => !d.keys || d.keys.includes(r.key));
-    const targets = all.filter((r) => r.email);
+    const targets = all.filter((r) => isEmailAddress(r.email));
     if (!targets.length) throw new HttpError(400, "Żaden z wybranych adresatów nie ma adresu e-mail.");
     const content = normalizeContent(n.content);
     const agenda = normalizeAgenda(n.agenda);

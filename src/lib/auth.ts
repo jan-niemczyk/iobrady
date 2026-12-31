@@ -66,7 +66,8 @@ class TotpInvalid extends CredentialsSignin {
 }
 
 const credentialsSchema = z.object({
-  email: z.string().max(254).email(),
+  // Login: adres e-mail albo nazwa bez „@” (lib/login).
+  email: z.string().trim().min(1).max(254),
   // H-03: bcrypt i tak bierze pierwsze 72 bajty - dłuższe hasło nie ma sensu, a obciąża serwer.
   password: z.string().min(1).max(200),
   code: z.string().max(20).optional(),
@@ -80,7 +81,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Credentials({
       name: "Email i hasło",
       credentials: {
-        email: { label: "E-mail", type: "email" },
+        email: { label: "Login", type: "text" },
         password: { label: "Hasło", type: "password" },
       },
       async authorize(raw, request) {

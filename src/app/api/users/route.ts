@@ -1,17 +1,18 @@
 import { auth } from "@/lib/auth";
+import { loginSchema } from "@/lib/login";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { Role } from "@prisma/client";
 import { randomPassword } from "@/lib/randomPassword";
-import { sendMail, MailNotConfiguredError } from "@/lib/mail";
+import { sendMail, MailNotConfiguredError, NoEmailAddressError } from "@/lib/mail";
 import { welcomeEmail } from "@/lib/mailTemplates";
 import { appOrigin, validationError } from "@/lib/http";
 import { audit } from "@/lib/audit";
 
 const schema = z.object({
-  email: z.string().max(254).email().toLowerCase(),
+  email: loginSchema,
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   functionTitle: z.string().max(120).nullable().optional(),
@@ -91,7 +92,7 @@ export async function POST(req: Request) {
       });
       await sendMail({ to: u.email, subject, html, kind: "welcome", sentByUserId: session.user.id });
     } catch (e) {
-      emailError = e instanceof MailNotConfiguredError ? e.message : "Nie udało się wysłać e-maila powitalnego.";
+      emailError = e instanceof MailNotConfiguredError || e instanceof NoEmailAddressError ? e.message : "Nie udało się wysłać e-maila powitalnego.";
     }
   }
 

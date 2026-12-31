@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { loginSchema } from "@/lib/login";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
@@ -24,7 +25,7 @@ import { safeErrorText } from "@/lib/logSafe";
 const rowSchema = z.object({
   firstName: z.string().max(100).min(1),
   lastName: z.string().max(100).min(1),
-  email: z.string().max(254).email(),
+  email: loginSchema,
   // Rola konta: OPERATOR / PARTICIPANT. Przewodniczący to funkcja w posiedzeniu (BR-5) - nie rola konta.
   role: z.string().max(40).optional(),
   groupName: z.string().max(200).optional(),

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { loginSchema } from "@/lib/login";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
@@ -29,7 +30,7 @@ const schema = z.discriminatedUnion("action", [
     memberUserId: z.string().max(64),
     person: z.union([
       z.object({ userId: z.string().max(64) }),
-      z.object({ firstName: z.string().trim().min(1).max(100), lastName: z.string().trim().min(1).max(100), email: z.string().max(254).email().toLowerCase() }),
+      z.object({ firstName: z.string().trim().min(1).max(100), lastName: z.string().trim().min(1).max(100), email: loginSchema }),
     ]),
     replacesUserId: z.string().max(64).nullable().optional(),
     grantorKind: z.enum(GRANTOR_KINDS),

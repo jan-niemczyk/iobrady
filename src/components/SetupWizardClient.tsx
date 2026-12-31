@@ -105,8 +105,8 @@ export function SetupWizardClient() {
           </div>
 
           <div>
-            <label className="label">E-mail (login operatora)</label>
-            <input type="email" className="input" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <label className="label">Login operatora (lub e-mail)</label>
+            <input type="text" autoCapitalize="none" spellCheck={false} className="input" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

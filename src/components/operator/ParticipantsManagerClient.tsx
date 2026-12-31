@@ -207,7 +207,7 @@ export function ParticipantsManagerClient({
                       />
                     </th>
                     <th>Imię i nazwisko</th>
-                    <th className="d-none d-md-table-cell">E-mail</th>
+                    <th className="d-none d-md-table-cell">Login</th>
                     <th className="d-none d-sm-table-cell">Rola</th>
                     <th>Klub</th>
                     <th className="text-center d-none d-sm-table-cell">Aktywne</th>
@@ -456,13 +456,13 @@ function ImportCsvModal({
     const idx = {
       firstName: headers.findIndex((h) => h.includes("imie") || h.includes("imię") || h === "firstname" || h === "imie"),
       lastName: headers.findIndex((h) => h.includes("nazwisko") || h === "lastname"),
-      email: headers.findIndex((h) => h.includes("email") || h.includes("e-mail") || h === "mail"),
+      email: headers.findIndex((h) => h.includes("email") || h.includes("e-mail") || h === "mail" || h === "login"),
       role: headers.findIndex((h) => h === "rola" || h === "role"),
       groupName: headers.findIndex((h) => h === "klub" || h === "grupa" || h.includes("group")),
       groupShort: headers.findIndex((h) => h.includes("skrot") || h.includes("skrót") || h === "short"),
     };
     if (idx.firstName < 0 || idx.lastName < 0 || idx.email < 0) {
-      throw new Error("Wymagane nagłówki: imię, nazwisko, email (pierwszy wiersz to nagłówki)");
+      throw new Error("Wymagane nagłówki: imię, nazwisko, login lub email (pierwszy wiersz to nagłówki)");
     }
     const rows = [];
     for (const line of lines.slice(1)) {
@@ -705,8 +705,8 @@ function UserModal({ user, groups, onClose, onSave, onDelete, pending }: {
           <input id="um-last" className="form-control" required value={lastName} onChange={(e) => setLastName(e.target.value)} />
         </div>
         <div className="col-12">
-          <label className="form-label" htmlFor="um-email">E-mail (login)</label>
-          <input id="um-email" type="email" className="form-control" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label className="form-label" htmlFor="um-email">Login lub e-mail</label>
+          <input id="um-email" type="text" autoCapitalize="none" spellCheck={false} className="form-control" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div className="col-12">
           <label className="form-label" htmlFor="um-func">Funkcja domyślna <span className="fw-normal text-body-secondary">(gdy grupa posiedzenia nie określa funkcji)</span></label>

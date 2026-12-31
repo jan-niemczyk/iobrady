@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { loginSchema } from "@/lib/login";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -9,7 +10,7 @@ import { refreshUserSessionsCache, revokeUserSessions } from "@/lib/sessions";
 import { validationError } from "@/lib/http";
 
 const patchSchema = z.object({
-  email: z.string().max(254).email().toLowerCase().optional(),
+  email: loginSchema.optional(),
   firstName: z.string().min(1).max(100).optional(),
   lastName: z.string().min(1).max(100).optional(),
   functionTitle: z.string().max(120).nullable().optional(),

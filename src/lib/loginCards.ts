@@ -1,5 +1,5 @@
 // Generator PDF z odcinkami logowania dla uczestników.
-// Każdy odcinek: imię i nazwisko, login (e-mail), hasło, adres strony logowania i kod QR (adres).
+// Każdy odcinek: imię i nazwisko, login, hasło, adres strony logowania i kod QR (adres).
 // Uwaga: hasła da się wydrukować tylko w momencie ich nadania/zresetowania (system trzyma hash).
 
 import QRCode from "qrcode";
@@ -47,7 +47,7 @@ export async function downloadLoginCards(cards: LoginCard[], loginUrl: string, f
         {
           stack: [
             { text: c.name, fontSize: FS + 3, bold: true, margin: [0, 0, 0, 4] },
-            { text: `Login (e-mail): ${c.email}`, fontSize: FS, margin: [0, 0, 0, 2] },
+            { text: `Login: ${c.email}`, fontSize: FS, margin: [0, 0, 0, 2] },
             { text: `Hasło: ${c.password}`, fontSize: FS, bold: true, margin: [0, 0, 0, 2] },
             { text: `Strona logowania: ${loginUrl}`, fontSize: FS - 1, color: "#000000", margin: [0, 2, 0, 0] },
             { text: "Zeskanuj kod QR, aby otworzyć stronę logowania.", fontSize: FS - 2, color: "#000000", margin: [0, 4, 0, 0] },

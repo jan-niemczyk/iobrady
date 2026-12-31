@@ -69,18 +69,19 @@ export default function LoginForm() {
 
             <form onSubmit={onSubmit}>
               <div className="mb-3">
-                <label className="form-label" htmlFor="email">Adres e-mail</label>
+                <label className="form-label" htmlFor="email">Login lub adres e-mail</label>
                 <input
                   id="email"
-                  type="email"
-                  autoComplete="email"
-                  inputMode="email"
+                  type="text"
+                  autoComplete="username"
                   autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   value={email}
                   onChange={(e) => { setEmail(e.target.value); setNeedCode(false); setCode(""); if (error) setError(null); }}
                   className={`form-control form-control-lg fs-6${error ? " is-invalid" : ""}`}
-                  placeholder="np. anna.kowalska@miasto.pl"
+                  placeholder="np. akowalska albo anna.kowalska@miasto.pl"
                   aria-describedby={error ? "login-error" : undefined}
                 />
               </div>

@@ -173,7 +173,7 @@ export function SeatPanel({ meetingId, memberUserId, available, onChanged }: {
             <div className="row g-2">
               <div className="col-sm-4"><input className="form-control form-control-sm" required placeholder="Imię" aria-label="Imię" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></div>
               <div className="col-sm-4"><input className="form-control form-control-sm" required placeholder="Nazwisko" aria-label="Nazwisko" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></div>
-              <div className="col-sm-4"><input className="form-control form-control-sm" required type="email" placeholder="E-mail" aria-label="E-mail" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+              <div className="col-sm-4"><input className="form-control form-control-sm" required type="text" autoCapitalize="none" placeholder="Login lub e-mail" aria-label="Login lub e-mail" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
             </div>
           )}
           <div className="row g-2">

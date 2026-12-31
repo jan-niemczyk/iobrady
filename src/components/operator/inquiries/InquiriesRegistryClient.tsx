@@ -305,7 +305,7 @@ function Responders() {
         <div className="row g-2 align-items-end mb-3">
           <div className="col-6 col-md-2"><label className="form-label" htmlFor="rp-fn">Imię</label><input id="rp-fn" className="form-control" value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} /></div>
           <div className="col-6 col-md-3"><label className="form-label" htmlFor="rp-ln">Nazwisko</label><input id="rp-ln" className="form-control" value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></div>
-          <div className="col-12 col-md-3"><label className="form-label" htmlFor="rp-em">E-mail (login)</label><input id="rp-em" type="email" className="form-control" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+          <div className="col-12 col-md-3"><label className="form-label" htmlFor="rp-em">Login lub e-mail</label><input id="rp-em" type="text" autoCapitalize="none" className="form-control" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
           <div className="col-12 col-md-2"><label className="form-label" htmlFor="rp-fu">Stanowisko / jednostka</label><input id="rp-fu" className="form-control" value={f.functionTitle} onChange={(e) => setF({ ...f, functionTitle: e.target.value })} /></div>
           <div className="col-12 col-md-2"><button type="button" className="btn btn-primary w-100" onClick={create}>Utwórz konto</button></div>
         </div>

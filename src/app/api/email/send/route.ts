@@ -2,6 +2,7 @@ import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MailNotConfiguredError, sendMail } from "@/lib/mail";
+import { isEmailAddress } from "@/lib/login";
 import { meetingAdHocEmail } from "@/lib/mailTemplates";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -30,6 +31,8 @@ export async function POST(req: Request) {
     prisma.user.findMany({ where: { id: { in: d.userIds } }, select: { email: true } }),
   ]);
   if (users.length === 0) return new NextResponse("Brak odbiorców", { status: 400 });
+  const withAddress = users.filter((u) => isEmailAddress(u.email));
+  if (withAddress.length === 0) return new NextResponse("Wybrane osoby nie mają adresu e-mail.", { status: 400 });
 
   const { subject, html } = meetingAdHocEmail({
     orgName: settings?.organizationName ?? "iOBRADY",
@@ -37,12 +40,12 @@ export async function POST(req: Request) {
   });
 
   try {
-    await sendMail({ to: users.map((u) => u.email), subject, html, kind: "custom", sentByUserId: session.user.id });
+    await sendMail({ to: withAddress.map((u) => u.email), subject, html, kind: "custom", sentByUserId: session.user.id });
   } catch (e) {
     // Szczegóły błędu SMTP tylko w logu i EmailLog (diagnostyka: Ustawienia -> test e-mail).
     console.error(`[mail] ${safeErrorText(e)}`);
     return new NextResponse(e instanceof MailNotConfiguredError ? e.message : "Nie udało się wysłać wiadomości. Sprawdź konfigurację SMTP (Ustawienia - test e-mail).", { status: 400 });
   }
 
-  return NextResponse.json({ ok: true, count: users.length });
+  return NextResponse.json({ ok: true, count: withAddress.length, skipped: users.length - withAddress.length });
 }

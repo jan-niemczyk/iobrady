@@ -31,7 +31,7 @@ export function welcomeEmail(opts: { orgName: string; firstName: string; lastNam
       <p>Dzień dobry ${esc(opts.firstName)} ${esc(opts.lastName)},</p>
       <p>Utworzono dla Pani/Pana konto w systemie iOBRADY. Dane logowania:</p>
       <p><b>Adres logowania:</b> <a href="${safeHref(opts.loginUrl)}">${esc(opts.loginUrl)}</a><br/>
-      <b>Login (e-mail):</b> ${esc(opts.email)}<br/>
+      <b>Login:</b> ${esc(opts.email)}<br/>
       <b>Hasło:</b> ${esc(opts.password)}</p>
       <p>Przy pierwszym logowaniu system poprosi o ustawienie własnego hasła.</p>
     `),
@@ -45,7 +45,7 @@ export function passwordResetEmail(opts: { orgName: string; firstName: string; l
       <p>Dzień dobry ${esc(opts.firstName)} ${esc(opts.lastName)},</p>
       <p>Hasło do konta zostało zresetowane. Nowe dane logowania:</p>
       <p><b>Adres logowania:</b> <a href="${safeHref(opts.loginUrl)}">${esc(opts.loginUrl)}</a><br/>
-      <b>Login (e-mail):</b> ${esc(opts.email)}<br/>
+      <b>Login:</b> ${esc(opts.email)}<br/>
       <b>Nowe hasło:</b> ${esc(opts.password)}</p>
     `),
   };

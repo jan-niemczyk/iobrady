@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { sendMail } from "@/lib/mail";
+import { isEmailAddress } from "@/lib/login";
 import { notificationsEmail } from "@/lib/mailTemplates";
 import { safeErrorText } from "@/lib/logSafe";
 import { isEnabled } from "@/lib/features";
@@ -59,6 +60,11 @@ export async function processNotificationMail(origin: string): Promise<{ sent: n
   let sent = 0;
   for (const list of byUser.values()) {
     const ids = list.map((n) => n.id);
+    // Konto z loginem bez adresu e-mail: powiadomienia tylko w aplikacji.
+    if (!isEmailAddress(list[0].user.email)) {
+      await prisma.notification.updateMany({ where: { id: { in: ids } }, data: { emailSkipped: true } });
+      continue;
+    }
     // Zajęcie przed wysyłką - druga instancja tych samych nie wyśle.
     const claimed = await prisma.notification.updateMany({ where: { id: { in: ids }, emailedAt: null }, data: { emailedAt: now } });
     if (claimed.count !== ids.length) continue;
