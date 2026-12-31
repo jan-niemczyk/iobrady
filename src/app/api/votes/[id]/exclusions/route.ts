@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { HttpError, lockVoteRow } from "@/lib/booth";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
@@ -41,13 +42,22 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!mp || mp.meetingId !== vote.meetingId)
     return new NextResponse("Uczestnik spoza posiedzenia", { status: 400 });
 
-  const list = new Set(mp.excludedFromVoteIds);
-  if (parsed.data.excluded) list.add(voteId); else list.delete(voteId);
-
-  await prisma.meetingParticipant.update({
-    where: { id: mp.id },
-    data: { excludedFromVoteIds: Array.from(list) },
-  });
+  // Pod blokadą wiersza głosowania (ta sama co otwarcie): wyłączenie albo wchodzi do migawki
+  // otwarcia, albo jest odrzucone, gdy głosowanie zostało właśnie otwarte.
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockVoteRow(tx, voteId);
+      const cur = await tx.vote.findUnique({ where: { id: voteId }, select: { status: true } });
+      if (!cur || (cur.status !== "DRAFT" && cur.status !== "READY")) throw new HttpError(409, "Wyłączenia można zmieniać tylko przed otwarciem głosowania");
+      const fresh = await tx.meetingParticipant.findUnique({ where: { id: mp.id }, select: { excludedFromVoteIds: true } });
+      const list = new Set(fresh?.excludedFromVoteIds ?? []);
+      if (parsed.data.excluded) list.add(voteId); else list.delete(voteId);
+      await tx.meetingParticipant.update({ where: { id: mp.id }, data: { excludedFromVoteIds: Array.from(list) } });
+    });
+  } catch (e) {
+    if (e instanceof HttpError) return new NextResponse(e.message, { status: e.status });
+    throw e;
+  }
 
   await audit({
     action: "PARTICIPANT_EXCLUDED",

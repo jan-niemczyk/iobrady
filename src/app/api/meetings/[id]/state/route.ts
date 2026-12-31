@@ -1,3 +1,4 @@
+import { voteFigures } from "@/lib/voteFigures";
 import { getFeatures } from "@/lib/features";
 import { ensureDisplayToken } from "@/lib/displayAccess";
 import { currentSeats } from "@/lib/seatsServer";
@@ -183,7 +184,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       resultCastCount: v.resultCastCount,
       // Liczba oddanych głosów NA ŻYWO (dla trwających): tajne = markery, jawne/kworum = balloty.
       liveCastCount: v.visibility === "SECRET" ? v._count.secretMarkers : v._count.ballots,
-      resultPassed: v.resultPassed, resultYes: v.resultYes, resultNo: v.resultNo, resultAbstain: v.resultAbstain,
+      resultPassed: v.resultPassed, resultQuorumMet: v.resultQuorumMet, resultArithmetic: v.resultArithmetic,
+      autoCloseAt: v.status === "OPEN" ? v.autoCloseAt?.toISOString() ?? null : null,
+      figures: v.status === "CLOSED" ? voteFigures(v) : null,
+      resultYes: v.resultYes, resultNo: v.resultNo, resultAbstain: v.resultAbstain,
       options: v.options.map(o => ({ id: o.id, order: o.order, label: o.label, resultCount: o.resultCount, positionNumber: o.positionNumber, packageYes: o.resultYes, packageNo: o.resultNo, packageAbstain: o.resultAbstain })),
     })),
     messages: meeting.messages.map(m => ({

@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { VoteType, VoteVisibility, MajorityKind, MajorityBase, VoteStatus } from "@prisma/client";
 import { validationError } from "@/lib/http";
-import { openVoteNow } from "@/lib/openVote";
+import { openVotesNow } from "@/lib/openVote";
 import { VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
 import { randomUUID } from "node:crypto";
 
@@ -166,14 +166,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   let number: number | null = null;
   if (d.openImmediately) {
-    for (const vote of created) {
-      const r = await openVoteNow(vote.id, session.user.id);
-      if (!r.ok) {
-        publishToMeeting(meetingId, { type: "meeting.updated" });
-        return new NextResponse(`Głosowanie utworzono, ale nie otwarto: ${r.message}`, { status: r.status });
-      }
-      number ??= r.number;
+    // Wszystkie utworzone głosowania (także osobne komisje) otwiera jedna transakcja.
+    const r = await openVotesNow(created.map((v) => v.id), session.user.id);
+    if (!r.ok) {
+      publishToMeeting(meetingId, { type: "meeting.updated" });
+      return new NextResponse(`Głosowanie utworzono, ale nie otwarto: ${r.message}`, { status: r.status });
     }
+    number = r.number;
   } else {
     publishToMeeting(meetingId, { type: "meeting.updated" });
   }

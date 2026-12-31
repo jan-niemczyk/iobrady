@@ -77,6 +77,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       }, 25_000);
 
       const unsubscribe = subscribeMeeting(id, (data: object) => {
+        // Odliczanie automatycznego zamknięcia widzi obsługa, nie uczestnicy.
+        if (session.user.role === "PARTICIPANT" && (data as { type?: string }).type === "vote.autoclose") return;
         stillAllowed().then((ok) => (ok ? send(data) : cleanup())).catch(() => {});
       });
 

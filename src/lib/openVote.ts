@@ -1,6 +1,7 @@
 import { voteFeatureError } from "@/lib/voteFeatures";
 import { planSnapshotFor } from "@/lib/roomPlanServer";
 import { prisma } from "@/lib/db";
+import { evaluateQuorum } from "@/lib/quorum";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { comparePl } from "@/lib/sortPl";
@@ -11,183 +12,230 @@ import { checkVoteScope, hasRightInScope, inScope, scopeLabelOf, votingUnitsInSc
 import { resolveSeats } from "@/lib/seats";
 import { seatRules } from "@/lib/seatsServer";
 
-export type OpenVoteResult = { ok: true; number: number | null } | { ok: false; status: number; message: string };
+export type OpenVoteResult = { ok: true; number: number | null; numbers: (number | null)[] } | { ok: false; status: number; message: string };
+
+/** Jedno głosowanie: otwarcie przez openVotesNow (ta sama transakcja i blokady co partia). */
+export async function openVoteNow(id: string, userId: string): Promise<OpenVoteResult> {
+  return openVotesNow([id], userId);
+}
+
+const MEETING_STATUS_ERROR = "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu (odroczone: po rozpoczęciu kolejnej części).";
 
 /**
- * Jedyna ścieżka otwarcia głosowania (także "Utwórz i otwórz"): migawka składu i obecności,
- * numer, wyzerowanie liczników - wszystko pod blokadą wiersza posiedzenia (BR-3).
+ * Jedyna ścieżka otwarcia głosowania (przycisk „Otwórz”, „Utwórz i otwórz”, partia komisji).
+ * Wszystkie głosowania z listy otwiera JEDNA transakcja pod blokadą wiersza posiedzenia i wierszy
+ * głosowań: wspólny moment otwarcia, migawka składu i obecności czytana pod blokadą, numery bez
+ * duplikatów. Błąd dowolnego głosowania wycofuje całość (żadne nie zostaje otwarte). Zdarzenia SSE
+ * wysyłane są dopiero po zatwierdzeniu transakcji.
  */
-export async function openVoteNow(id: string, userId: string): Promise<OpenVoteResult> {
-  const vote = await prisma.vote.findUnique({ where: { id }, include: { meeting: true } });
-  if (!vote) return { ok: false, status: 404, message: "Not found" };
+export async function openVotesNow(ids: string[], userId: string): Promise<OpenVoteResult> {
+  if (ids.length === 0) return { ok: false, status: 400, message: "Brak głosowań do otwarcia." };
+  const votes = await prisma.vote.findMany({ where: { id: { in: ids } }, include: { meeting: true } });
+  if (votes.length !== ids.length) return { ok: false, status: 404, message: "Not found" };
+  const byId = new Map(votes.map((v) => [v.id, v]));
+  const ordered = ids.map((id) => byId.get(id)!);
+  const meetingId = ordered[0].meetingId;
+  if (ordered.some((v) => v.meetingId !== meetingId)) return { ok: false, status: 400, message: "Głosowania z różnych posiedzeń." };
+  const multi = ordered.length > 1;
+  const prefix = (v: (typeof ordered)[number]) => (multi ? `${v.scopeLabel ?? v.title}: ` : "");
 
-  if (vote.status !== VoteStatus.READY && vote.status !== VoteStatus.DRAFT)
-    return { ok: false, status: 400, message: `Nie można otworzyć - głosowanie w statusie ${vote.status}` };
-  if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(vote.meeting.status))
-    return { ok: false, status: 400, message: "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu (odroczone: po rozpoczęciu kolejnej części)." };
+  // Szybkie kontrole przed transakcją (komunikat dla operatora); rozstrzygające - pod blokadą niżej.
+  for (const vote of ordered) {
+    if (vote.status === VoteStatus.OPEN) return { ok: false, status: 409, message: `${prefix(vote)}Głosowanie jest już otwarte.` };
+    if (vote.status !== VoteStatus.READY && vote.status !== VoteStatus.DRAFT)
+      return { ok: false, status: 400, message: `${prefix(vote)}Nie można otworzyć - głosowanie w statusie ${vote.status}` };
+    if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(vote.meeting.status))
+      return { ok: false, status: 400, message: MEETING_STATUS_ERROR };
+    // Funkcje wyłączone w ustawieniach (np. pakiet skopiowany z innego posiedzenia): bez otwarcia.
+    const featureError = await voteFeatureError(vote);
+    if (featureError) return { ok: false, status: 403, message: `${prefix(vote)}${featureError}` };
+    // Kontrola konfiguracji (zakres grup, uprawnieni): błąd blokuje otwarcie (rozdz. 3).
+    const check = await checkVoteScope(vote.id);
+    const blocking = check?.issues.find((i) => i.level === "error");
+    if (blocking) return { ok: false, status: 409, message: `${multi ? `${check?.scopeLabel ?? vote.title}: ` : ""}${blocking.text}` };
+  }
+  const rules = await seatRules(meetingId);
+  const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { openVoteWithoutQuorum: true, autoCloseDelaySec: true } });
 
-  // Funkcje wyłączone w ustawieniach (np. pakiet skopiowany z innego posiedzenia): bez otwarcia.
-  const featureError = await voteFeatureError(vote);
-  if (featureError) return { ok: false, status: 403, message: featureError };
-
-  // Kontrola konfiguracji (zakres grup, uprawnieni): błąd blokuje otwarcie (rozdz. 3).
-  const check = await checkVoteScope(vote.id);
-  const blocking = check?.issues.find((i) => i.level === "error");
-  if (blocking) return { ok: false, status: 409, message: blocking.text };
-  const scope = vote.orgUnitIds;
-
-  // snapshot uprawnionych i obecnych (w zakresie grup głosowania, jeśli go ustawiono)
-  const allParticipants = await prisma.meetingParticipant.findMany({
-    where: { meetingId: vote.meetingId },
-    include: { attendance: true, user: { include: { group: true } }, units: { select: { orgUnitId: true, hasVotingRight: true } } },
-  });
-  // Rozdz. 4: miejsca członek-zastępca - reprezentant ustalony teraz, na cały czas głosowania.
-  const seats = resolveSeats(allParticipants, await seatRules(vote.meetingId));
-  const byUser = new Map(allParticipants.map((p) => [p.userId, p]));
-  const nameOf = (userId: string) => { const u = byUser.get(userId)?.user; return u ? `${u.firstName} ${u.lastName}` : null; };
-  type P = (typeof allParticipants)[number];
-  // Prawo głosu przed wyłączeniami: zastępca głosuje z miejsca członka (grupy i prawo członka),
-  // członek zastąpiony i zastępca bez zastępstwa - bez głosu. Miejsce liczy się raz.
-  // Etap 3: reprezentant (zastępca lub upoważniony) - prawo i grupy z miejsca członka; wyłączenie
-  // miejsca (członka z posiedzenia albo z tego głosowania) obowiązuje także reprezentanta.
-  const rightOf = (p: P): boolean => {
-    const seat = seats.get(p.userId);
-    if (!seat) return hasRightInScope(p, scope);
-    if (seat.role !== "ACTING") return false;
-    const m = byUser.get(seat.ownerUserId);
-    return !!m && p.hasVotingRight && !p.excludedFromMeeting && !p.isInvitedGuest && !p.seatRestrictions.includes("VOTE")
-      && hasRightInScope(m, scope);
-  };
-  const excludedHere = (p: P) => {
-    if (p.excludedFromVoteIds.includes(vote.id)) return true;
-    const seat = seats.get(p.userId);
-    return seat?.role === "ACTING" && !!byUser.get(seat.ownerUserId)?.excludedFromVoteIds.includes(vote.id);
-  };
-  const unitsOf = (p: P) => {
-    const seat = seats.get(p.userId);
-    const m = seat?.role === "ACTING" ? byUser.get(seat.partnerUserId) : undefined;
-    return votingUnitsInScope(m ?? p, scope) ?? [];
-  };
-  const participants = allParticipants.filter((p) => {
-    const seat = seats.get(p.userId);
-    const m = seat?.role === "ACTING" ? byUser.get(seat.partnerUserId) : undefined;
-    return inScope(p, scope) || (!!m && inScope(m, scope));
-  });
-  const eligible = participants.filter((p) => rightOf(p) && !excludedHere(p));
-  const present = eligible.filter((p) => p.attendance?.status === "PRESENT");
-  // Pełny skład: z prawem głosu (w grupach zakresu), przed wyłączeniami z tego głosowania.
-  const fullBody = participants.filter((p) => rightOf(p));
-  const fullBodyPresent = fullBody.filter((p) => p.attendance?.status === "PRESENT");
-  const scopeUnits = scope.length ? await prisma.orgUnit.findMany({ where: { id: { in: scope } }, select: { id: true, name: true } }) : [];
-  const scopeLabel = scopeLabelOf(scope, scopeUnits);
-
-  // Migawka składu (do tablicy nazwisk i raportów). Sortujemy po polsku już przy zapisie.
-  const rosterSorted = [...participants]
-    .filter((p) => !p.excludedFromMeeting)
-    .sort((a, b) => {
-      const byLast = comparePl(a.user.lastName, b.user.lastName);
-      return byLast !== 0 ? byLast : comparePl(a.user.firstName, b.user.firstName);
-    });
-
-  let number: number | null = null;
+  const numbers: (number | null)[] = [];
   try {
-  await prisma.$transaction(async (tx) => {
-    // BR-3: pod blokadą wiersza POSIEDZENIA ponownie sprawdzamy jego status, brak innego otwartego
-    // głosowania W TYM posiedzeniu i status głosowania - dwa równoległe żądania nie otworzą dwóch
-    // głosowań naraz. Inne posiedzenia (np. tej samej osoby) nie są blokowane.
-    await lockMeetingRow(tx, vote.meetingId);
-    const m = await tx.meeting.findUnique({ where: { id: vote.meetingId }, select: { status: true } });
-    if (!m || !(VOTING_MEETING_STATUSES as readonly string[]).includes(m.status))
-      throw new HttpError(400, "Głosowanie można otworzyć tylko w otwartym lub trwającym posiedzeniu (odroczone: po rozpoczęciu kolejnej części).");
-    // Równolegle mogą trwać wyłącznie głosowania jednej partii (jednoczesne głosowania komisji).
-    const other = await tx.vote.findFirst({
-      where: { meetingId: vote.meetingId, status: VoteStatus.OPEN, NOT: { id: vote.id }, ...(vote.batchId ? { OR: [{ batchId: null }, { batchId: { not: vote.batchId } }] } : {}) },
-      select: { id: true },
-    });
-    if (other) throw new HttpError(400, "Inne głosowanie jest aktywne - zamknij je najpierw");
-    await lockVoteRow(tx, id); // H-01: kolejność z edycją i usunięciem głosowania
-    const cur = await tx.vote.findUnique({ where: { id }, select: { status: true } });
-    if (!cur || (cur.status !== VoteStatus.READY && cur.status !== VoteStatus.DRAFT))
-      throw new HttpError(400, `Nie można otworzyć - głosowanie w statusie ${cur?.status ?? "?"}`);
-    // Nadaj numer głosowania (READY -> OPEN dla planowanych) - pod blokadą, bez duplikatów.
-    let assignedNumber: number | null = vote.number;
-    if (assignedNumber == null) {
-      const lastNumbered = await tx.vote.findFirst({
-        where: { meetingId: vote.meetingId, number: { not: null } },
-        orderBy: { number: "desc" },
-        select: { number: true },
+    await prisma.$transaction(async (tx) => {
+      // BR-3: pod blokadą wiersza POSIEDZENIA ponownie sprawdzamy jego status, brak innego otwartego
+      // głosowania W TYM posiedzeniu i status głosowań - dwa równoległe żądania nie otworzą dwóch
+      // głosowań naraz ani jednego dwa razy. Inne posiedzenia nie są blokowane.
+      await lockMeetingRow(tx, meetingId);
+      const m = await tx.meeting.findUnique({ where: { id: meetingId } });
+      if (!m || !(VOTING_MEETING_STATUSES as readonly string[]).includes(m.status)) throw new HttpError(400, MEETING_STATUS_ERROR);
+      const batchIds = new Set(ordered.map((v) => v.batchId).filter(Boolean) as string[]);
+      // Równolegle mogą trwać wyłącznie głosowania jednej partii (jednoczesne głosowania komisji).
+      const other = await tx.vote.findFirst({
+        where: {
+          meetingId, status: VoteStatus.OPEN, id: { notIn: ids },
+          ...(batchIds.size ? { OR: [{ batchId: null }, { batchId: { notIn: [...batchIds] } }] } : {}),
+        },
+        select: { id: true },
       });
-      assignedNumber = (lastNumbered?.number ?? 0) + 1;
-    }
-    number = assignedNumber;
-    // Czysty start liczników tajnych + usunięcie markerów (gdyby głosowanie było ponownie otwierane)
-    await tx.secretBallotMarker.deleteMany({ where: { voteId: id } });
-    await tx.voteOption.updateMany({ where: { voteId: id }, data: { secretCount: 0 } });
-    // Odśwież migawkę składu (przy ponownym otwarciu bierzemy aktualny stan)
-    await tx.voteRoster.deleteMany({ where: { voteId: id } });
-    await tx.voteRoster.createMany({
-      data: rosterSorted.map((p, i) => ({
-        voteId: id,
-        userId: p.userId,
-        lastName: p.user.lastName,
-        firstName: p.user.firstName,
-        clubShort: p.user.group?.shortName ?? null,
-        hasVotingRight: rightOf(p) && !excludedHere(p),
-        excludedFromVote: rightOf(p) && excludedHere(p),
-        orgUnitIds: unitsOf(p),
-        seatRole: seats.get(p.userId)?.role ?? null,
-        seatPartnerName: seats.has(p.userId) ? nameOf(seats.get(p.userId)!.partnerUserId) : null,
-        seatKind: seats.has(p.userId) ? (seats.get(p.userId)!.role === "REPLACED" ? seats.get(seats.get(p.userId)!.partnerUserId)?.kind ?? null : seats.get(p.userId)!.kind) : null,
-        seatOwnerUserId: seats.get(p.userId)?.ownerUserId ?? null,
-        // Kworum = sprawdzenie obecności OD ZERA: nikt nie jest z góry obecny (obecność wynika z oddania głosu).
-        // Pozostałe głosowania: migawka bieżącej obecności w chwili otwarcia.
-        present: vote.type === "QUORUM" ? false : (p.attendance?.status === "PRESENT"),
-        order: i,
-      })),
-    });
-    // Rozdz. 12: głosowanie wskazuje rozpatrywaną wersję projektu uchwały z punktu (późniejsza
-    // zmiana treści projektu tworzy nową wersję i nie podmienia tej, nad którą głosowano).
-    const draftVersionId = vote.draftVersionId ?? (vote.agendaItemId ? await (async () => {
-      const item = await tx.agendaItem.findUnique({ where: { id: vote.agendaItemId! }, select: { resolutionDraft: { select: { id: true, version: true } } } });
-      if (!item?.resolutionDraft) return null;
-      const v = await tx.resolutionDraftVersion.findUnique({ where: { draftId_version: { draftId: item.resolutionDraft.id, version: item.resolutionDraft.version } }, select: { id: true } });
-      return v?.id ?? null;
-    })() : null);
-    await tx.vote.update({
-      where: { id },
-      data: {
-        draftVersionId,
-        roomPlanSnapshot: ((await planSnapshotFor(tx, vote.meetingId, vote.visibility)) as unknown as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
-        status: VoteStatus.OPEN,
-        openedAt: new Date(),
-        number: assignedNumber,
-        resultEligibleCount: eligible.length,
-        resultPresentCount: present.length,
-        resultFullBodyCount: fullBody.length,
-        resultFullBodyPresent: fullBodyPresent.length,
-        scopeLabel,
-        rosterBound: scope.length > 0 || seats.size > 0,
-        secretYes: 0, secretNo: 0, secretAbstain: 0, secretInvalid: 0,
-        boothUserId: null, boothGrantedAt: null,
-      },
-    });
-    // H-05: wpis dziennika atomowo z otwarciem.
-    await audit({
-      action: "VOTE_OPENED",
-      description: `Otwarto głosowanie: ${vote.title}`,
-      meetingId: vote.meetingId,
-      userId,
-      metadata: {
-        voteId: vote.id, eligible: eligible.length, present: present.length,
-        ...(seats.size ? { seats: [...seats.entries()].filter(([, s]) => s.role === "ACTING").map(([actor, s]) => ({ actor, member: s.ownerUserId, kind: s.kind, reason: s.reason ?? null })) } : {}),
-      },
-    }, tx);
-  });
+      if (other) throw new HttpError(409, "Inne głosowanie jest aktywne - zamknij je najpierw");
+      // Wspólny moment otwarcia całej partii.
+      const openedAt = new Date();
+      // Migawka uczestników czytana pod blokadą (zmiany zatwierdzone przed otwarciem są uwzględnione,
+      // późniejsze obowiązują od kolejnego głosowania).
+      const allParticipants = await tx.meetingParticipant.findMany({
+        where: { meetingId },
+        include: { attendance: true, user: { include: { group: true } }, units: { select: { orgUnitId: true, hasVotingRight: true } } },
+      });
+      // Rozdz. 4: miejsca członek-zastępca - reprezentant ustalony teraz, na cały czas głosowania.
+      const seats = resolveSeats(allParticipants, rules);
+      const byUser = new Map(allParticipants.map((p) => [p.userId, p]));
+      const nameOf = (uid: string) => { const u = byUser.get(uid)?.user; return u ? `${u.firstName} ${u.lastName}` : null; };
+      let lastNumber = (await tx.vote.findFirst({ where: { meetingId, number: { not: null } }, orderBy: { number: "desc" }, select: { number: true } }))?.number ?? 0;
+
+      for (const pre of ordered) {
+        await lockVoteRow(tx, pre.id); // H-01: kolejność z edycją, wyłączeniami i usunięciem głosowania
+        const vote = await tx.vote.findUnique({ where: { id: pre.id } });
+        if (!vote) throw new HttpError(404, "Not found");
+        if (vote.status === VoteStatus.OPEN) throw new HttpError(409, `${prefix(pre)}Głosowanie jest już otwarte.`);
+        if (vote.status !== VoteStatus.READY && vote.status !== VoteStatus.DRAFT)
+          throw new HttpError(400, `${prefix(pre)}Nie można otworzyć - głosowanie w statusie ${vote.status}`);
+        const scope = vote.orgUnitIds;
+        type P = (typeof allParticipants)[number];
+        // Prawo głosu przed wyłączeniami: reprezentant (zastępca lub upoważniony) głosuje z miejsca
+        // członka (grupy i prawo członka), członek zastąpiony i zastępca bez zastępstwa - bez głosu.
+        // Wyłączenie miejsca (członka z posiedzenia albo z tego głosowania) obowiązuje także reprezentanta.
+        const rightOf = (p: P): boolean => {
+          const seat = seats.get(p.userId);
+          if (!seat) return hasRightInScope(p, scope);
+          if (seat.role !== "ACTING") return false;
+          const mm = byUser.get(seat.ownerUserId);
+          return !!mm && p.hasVotingRight && !p.excludedFromMeeting && !p.isInvitedGuest && !p.seatRestrictions.includes("VOTE")
+            && hasRightInScope(mm, scope);
+        };
+        const excludedHere = (p: P) => {
+          if (p.excludedFromVoteIds.includes(vote.id)) return true;
+          const seat = seats.get(p.userId);
+          return seat?.role === "ACTING" && !!byUser.get(seat.ownerUserId)?.excludedFromVoteIds.includes(vote.id);
+        };
+        const unitsOf = (p: P) => {
+          const seat = seats.get(p.userId);
+          const mm = seat?.role === "ACTING" ? byUser.get(seat.partnerUserId) : undefined;
+          return votingUnitsInScope(mm ?? p, scope) ?? [];
+        };
+        const participants = allParticipants.filter((p) => {
+          const seat = seats.get(p.userId);
+          const mm = seat?.role === "ACTING" ? byUser.get(seat.partnerUserId) : undefined;
+          return inScope(p, scope) || (!!mm && inScope(mm, scope));
+        });
+        const eligible = participants.filter((p) => rightOf(p) && !excludedHere(p));
+        const present = eligible.filter((p) => p.attendance?.status === "PRESENT");
+        // Pełny skład: z prawem głosu (w grupach zakresu), przed wyłączeniami z tego głosowania.
+        const fullBody = participants.filter((p) => rightOf(p));
+        const fullBodyPresent = fullBody.filter((p) => p.attendance?.status === "PRESENT");
+        const represented = eligible.filter((p) => seats.get(p.userId)?.role === "ACTING").length;
+        // Kworum przy otwarciu: dopuszczalność otwarcia bez kworum jest opcją globalną.
+        const qBase = vote.exclusionsReduceBase ? eligible.length : fullBody.length;
+        const qPresent = vote.exclusionsReduceBase ? present.length : fullBodyPresent.length;
+        const quorumAtOpen = evaluateQuorum(m, qBase, qPresent);
+        if (vote.type !== "QUORUM" && settings?.openVoteWithoutQuorum === false && !quorumAtOpen.met)
+          throw new HttpError(409, `${prefix(pre)}Brak kworum: obecnych ${qPresent}, wymagane ${quorumAtOpen.requiredCount}.`);
+        const scopeUnits = scope.length ? await tx.orgUnit.findMany({ where: { id: { in: scope } }, select: { id: true, name: true } }) : [];
+        const scopeLabel = scopeLabelOf(scope, scopeUnits);
+        // Próba odbioru: wymuszona awaria jednego głosowania partii (wyłącznie gdy instalacja testowa
+        // ustawi IOBRADY_FAULT_OPEN na nazwę organu).
+        if (process.env.IOBRADY_FAULT_OPEN && process.env.IOBRADY_FAULT_OPEN === scopeLabel)
+          throw new HttpError(500, `${scopeLabel}: wymuszona awaria otwarcia.`);
+
+        // Migawka składu (do tablicy nazwisk i raportów). Sortujemy po polsku już przy zapisie.
+        const rosterSorted = [...participants]
+          .filter((p) => !p.excludedFromMeeting)
+          .sort((a, b) => {
+            const byLast = comparePl(a.user.lastName, b.user.lastName);
+            return byLast !== 0 ? byLast : comparePl(a.user.firstName, b.user.firstName);
+          });
+        // Numer: zachowany przy ponownym otwarciu, nowy - kolejny w posiedzeniu (pod blokadą).
+        const assignedNumber = vote.number ?? ++lastNumber;
+        numbers.push(assignedNumber);
+        // Czysty start liczników tajnych + usunięcie markerów (gdyby głosowanie było ponownie otwierane)
+        await tx.secretBallotMarker.deleteMany({ where: { voteId: vote.id } });
+        await tx.voteOption.updateMany({ where: { voteId: vote.id }, data: { secretCount: 0, secretYes: 0, secretNo: 0, secretAbstain: 0 } });
+        await tx.voteRoster.deleteMany({ where: { voteId: vote.id } });
+        await tx.voteRoster.createMany({
+          data: rosterSorted.map((p, i) => {
+            const seat = seats.get(p.userId);
+            return {
+              voteId: vote.id,
+              userId: p.userId,
+              lastName: p.user.lastName,
+              firstName: p.user.firstName,
+              clubShort: p.user.group?.shortName ?? null,
+              hasVotingRight: rightOf(p) && !excludedHere(p),
+              excludedFromVote: rightOf(p) && excludedHere(p),
+              orgUnitIds: unitsOf(p),
+              seatRole: seat?.role ?? null,
+              seatPartnerName: seat ? nameOf(seat.partnerUserId) : null,
+              seatKind: seat ? (seat.role === "REPLACED" ? seats.get(seat.partnerUserId)?.kind ?? null : seat.kind) : null,
+              seatOwnerUserId: seat?.ownerUserId ?? null,
+              // Kworum = sprawdzenie obecności OD ZERA: nikt nie jest z góry obecny (obecność wynika z oddania głosu).
+              // Pozostałe głosowania: migawka bieżącej obecności w chwili otwarcia.
+              present: vote.type === "QUORUM" ? false : (p.attendance?.status === "PRESENT"),
+              order: i,
+            };
+          }),
+        });
+        // Rozdz. 12: głosowanie wskazuje rozpatrywaną wersję projektu uchwały z punktu.
+        const draftVersionId = vote.draftVersionId ?? (vote.agendaItemId ? await (async () => {
+          const item = await tx.agendaItem.findUnique({ where: { id: vote.agendaItemId! }, select: { resolutionDraft: { select: { id: true, version: true } } } });
+          if (!item?.resolutionDraft) return null;
+          const dv = await tx.resolutionDraftVersion.findUnique({ where: { draftId_version: { draftId: item.resolutionDraft.id, version: item.resolutionDraft.version } }, select: { id: true } });
+          return dv?.id ?? null;
+        })() : null);
+        // Parametry obliczeń z chwili otwarcia (odtworzenie wyniku i kontrola raportów).
+        const openParams = {
+          majorityKind: vote.majorityKind, majorityBase: vote.majorityBase,
+          exclusionsReduceBase: vote.exclusionsReduceBase,
+          quorumRule: m.quorumRule, quorumValue: m.quorumValue, quorumRequired: quorumAtOpen.requiredCount, quorumMetAtOpen: quorumAtOpen.met,
+          fullBody: fullBody.length, fullBodyPresent: fullBodyPresent.length, eligible: eligible.length, present: present.length, represented,
+          excluded: fullBody.length - eligible.length,
+          scopeJoint: vote.scopeJoint, orgUnitIds: scope, batchId: vote.batchId,
+          firstVoteFinal: vote.firstVoteFinal, autoClose: m.autoCloseVotes, autoCloseDelaySec: settings?.autoCloseDelaySec ?? 0,
+        };
+        await tx.vote.update({
+          where: { id: vote.id },
+          data: {
+            draftVersionId,
+            roomPlanSnapshot: ((await planSnapshotFor(tx, meetingId, vote.visibility)) as unknown as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
+            status: VoteStatus.OPEN,
+            openedAt,
+            number: assignedNumber,
+            resultEligibleCount: eligible.length,
+            resultPresentCount: present.length,
+            resultFullBodyCount: fullBody.length,
+            resultFullBodyPresent: fullBodyPresent.length,
+            scopeLabel,
+            rosterBound: scope.length > 0 || seats.size > 0,
+            secretYes: 0, secretNo: 0, secretAbstain: 0, secretInvalid: 0,
+            boothUserId: null, boothGrantedAt: null,
+            autoCloseAt: null,
+            openParams: openParams as unknown as Prisma.InputJsonValue,
+          },
+        });
+        // H-05: wpis dziennika atomowo z otwarciem.
+        await audit({
+          action: "VOTE_OPENED",
+          description: `Otwarto głosowanie: ${vote.title}${multi && scopeLabel ? ` (${scopeLabel})` : ""}`,
+          meetingId,
+          userId,
+          metadata: {
+            voteId: vote.id, number: assignedNumber, eligible: eligible.length, present: present.length, batchId: vote.batchId,
+            ...(seats.size ? { seats: [...seats.entries()].filter(([, s]) => s.role === "ACTING").map(([actor, s]) => ({ actor, member: s.ownerUserId, kind: s.kind, reason: s.reason ?? null })) } : {}),
+          },
+        }, tx);
+      }
+    }, { timeout: 30_000 });
   } catch (e) {
     if (e instanceof HttpError) return { ok: false, status: e.status, message: e.message };
     throw e;
   }
 
-  publishToMeeting(vote.meetingId, { type: "vote.opened", voteId: vote.id });
-  return { ok: true, number };
+  for (const v of ordered) publishToMeeting(meetingId, { type: "vote.opened", voteId: v.id });
+  return { ok: true, number: numbers[0] ?? null, numbers };
 }

@@ -252,6 +252,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
           resultAbstain: lastClosedVote.resultAbstain ?? 0,
           resultCastCount: lastClosedVote.resultCastCount ?? 0,
           resultPassed: lastClosedVote.resultPassed,
+          resultQuorumMet: lastClosedVote.resultQuorumMet,
           closedAt: lastClosedVote.closedAt?.toISOString() ?? null,
           options: lastClosedVote.options.map((o) => ({
             label: o.label, count: o.resultCount ?? 0,

@@ -24,6 +24,18 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
   - zamknięcie ręczne i automatyczne, przerwanie, unieważnienie, kopiowanie, korekta, reasumpcja.
 - **Widoki i dokumenty:** panele, ekran sali, historia, raporty, protokół, publiczny widok pojedynczego posiedzenia i głosowania (`/public/<id>`).
 
+### Cykl głosowania w CORE (etap 4/8)
+
+- **Otwarcie** (`openVotesNow()` w `src/lib/openVote.ts`, jedyna ścieżka: „Otwórz”, „Utwórz i otwórz”, partia komisji):
+  - jedna transakcja pod blokadą wiersza posiedzenia i wierszy głosowań; stan posiedzenia, funkcje, zakres grup, prawo głosu, wyłączenia, miejsca i reprezentanci czytane pod blokadą;
+  - partia komisji: wspólny moment otwarcia (`openedAt`), błąd jednej komisji wycofuje całość, zdarzenia SSE po zatwierdzeniu;
+  - parametry obliczeń zapisane w `Vote.openParams` (większość, reguła i próg kworum, pełny skład, obecni, reprezentowane miejsca, wyłączenia, automatyczne zamknięcie);
+  - numer nadawany tylko przy otwarciu; przygotowanie, kopia i pominięcie go nie zużywają; dwuklik i równoczesne otwarcia: jedno otwarcie, pozostałe 409;
+  - opcja globalna „Otwieranie głosowania bez kworum” (domyślnie włączona); sprawdzenie kworum otwiera się zawsze.
+- **Obliczenia** (`src/lib/closeVote.ts`, `src/lib/voteFigures.ts`): wynik arytmetyczny (`resultArithmetic`) i kworum (`resultQuorumMet`) oceniane osobno. Brak kworum: `resultPassed = null` (bez przyjęcia i odrzucenia). Pakiet rozstrzyga się po pozycjach, ankieta bez rozstrzygnięcia. `voteFigures()` rozdziela pełny skład, obecnych, miejsca reprezentowane, uprawnionych po wyłączeniach, oddane karty, ważne głosy, wstrzymania, brak głosu i „Obecny” w tajnym.
+- **Zapis głosu** (`/api/votes/[id]/cast`): kolejność zapisu, zmiany i zamknięcia pod blokadą wiersza głosowania. Karta wysyła `requestId` i `clientAt`: ponowienie tego samego żądania potwierdza bez drugiego głosu, spóźnione starsze żądanie nie cofa nowszego wyboru. Po utracie odpowiedzi karta ponawia żądanie i pyta o stan (`GET ...cast?requestId=`, bez treści wyboru).
+- **Automatyczne zamknięcie** (`src/lib/autoClose.ts`): przełącznik w posiedzeniu, opóźnienie wyłącznie globalne (`Settings.autoCloseDelaySec`, domyślnie 0). Wymagani: uprawnieni z migawki otwarcia, obecni teraz. Pusty zbiór i sprawdzenie kworum nie zamykają. Odliczanie w `Vote.autoCloseAt` (harmonogram serwera co 1 s, działa bez przeglądarki operatora i po restarcie), warunek sprawdzany ponownie w transakcji zamknięcia; gdy przestał zachodzić, odliczanie jest anulowane. Operator widzi pozostały czas (zdarzenie `vote.autoclose` nie trafia do uczestników).
+
 ## 2. Katalog (kod: `src/lib/featureCatalog.ts`)
 
 | Kod | Rodzaj | Nazwa | Status | Po aktualizacji |

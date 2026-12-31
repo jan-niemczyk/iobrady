@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
-import { VoteStatus, VoteType, VoteVisibility } from "@prisma/client";
+import { QuorumRule, VoteStatus, VoteType, VoteVisibility } from "@prisma/client";
+import { autoCloseCondition } from "@/lib/autoClose";
 import { evaluateMajority } from "@/lib/majority";
 import { computeListVoteResult } from "@/lib/listVote";
 import { evaluateQuorum } from "@/lib/quorum";
@@ -16,7 +17,7 @@ import { applyAttendance } from "@/lib/attendanceEvents";
  * prowadzącego (actorUserId) i automatycznego po oddaniu głosów przez wszystkich (actorUserId = null).
  * Błędy: HttpError (np. 400, gdy głosowanie nie jest już otwarte).
  */
-export async function closeVoteNow(id: string, actorUserId: string | null): Promise<{ passed: boolean | null }> {
+export async function closeVoteNow(id: string, actorUserId: string | null, opts: { auto?: boolean } = {}): Promise<{ passed: boolean | null }> {
   // Całe liczenie wyniku i zmiana statusu w JEDNEJ transakcji pod blokadą wiersza głosowania:
   // głos przyjmowany równolegle albo wejdzie przed zamknięciem (i zostanie policzony), albo
   // zostanie odrzucony - nie ma stanu "przyjęty, ale poza wynikiem". Zamknięcie unieważnia też
@@ -35,9 +36,22 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
   });
   if (!vote) throw new HttpError(404, "Not found");
   if (vote.status !== VoteStatus.OPEN)
-    throw new HttpError(400, `Nie można zamknąć - głosowanie w statusie ${vote.status}`);
+    throw new HttpError(409, `Nie można zamknąć - głosowanie w statusie ${vote.status}`);
+  // Automatyczne zamknięcie: warunek sprawdzany ponownie pod blokadą; gdy przestał zachodzić
+  // (np. ktoś wrócił na salę), odliczanie jest anulowane, a głosowanie trwa dalej.
+  if (opts.auto) {
+    const cond = await autoCloseCondition(tx, id);
+    const m = await tx.meeting.findUnique({ where: { id: vote.meetingId }, select: { autoCloseVotes: true } });
+    if (!cond.met || !m?.autoCloseVotes) {
+      if (vote.autoCloseAt) await tx.vote.update({ where: { id }, data: { autoCloseAt: null } });
+      throw new HttpError(409, "AUTO_CANCELLED");
+    }
+  }
 
   const isSecret = vote.visibility === VoteVisibility.SECRET;
+  // Reguła kworum z chwili otwarcia (późniejsza zmiana ustawień posiedzenia nie zmienia wyniku).
+  const op = (vote.openParams ?? {}) as { quorumRule?: QuorumRule; quorumValue?: number | null };
+  const quorumRule = { quorumRule: op.quorumRule ?? vote.meeting.quorumRule, quorumValue: op.quorumValue !== undefined ? op.quorumValue : vote.meeting.quorumValue };
   // Podstawy większości i kworum z migawki otwarcia (pełny skład bez pomniejszania o wyłączenia).
   const bases = voteBases(vote);
   // Tajne: oddane karty bez „Obecny” (obecny, nie głosuje). Licznik „Obecny” jest anonimowy.
@@ -130,14 +144,20 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
     resultPassed = anyPassed;
   } else if (vote.type === VoteType.QUORUM) {
     const presentNow = vote.ballots.length;
-    const q = evaluateQuorum(vote.meeting, vote.resultEligibleCount ?? 0, presentNow);
+    const q = evaluateQuorum(quorumRule, vote.resultEligibleCount ?? 0, presentNow);
     resultPassed = q.met;
   }
   // BF-01: jedno źródło rozstrzygnięcia kworum. Głosowanie KWORUM - wynik liczenia powyżej;
   // pozostałe - kworum według obecności z migawki otwarcia (ta sama funkcja i reguła posiedzenia).
   const quorumMet = vote.type === VoteType.QUORUM
     ? resultPassed === true
-    : evaluateQuorum(vote.meeting, bases.fullBody, bases.present).met;
+    : evaluateQuorum(quorumRule, bases.fullBody, bases.present).met;
+  // Wynik arytmetyczny i kworum oceniane osobno. Brak kworum: bez skutecznego przyjęcia ani
+  // odrzucenia (resultPassed = null); wynik arytmetyczny zostaje do wglądu operatora.
+  // Pakiet: rozstrzygnięcia wyłącznie po pozycjach. Ankieta: bez rozstrzygnięcia.
+  const resultArithmetic = vote.type === VoteType.QUORUM ? null : resultPassed;
+  if (vote.type !== VoteType.QUORUM && !quorumMet) resultPassed = null;
+  if (vote.type === VoteType.PACKAGE) resultPassed = null;
 
   // liczba GŁOSUJĄCYCH: tajne zwykłe → za + przeciw + wstrzymało się; tajna lista i pakiet →
   // oddane karty bez „Obecny”; jawne → liczba ballotów; kworum → ballots.
@@ -166,7 +186,9 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
         resultAbstain: vote.type === VoteType.LIST || vote.type === VoteType.QUORUM ? null : resultAbstain,
         resultInvalid: vote.type === VoteType.STANDARD ? resultInvalid : null,
         resultPassed,
+        resultArithmetic,
         resultQuorumMet: quorumMet,
+        autoCloseAt: null,
       },
     });
 
@@ -174,7 +196,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
       await tx.voteOption.update({ where: { id: s.id }, data: { resultCount: s.count } });
     }
     for (const s of packageSnapshots) {
-      await tx.voteOption.update({ where: { id: s.id }, data: { resultYes: s.yes, resultNo: s.no, resultAbstain: s.abstain, resultPassed: s.passed } });
+      await tx.voteOption.update({ where: { id: s.id }, data: { resultYes: s.yes, resultNo: s.no, resultAbstain: s.abstain, resultArithmetic: s.passed, resultPassed: quorumMet ? s.passed : null } });
     }
 
     // Tajne markery zostają (frekwencja: kto oddał kartę). Treść głosu nie jest zapisywana;
@@ -233,6 +255,8 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
       cast: castCount,
       yes: resultYes, no: resultNo, abstain: resultAbstain,
       passed: resultPassed,
+      arithmetic: resultArithmetic,
+      quorumMet,
       anonymized: vote.visibility === VoteVisibility.SECRET,
     },
   }, tx);
@@ -260,40 +284,10 @@ export async function closeVoteNow(id: string, actorUserId: string | null): Prom
 }
 
 /**
- * Automatyczne zamknięcie (przełącznik posiedzenia `autoCloseVotes`): gdy każdy obecny uczestnik
- * z prawem głosu (bez wyłączonych z tego głosowania) oddał głos. Nie dotyczy głosowania kworum -
- * tam obecność dopiero wynika z oddanych głosów. Zwraca true, gdy głosowanie zostało zamknięte.
+ * Automatyczne zamknięcie (przełącznik posiedzenia `autoCloseVotes`): ocena warunku i odliczania
+ * w lib/autoClose. Zwraca true, gdy głosowanie zostało zamknięte.
  */
 export async function autoCloseIfAllVoted(voteId: string): Promise<boolean> {
-  const vote = await prisma.vote.findUnique({
-    where: { id: voteId },
-    select: {
-      id: true, status: true, type: true, meetingId: true, orgUnitIds: true, rosterBound: true,
-      meeting: { select: { autoCloseVotes: true } },
-      ballots: { select: { userId: true } },
-      secretMarkers: { select: { userId: true } },
-    },
-  });
-  if (!vote || vote.status !== VoteStatus.OPEN || vote.type === VoteType.QUORUM || !vote.meeting.autoCloseVotes) return false;
-  const present = await prisma.meetingParticipant.findMany({
-    where: { meetingId: vote.meetingId, hasVotingRight: true, excludedFromMeeting: false, attendance: { status: "PRESENT" } },
-    select: { userId: true, excludedFromVoteIds: true },
-  });
-  // Zakres grup: tylko uprawnieni z migawki (członkowie właściwej komisji z prawem głosu).
-  const scoped = vote.orgUnitIds.length > 0 || vote.rosterBound
-    ? new Set((await prisma.voteRoster.findMany({ where: { voteId: vote.id, hasVotingRight: true }, select: { userId: true } })).map((r) => r.userId))
-    : null;
-  const targets = present.filter((p) => !p.excludedFromVoteIds.includes(vote.id) && (!scoped || scoped.has(p.userId)));
-  if (targets.length === 0) return false;
-  const voted = new Set<string>();
-  for (const b of vote.ballots) if (b.userId) voted.add(b.userId);
-  for (const m of vote.secretMarkers) if (m.userId) voted.add(m.userId);
-  if (!targets.every((p) => voted.has(p.userId))) return false;
-  try {
-    await closeVoteNow(vote.id, null);
-    return true;
-  } catch (e) {
-    if (e instanceof HttpError) return false; // równoległe zamknięcie - już zamknięte
-    throw e;
-  }
+  const { evaluateAutoClose } = await import("@/lib/autoClose");
+  return evaluateAutoClose(voteId);
 }

@@ -46,18 +46,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     yes, no, abstain, presentCount: bases.present, eligibleCount: bases.fullBody,
   });
 
+  // Kworum oceniane osobno: bez kworum korekta większości zmienia tylko wynik arytmetyczny.
+  const passed = vote.resultQuorumMet === false ? null : m.passed;
   await prisma.vote.update({
     where: { id },
-    data: { majorityKind, majorityBase, resultPassed: m.passed },
+    data: { majorityKind, majorityBase, resultArithmetic: m.passed, resultPassed: passed },
   });
 
   await audit({
     action: "VOTE_MAJORITY_RECOMPUTED",
     description: `Przeliczono większość głosowania (${majorityKind})`,
     meetingId: vote.meetingId, userId: session.user.id,
-    metadata: { voteId: id, majorityKind, majorityBase, passed: m.passed },
+    metadata: { voteId: id, majorityKind, majorityBase, passed, arithmetic: m.passed },
   });
 
   publishToMeeting(vote.meetingId, { type: "meeting.updated" });
-  return NextResponse.json({ ok: true, passed: m.passed });
+  return NextResponse.json({ ok: true, passed });
 }

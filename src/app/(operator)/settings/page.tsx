@@ -59,6 +59,8 @@ export default async function SettingsPage() {
         voteConfirmAll: s.voteConfirmAll,
         deputyAutoMinutes: s.deputyAutoMinutes,
         firstVoteFinalSecret: s.firstVoteFinalSecret,
+        autoCloseDelaySec: s.autoCloseDelaySec,
+        openVoteWithoutQuorum: s.openVoteWithoutQuorum,
         defaultSpeechLimitSec: s.defaultSpeechLimitSec,
         defaultAdVocemLimitSec: s.defaultAdVocemLimitSec,
         defaultFormalMotionLimitSec: s.defaultFormalMotionLimitSec,

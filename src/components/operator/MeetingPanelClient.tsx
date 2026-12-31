@@ -3,6 +3,7 @@
 import type { SittingView } from "@/lib/sittingsView";
 import type { FeatureKey, FeatureMap } from "@/lib/featureCatalog";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import type { VoteFigures } from "@/lib/voteFigures";
 import { useHotkeys } from "@/lib/useHotkeys";
 import { screenUrl } from "@/lib/screenUrl";
 import type { MeetingStatus, VoteStatus, VoteType, VoteVisibility, MajorityType, MajorityKind, MajorityBase, AttendanceMode, AgendaItemStatus, AttendanceStatus, SpeakerStatus, SpeakerEntryType } from "@prisma/client";
@@ -76,6 +77,10 @@ interface VoteState {
   resultCastCount: number | null;
   liveCastCount?: number;
   resultPassed: boolean | null;
+  resultQuorumMet?: boolean | null;
+  resultArithmetic?: boolean | null;
+  autoCloseAt?: string | null;
+  figures?: VoteFigures | null;
   resultYes: number | null;
   resultNo: number | null;
   resultAbstain: number | null;
@@ -501,6 +506,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         onChange={(e) => act(`/api/meetings/${state.id}`, { autoCloseVotes: e.target.checked }, undefined, "PATCH",
           e.target.checked ? "Głosowania zamkną się po oddaniu głosów przez wszystkich obecnych." : "Automatyczne zamykanie wyłączone.")} />
       <label className="form-check-label fw-normal" htmlFor="auto-close-votes">Auto-zamknięcie głosowania</label>
+      {(() => { const at = state.votes.find((v) => v.status === "OPEN" && v.autoCloseAt)?.autoCloseAt; return at ? <> <AutoCloseCountdown key={at} at={at} /></> : null; })()}
     </div>
   ) : null;
 
@@ -591,8 +597,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                         <div className="small text-body-secondary mt-1">
                           {v.visibility === "OPEN" ? "Jawne" : "Tajne"}{v.boothMode ? " - tryb kotarkowy" : ""} - {v.pollMode ? "ankieta" : labelForType(v.type)} - {VOTE_STATUS_LABEL[v.status]}
                           {v.status === "CLOSED" && v.type !== "LIST" && v.type !== "QUORUM" && v.type !== "PACKAGE" && (
-                            <span className={`fw-semibold ${v.resultPassed ? "text-success" : "text-danger"}`}>
-                              {" - "}{v.resultPassed ? "Przyjęto" : "Odrzucono"} <span className="mono">{v.resultYes}/{v.resultNo}/{v.resultAbstain}</span>
+                            <span className={`fw-semibold ${v.resultPassed == null ? "text-warning-emphasis" : v.resultPassed ? "text-success" : "text-danger"}`}>
+                              {" - "}{decisionText(v)} <span className="mono">{v.resultYes}/{v.resultNo}/{v.resultAbstain}</span>
                             </span>
                           )}
                           {v.status === "CLOSED" && v.type === "PACKAGE" && (
@@ -1430,9 +1436,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                 </>
               ) : (
                 <>
-                  {resultsModal.resultPassed !== null && (
-                    <div className={`fs-4 fw-semibold mb-2 ${resultsModal.resultPassed ? "text-success" : "text-danger"}`}>
-                      {resultsModal.resultPassed ? "Przyjęto" : "Odrzucono"}
+                  {(resultsModal.resultPassed !== null || resultsModal.resultQuorumMet === false) && (
+                    <div data-decision className={`fs-4 fw-semibold mb-2 ${resultsModal.resultPassed == null ? "text-warning-emphasis" : resultsModal.resultPassed ? "text-success" : "text-danger"}`}>
+                      {decisionText(resultsModal)}
                     </div>
                   )}
                   <div className="row row-cols-3 g-0 border rounded-2 overflow-hidden text-center">
@@ -1455,6 +1461,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               <div className="small mt-3 text-body-secondary">
                 {resultsModal.type === "QUORUM" ? "Potwierdziło" : "Głosowało"} {resultsModal.resultCastCount ?? 0} z {resultsModal.resultEligibleCount ?? 0} uprawnionych
               </div>
+              {resultsModal.figures && resultsModal.type !== "QUORUM" && <FiguresLine f={resultsModal.figures} />}
 
               {/* Przełączanie stron na PREZENTACJI - dostępne wprost w oknie wyników, bo gdy wynik
                   jest wpięty jako komunikat, strzałki panelu prezentacji bywają zasłonięte. */}
@@ -4024,5 +4031,36 @@ function SittingsCard({ meetingId, sittings, paused }: { meetingId: string; sitt
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Ocena wniosku w panelu operatora: brak kworum daje „bez rozstrzygnięcia” (wynik arytmetyczny w nawiasie). */
+function decisionText(v: { resultPassed: boolean | null; resultQuorumMet?: boolean | null; resultArithmetic?: boolean | null }): string {
+  if (v.resultPassed == null && v.resultQuorumMet === false)
+    return `Brak kworum - bez rozstrzygnięcia${v.resultArithmetic == null ? "" : v.resultArithmetic ? " (arytmetycznie: próg spełniony)" : " (arytmetycznie: próg niespełniony)"}`;
+  if (v.resultPassed == null) return "Bez rozstrzygnięcia";
+  return v.resultPassed ? "Przyjęto" : "Odrzucono";
+}
+
+/** Pozostały czas automatycznego zamknięcia (odliczanie z serwera). */
+function AutoCloseCountdown({ at }: { at: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(t); }, []);
+  const left = Math.max(0, Math.ceil((new Date(at).getTime() - now) / 1000));
+  return <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" data-autoclose-left={left}>Automatyczne zamknięcie za {left} s</span>;
+}
+
+/** Liczby głosowania (lib/voteFigures - te same co w dokumentach), każda osobno. */
+function FiguresLine({ f }: { f: VoteFigures }) {
+  const items: [string, number | null][] = [
+    ["pełny skład", f.fullBody], ["obecni", f.present], ["miejsca reprezentowane", f.represented || null],
+    ["uprawnieni po wyłączeniach", f.eligible], ["oddane karty", f.cards], ["ważne głosy", f.valid],
+    ["wstrzymało się", f.abstain], ["bez głosu", f.notVoted], ["nieważne", f.invalid], ["kworum", f.quorumRequired],
+  ];
+  return (
+    <div className="small text-body-secondary mt-1" data-figures>
+      {items.filter(([, n]) => n != null).map(([k, n]) => `${k}: ${n}`).join(" - ")}
+      {f.quorumMet === false && <span className="text-warning-emphasis"> - brak kworum</span>}
+    </div>
   );
 }

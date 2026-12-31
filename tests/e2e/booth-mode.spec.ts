@@ -246,7 +246,7 @@ test("UI: pełny przebieg, cofnięcie czyści wybór, potwierdzenie bez treści"
   await E.page.getByRole("button", { name: "Za", exact: true }).click({ timeout: 10_000 }); // karta pojawia się sama
   await expect(E.page.getByText("Głos został przyjęty.")).toBeVisible();
   await expect(E.page.getByRole("button", { name: "Za", exact: true })).toHaveCount(0);
-  await expect(E.page.getByText("Oddano głos")).toHaveCount(0);
+  await expect(E.page.getByText("Głos zapisany")).toHaveCount(0);
   await expect(E.page.locator("main")).not.toContainText(/\bZa\b|\bZA\b|Przeciw|PRZECIW|Wstrzym/);
   await expect(A.page.getByText("Poczekaj na wywołanie")).toBeVisible();
   await expect(row("Zielińska").getByText("Głos oddany")).toBeVisible();
@@ -292,7 +292,7 @@ test("UI: druga zakładka, utrata odpowiedzi, telefon offline, zamknięcie z udo
   await expect(E.page.getByText("Głos został przyjęty.")).toBeVisible();
   await tab2.getByRole("button", { name: "Za", exact: true }).click();
   await expect(tab2.getByText(/został już przyjęty/)).toBeVisible();
-  await expect(tab2.getByText("Oddano głos")).toHaveCount(0);
+  await expect(tab2.getByText("Głos zapisany")).toHaveCount(0);
   await tab2.unroute("**/api/me/active-votes");
   await expect(tab2.getByText("Głos został przyjęty.")).toBeVisible({ timeout: 10_000 });
   expect(await markers(V, "E")).toBe(1);
@@ -303,7 +303,11 @@ test("UI: druga zakładka, utrata odpowiedzi, telefon offline, zamknięcie z udo
   let delivered = 0;
   let done!: () => void;
   const handled = new Promise<void>((r) => { done = r; });
+  // Pierwsze żądanie dociera do serwera, odpowiedź ginie; karta ponawia je z tym samym identyfikatorem.
+  let first = true;
   await A.page.route("**/cast", async (route) => {
+    if (route.request().method() !== "POST" || !first) return route.continue();
+    first = false;
     delivered = (await route.fetch()).status();
     await route.abort("connectionreset");
     done();
@@ -311,7 +315,7 @@ test("UI: druga zakładka, utrata odpowiedzi, telefon offline, zamknięcie z udo
   await A.page.getByRole("button", { name: "Za", exact: true }).click({ timeout: 10_000 });
   await handled;
   expect(delivered).toBe(200);
-  await expect(A.page.getByText("Oddano głos")).toHaveCount(0);
+  await expect(A.page.getByText("Głos zapisany")).toHaveCount(0);
   await A.page.unroute("**/cast");
   await expect(A.page.getByText("Głos został przyjęty.")).toBeVisible({ timeout: 15_000 });
   expect(await markers(V, "A")).toBe(1);
@@ -325,7 +329,7 @@ test("UI: druga zakładka, utrata odpowiedzi, telefon offline, zamknięcie z udo
   await expect(abstain).toBeVisible({ timeout: 10_000 });
   await K.ctx.setOffline(true);
   await abstain.click();
-  await expect(K.page.getByText("Brak potwierdzenia z serwera")).toBeVisible();
+  await expect(K.page.getByText("Brak potwierdzenia zapisu", { exact: false }).first()).toBeVisible();
   await expect(K.page.getByText("Głos został przyjęty.")).toHaveCount(0);
   expect(await markers(V, "K")).toBe(0);
   await K.ctx.setOffline(false);

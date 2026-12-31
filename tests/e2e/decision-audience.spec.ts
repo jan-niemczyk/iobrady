@@ -205,7 +205,9 @@ test("ocena wniosku tylko u operatora i przewodniczącego", async ({ browser }) 
   expect((await op.req("POST", `/api/votes/${v8}/close`)).status).toBe(200);
   const q8 = await prisma.vote.findUniqueOrThrow({ where: { id: v8 } });
   expect(q8.resultQuorumMet).toBe(false);
-  expect(q8.resultPassed).not.toBeNull();
+  // Etap 4/8: brak kworum - bez skutecznego rozstrzygnięcia; wynik arytmetyczny zachowany.
+  expect(q8.resultPassed).toBeNull();
+  expect(q8.resultArithmetic).not.toBeNull();
   d = await othersClean("brak kworum", v8);
   expect(d.lastClosedVote).toMatchObject({ resultYes: 1, resultPassed: null });
 

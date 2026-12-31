@@ -197,10 +197,10 @@ export function ParticipantSessionClient({ initial }: { initial: InitialState })
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
   // Tryb kotarkowy: po przyjęciu głosu pokazujemy wyłącznie "Głos został przyjęty." - bez
-  // dodatkowego dymka karty "Oddano głos" (karta wysyła go sama; tu go pomijamy).
+  // dodatkowego dymka karty "Głos zapisany" (karta wysyła go sama; tu go pomijamy).
   const boothActiveRef = useRef(false);
   const pushToast = useCallback((t: Omit<ToastItem, "id">) => {
-    if (boothActiveRef.current && t.title === "Oddano głos") return;
+    if (boothActiveRef.current && t.title === "Głos zapisany") return;
     const id = ++toastSeq.current;
     setToasts((arr) => [...arr, { ...t, id }]);
     setTimeout(() => setToasts((arr) => arr.filter((x) => x.id !== id)), 4500);
@@ -655,33 +655,58 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
     }
     send(payload);
   }
+  // Stan zapisu głosu: wysyłanie, brak potwierdzenia (sprawdzanie na serwerze), wynik sprawdzenia.
+  // Odmowa serwera trafia do `error`. Tajne: komunikaty bez treści wyboru.
+  const [castNote, setCastNote] = useState<{ tone: "info" | "warning"; text: string } | null>(null);
   function send(payload: CastPayload) {
     if (inFlight.current) return;
     inFlight.current = true;
     setSending(true);
     setError(null);
-    startTransition(async () => {
+    setCastNote({ tone: "info", text: "Wysyłanie głosu..." });
+    // Jedno żądanie = jeden identyfikator; ponowienie po zerwanym połączeniu wysyła ten sam
+    // identyfikator i chwilę wyboru, więc serwer nie doda drugiego głosu ani nie cofnie nowszego.
+    const requestId = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    const body = JSON.stringify({ ...payload, requestId, clientAt: Date.now() });
+    const post = async () => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 15000);
       try {
-        const r = await fetch(`/api/votes/${vote.id}/cast`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          signal: ctrl.signal,
-        });
-        if (!r.ok) {
-          setError(`Głos nie został przyjęty. ${await readUserError(r)}`);
+        return await fetch(`/api/votes/${vote.id}/cast`, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: ctrl.signal });
+      } finally { clearTimeout(timer); }
+    };
+    startTransition(async () => {
+      try {
+        let r: Response | null = null;
+        try { r = await post(); } catch { r = null; }
+        if (!r) {
+          setCastNote({ tone: "warning", text: "Brak potwierdzenia zapisu. Sprawdzanie stanu głosu..." });
+          try { r = await post(); } catch { r = null; }
+        }
+        if (!r) {
+          // Brak odpowiedzi nie przesądza o wyniku: pytamy serwer o stan zapisu tego żądania.
+          let state: { status: string; voted: boolean; recorded: boolean } | null = null;
+          try {
+            const c = await fetch(`/api/votes/${vote.id}/cast?requestId=${encodeURIComponent(requestId)}`, { cache: "no-store" });
+            if (c.ok) state = await c.json();
+          } catch { state = null; }
+          if (!state) setCastNote({ tone: "warning", text: "Brak potwierdzenia zapisu. Nie wiadomo, czy głos dotarł - sprawdź połączenie." });
+          else if (state.recorded) { setCastNote(null); showCastToast(payload); }
+          else if (state.voted) setCastNote({ tone: "info", text: "Głos jest zapisany." });
+          else setCastNote({ tone: "warning", text: state.status === "OPEN" ? "Głos nie został zapisany. Zagłosuj ponownie." : "Głos nie został zapisany. Głosowanie jest zakończone." });
           onCast();
           return;
         }
+        if (!r.ok) {
+          setCastNote(null);
+          setError(`Głos odrzucony. ${await readUserError(r)}`);
+          onCast();
+          return;
+        }
+        setCastNote(null);
         showCastToast(payload);
         onCast();
-      } catch {
-        setError("Brak potwierdzenia z serwera - nie wiadomo, czy głos dotarł. Stan karty został pobrany ponownie; jeśli nie widzisz swojego głosu, zagłosuj jeszcze raz.");
-        onCast();
       } finally {
-        clearTimeout(timer);
         inFlight.current = false;
         setSending(false);
       }
@@ -692,7 +717,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
   function showCastToast(payload: { choice?: string; selectedOptionIds?: string[]; packageChoices?: { optionId: string; choice: VoteChoice }[]; invalid?: boolean }) {
     // Tajne: NIE ujawniamy jak zagłosowano - wyłącznie neutralne potwierdzenie.
     if (vote.visibility === "SECRET") {
-      pushToast({ title: "Oddano głos", detail: vote.title, tone: "neutral" });
+      pushToast({ title: "Głos zapisany", detail: vote.title, tone: "neutral" });
       return;
     }
     if (vote.type === "QUORUM") {
@@ -704,13 +729,13 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
         YES: { t: "ZA", tone: "yes" }, NO: { t: "PRZECIW", tone: "no" }, ABSTAIN: { t: "WSTRZYMUJĘ SIĘ", tone: "abstain" },
       };
       const m = map[payload.choice] ?? { t: payload.choice, tone: "accent" as ToastTone };
-      pushToast({ title: `Oddano głos: ${m.t}`, detail: vote.title, tone: m.tone });
+      pushToast({ title: `Głos zapisany: ${m.t}`, detail: vote.title, tone: m.tone });
       return;
     }
     if (vote.type === "LIST") {
       const labels = vote.options.filter((o) => (payload.selectedOptionIds ?? []).includes(o.id)).map((o) => o.label);
       pushToast({
-        title: "Oddano głos na listę",
+        title: "Głos zapisany",
         detail: labels.length ? `Wskazano: ${labels.join(", ")}` : "Brak wskazań",
         tone: "accent",
       });
@@ -720,7 +745,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
       const label: Record<string, string> = { YES: "za", NO: "przeciw", ABSTAIN: "wstrz." };
       const byOption = new Map(payload.packageChoices.map((c) => [c.optionId, c.choice as string]));
       const parts = vote.options.map((o, i) => `${o.positionNumber ?? i + 1}. ${label[byOption.get(o.id) ?? ""] ?? "-"}`);
-      pushToast({ title: "Oddano głos w pakiecie", detail: parts.join(", "), tone: "accent" });
+      pushToast({ title: "Głos zapisany", detail: parts.join(", "), tone: "accent" });
       return;
     }
     pushToast({ title: "Głos zapisany", detail: vote.title, tone: "accent" });
@@ -800,7 +825,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
           );
         })()}
 
-        <span className="visually-hidden" role="status" aria-live="polite">{sending ? "Wysyłanie głosu" : ""}</span>
+        <div role="status" aria-live="polite" data-cast-note={castNote ? castNote.tone : undefined} className={castNote ? `small mt-3 mb-0 ${castNote.tone === "warning" ? "alert alert-warning py-2 px-3" : "text-body-secondary"}` : "visually-hidden"}>{castNote?.text ?? (sending ? "Wysyłanie głosu..." : "")}</div>
         {error && <div role="alert" className="alert alert-danger small py-2 px-3 mt-3 mb-0">{error}</div>}
 
         {vote.alreadyVoted && vote.visibility === "OPEN" && vote.myChoice && vote.type !== "QUORUM" && (

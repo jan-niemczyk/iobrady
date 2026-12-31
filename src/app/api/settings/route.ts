@@ -41,6 +41,8 @@ const schema = z.object({
   voteConfirmAll: z.boolean().optional(),
   deputyAutoMinutes: z.number().int().min(0).max(240).nullable().optional(),
   firstVoteFinalSecret: z.boolean().optional(),
+  autoCloseDelaySec: z.number().int().min(0).max(600).optional(),
+  openVoteWithoutQuorum: z.boolean().optional(),
   defaultSpeechLimitSec: z.number().int().min(0).max(36000).nullable().optional(),
   defaultAdVocemLimitSec: z.number().int().min(0).max(36000).nullable().optional(),
   defaultFormalMotionLimitSec: z.number().int().min(0).max(36000).nullable().optional(),

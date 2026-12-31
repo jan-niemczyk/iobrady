@@ -45,6 +45,8 @@ interface Settings {
   voteConfirmAll: boolean;
   deputyAutoMinutes: number | null;
   firstVoteFinalSecret: boolean;
+  autoCloseDelaySec: number;
+  openVoteWithoutQuorum: boolean;
   defaultSpeechLimitSec: number | null;
   defaultAdVocemLimitSec: number | null;
   defaultFormalMotionLimitSec: number | null;
@@ -431,6 +433,13 @@ export function SettingsForm({ initial, securityExtra, features }: { initial: Se
           <Check id="set-adhoc" checked={s.autoAdHocOnFormalMotion} onChange={(v) => update("autoAdHocOnFormalMotion", v)}
             label="Automatyczne głosowanie przy wniosku formalnym"
             hint={<>Rozpoczęcie wystąpienia „wniosek formalny" tworzy głosowanie ad hoc „wniosek formalny: Nazwisko Imię".</>} />
+          <Check id="set-open-noquorum" checked={s.openVoteWithoutQuorum} onChange={(v) => update("openVoteWithoutQuorum", v)}
+            label="Otwieranie głosowania bez kworum" />
+          <div style={{ maxWidth: 320 }}>
+            <label className="form-label" htmlFor="set-autoclose-delay">Opóźnienie automatycznego zamknięcia (sekundy)</label>
+            <input id="set-autoclose-delay" className="form-control" type="number" min={0} max={600} value={s.autoCloseDelaySec}
+              onChange={(e) => update("autoCloseDelaySec", Math.min(600, Math.max(0, Math.floor(Number(e.target.value)) || 0)))} />
+          </div>
           <Check id="set-gong" checked={s.speechOvertimeSound} onChange={(v) => update("speechOvertimeSound", v)}
             label="Sygnał dźwiękowy po przekroczeniu czasu wypowiedzi"
             hint="Prezentacja odtwarza łagodny gong (trzy uderzenia, ok. 3 s), gdy mówca przekroczy limit czasu." />

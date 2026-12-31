@@ -5,7 +5,7 @@ import { publishToMeeting } from "@/lib/events";
 import { NextResponse } from "next/server";
 import { HttpError } from "@/lib/booth";
 import { lockMeetingRow } from "@/lib/meetingLock";
-import { autoCloseIfAllVoted } from "@/lib/closeVote";
+import { evaluateAutoCloseForMeeting } from "@/lib/autoClose";
 import { z } from "zod";
 import { validationError } from "@/lib/http";
 import { safeErrorText } from "@/lib/logSafe";
@@ -87,9 +87,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   publishToMeeting(id, { type: "meeting.updated" });
 
   // Włączenie automatycznego zamykania w trakcie głosowania: jeśli wszyscy już zagłosowali - zamknij teraz.
-  if (parsed.data.autoCloseVotes === true) {
-    const open = await prisma.vote.findFirst({ where: { meetingId: id, status: "OPEN" }, select: { id: true } });
-    if (open) await autoCloseIfAllVoted(open.id).catch((e) => console.error(`[głosowanie] automatyczne zamknięcie nieudane: ${safeErrorText(e)}`));
+  // Wyłączenie: trwające odliczanie jest anulowane. Dotyczy wszystkich otwartych głosowań (partia komisji).
+  if (parsed.data.autoCloseVotes !== undefined) {
+    await evaluateAutoCloseForMeeting(id).catch((e) => console.error(`[głosowanie] automatyczne zamknięcie nieudane: ${safeErrorText(e)}`));
   }
   return NextResponse.json({ ok: true });
 }

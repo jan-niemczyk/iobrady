@@ -405,6 +405,10 @@ model Settings {
   // "Pierwszy głos ważny" - po oddaniu nie można zmienić. Osobno dla tajnych i jawnych.
   firstVoteFinalOpen               Boolean        @default(false)
   firstVoteFinalSecret             Boolean        @default(false)
+  /// Opóźnienie automatycznego zamknięcia głosowania (sekundy) liczone od oddania głosów przez wszystkich wymaganych.
+  autoCloseDelaySec                Int            @default(0)
+  /// Czy wolno otworzyć głosowanie, gdy obecnych jest mniej niż wymaga kworum (kworum sprawdza się osobno).
+  openVoteWithoutQuorum            Boolean        @default(true)
   /// Domyślne limity czasu wypowiedzi (sekundy); null = bez limitu. Zmienialne na bieżąco per wpis.
   defaultSpeechLimitSec            Int?
   defaultAdVocemLimitSec           Int?
@@ -996,6 +1000,12 @@ model Vote {
   resultInvalid         Int? // głosy nieważne (tajne: przycisk OBECNY)
   resultPassed          Boolean?
   resultQuorumMet       Boolean?
+  /// Wynik arytmetyczny (spełniony próg większości) niezależnie od kworum; resultPassed = null przy braku kworum.
+  resultArithmetic      Boolean?
+  /// Parametry z chwili otwarcia potrzebne do odtworzenia obliczeń (większość, kworum, wyłączenia, opóźnienie).
+  openParams            Json?
+  /// Automatyczne zamknięcie: chwila zamknięcia po spełnieniu warunku (null = brak odliczania).
+  autoCloseAt           DateTime?
 
   // ── GŁOSOWANIE TAJNE ──────────────────────────────────────────────
   // Dla tajnych NIE zapisujemy pojedynczych ballotów z wyborem.
@@ -1072,6 +1082,8 @@ model SecretBallotMarker {
   /// mógł wyzerować głos zgłoszony jako pomyłka. Czyszczone (null) przy zamknięciu, przerwaniu
   /// i anulowaniu - po zakończeniu powiązanie osoby z treścią głosu nie istnieje.
   resetPayload String?
+  /// Identyfikator żądania, którym przyjęto kartę (ponowienie tego samego żądania = potwierdzenie).
+  requestId    String?
 
   @@unique([voteId, userId])
   @@index([voteId])
@@ -1127,6 +1139,8 @@ model VoteOption {
   resultNo       Int?
   resultAbstain  Int?
   resultPassed   Boolean?
+  /// Pakiet: wynik arytmetyczny pozycji niezależnie od kworum.
+  resultArithmetic Boolean?
   // Licznik dla TAJNEGO głosowania na listę - anonimowy, inkrementowany przy oddaniu głosu,
   // bez wiązania z osobą (analogicznie do secretYes/No/Abstain w Vote).
   secretCount    Int      @default(0)
@@ -1161,6 +1175,9 @@ model Ballot {
 
   castAt    DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// Ostatnie przyjęte żądanie zapisu i chwila wyboru po stronie klienta (spóźnione żądania nie cofają nowszego wyboru).
+  lastRequestId String?
+  lastClientAt  DateTime?
 
   // dla głosowań jawnych ten sam użytkownik może aktualizować ballot do czasu zamknięcia
   @@unique([voteId, userId])

@@ -1,3 +1,4 @@
+import { voteFigures } from "@/lib/voteFigures";
 import { getFeatures, isEnabled } from "@/lib/features";
 import { ensureDisplayToken } from "@/lib/displayAccess";
 import { currentSeats } from "@/lib/seatsServer";
@@ -128,6 +129,10 @@ export default async function MeetingPanelPage({ params }: { params: Promise<{ i
       resultCastCount: v.resultCastCount,
       liveCastCount: v.visibility === "SECRET" ? v._count.secretMarkers : v._count.ballots,
       resultPassed: v.resultPassed,
+      resultQuorumMet: v.resultQuorumMet,
+      resultArithmetic: v.resultArithmetic,
+      autoCloseAt: v.status === "OPEN" ? v.autoCloseAt?.toISOString() ?? null : null,
+      figures: v.status === "CLOSED" ? voteFigures(v) : null,
       resultYes: v.resultYes,
       resultNo: v.resultNo,
       resultAbstain: v.resultAbstain,

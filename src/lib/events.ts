@@ -21,6 +21,7 @@ export type BroadcastEvent =
   | { type: "vote.closed"; voteId: string }
   | { type: "vote.cancelled"; voteId: string }
   | { type: "vote.result_published"; voteId: string }
+  | { type: "vote.autoclose"; voteId: string } // odliczanie automatycznego zamknięcia (operator, prowadzący)
   | { type: "vote.booth"; voteId: string } // tryb kotarkowy: zmiana udostępnienia karty
   | { type: "message.published"; messageId: string }
   | { type: "message.changed" }

@@ -39,7 +39,7 @@ interface ChairData {
     liveCastCount: number; liveOptions: { label: string; count: number }[];
     notVoted: { name: string; groupShort: string | null }[];
   } | null;
-  lastClosedVote: { id: string; number: number | null; title: string; type: string; visibility: string; resultYes: number; resultNo: number; resultAbstain: number; resultCastCount: number; resultPassed: boolean | null; closedAt: string | null; options: { label: string; count: number; positionNumber?: string | null; yes: number; no: number; abstain: number }[]; named: { yes: (string | null)[]; no: (string | null)[]; abstain: (string | null)[] } | null } | null;
+  lastClosedVote: { id: string; number: number | null; title: string; type: string; visibility: string; resultYes: number; resultNo: number; resultAbstain: number; resultCastCount: number; resultPassed: boolean | null; resultQuorumMet?: boolean | null; closedAt: string | null; options: { label: string; count: number; positionNumber?: string | null; yes: number; no: number; abstain: number }[]; named: { yes: (string | null)[]; no: (string | null)[]; abstain: (string | null)[] } | null } | null;
   messages: { id: string; content: string; publishedAt: string }[];
 }
 
@@ -183,12 +183,15 @@ function ResultsHoldView({ vote }: { vote: NonNullable<ChairData["lastClosedVote
   const isList = vote.type === "LIST";
   const isPackage = vote.type === "PACKAGE";
   const isQuorum = vote.type === "QUORUM";
+  // Brak kworum: bez rozstrzygnięcia. Pakiet: rozstrzygnięcia po pozycjach. Ankieta i lista: bez etykiety.
   const label = isQuorum
     ? (vote.resultPassed ? "Kworum potwierdzone" : "Brak kworum")
+    : vote.resultQuorumMet === false && !isList ? "Brak kworum - bez rozstrzygnięcia"
+    : isPackage || vote.resultPassed == null ? null
     : (vote.resultPassed ? "Przyjęto" : "Odrzucono");
   return (
     <>
-      <StateLabel color={vote.resultPassed ? C.yes : C.no} text={label} />
+      {label && <StateLabel color={vote.resultQuorumMet === false && !isQuorum ? C.ink3 : vote.resultPassed ? C.yes : C.no} text={label} />}
       <div style={{ background: "#FFFFFF", border: `1px solid ${C.rule}`, borderRadius: 8, padding: "18px 24px" }}>
         <div className="small" style={{ color: C.ink3, fontWeight: 600 }}>
           Wynik - głosowanie nr {vote.number ?? "-"} {isList ? "(lista)" : isPackage ? "(pakiet)" : isQuorum ? "(kworum)" : ""}

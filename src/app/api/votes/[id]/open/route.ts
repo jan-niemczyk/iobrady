@@ -1,8 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { openVoteNow } from "@/lib/openVote";
-import { checkVoteScope } from "@/lib/voteScope";
+import { openVotesNow } from "@/lib/openVote";
 
 /**
  * Otwarcie głosowania. Głosowanie z partii (jednoczesne głosowania komisji) otwiera jedną czynnością
@@ -20,16 +19,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const ids = vote.batchId
     ? (await prisma.vote.findMany({ where: { batchId: vote.batchId, status: { in: ["READY", "DRAFT"] } }, orderBy: { createdAt: "asc" }, select: { id: true } })).map((v) => v.id)
     : [id];
-  if (ids.length > 1) {
-    for (const vid of ids) {
-      const c = await checkVoteScope(vid);
-      const err = c?.issues.find((i) => i.level === "error");
-      if (err) return new NextResponse(`${c?.scopeLabel ?? "Głosowanie"}: ${err.text}`, { status: 409 });
-    }
-  }
-  for (const vid of ids) {
-    const r = await openVoteNow(vid, session.user.id);
-    if (!r.ok) return new NextResponse(r.message, { status: r.status });
-  }
-  return NextResponse.json({ ok: true, opened: ids.length });
+  // Partia komisji: jedna transakcja i wspólny moment otwarcia; błąd jednej komisji nie otwiera żadnej.
+  const r = await openVotesNow(ids.length ? ids : [id], session.user.id);
+  if (!r.ok) return new NextResponse(r.message, { status: r.status });
+  return NextResponse.json({ ok: true, opened: ids.length || 1, numbers: r.numbers });
 }

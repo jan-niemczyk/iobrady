@@ -40,7 +40,44 @@ const schema = z.object({
   onBehalfUserId: z.string().max(64).optional(),
   // OPERATOR może wyzerować (usunąć) głos uczestnika - tylko jawne (tajne: treść nie jest zapisywana, 409).
   reset: z.boolean().optional(),
+  // Identyfikator żądania (ponowienie tego samego żądania = potwierdzenie, bez drugiego głosu)
+  // i chwila wyboru po stronie klienta (spóźnione żądanie nie cofa nowszego wyboru).
+  requestId: z.string().min(8).max(64).optional(),
+  clientAt: z.number().int().positive().optional(),
 });
+
+/** Czy żądanie o tym identyfikatorze zostało już przyjęte (karta tajna albo ostatni zapis jawny). */
+async function recordedByRequest(voteId: string, userId: string, requestId: string | undefined): Promise<boolean> {
+  if (!requestId) return false;
+  const [m, b] = await Promise.all([
+    prisma.secretBallotMarker.findFirst({ where: { voteId, userId, requestId }, select: { id: true } }),
+    prisma.ballot.findFirst({ where: { voteId, userId, lastRequestId: requestId }, select: { id: true } }),
+  ]);
+  return !!(m || b);
+}
+
+/**
+ * GET ?requestId=... - stan zapisu własnego głosu po utracie odpowiedzi: czy karta została przyjęta
+ * i czy przyjęto właśnie to żądanie. Bez treści wyboru (także w jawnych - karta pobiera ją osobno).
+ */
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const session = await auth();
+  if (!session) return new NextResponse("Unauthorized", { status: 401 });
+  const { id: voteId } = await ctx.params;
+  const requestId = new URL(req.url).searchParams.get("requestId") ?? undefined;
+  const vote = await prisma.vote.findUnique({ where: { id: voteId }, select: { status: true, meetingId: true } });
+  if (!vote) return new NextResponse("Not found", { status: 404 });
+  const mp = await prisma.meetingParticipant.findUnique({ where: { meetingId_userId: { meetingId: vote.meetingId, userId: session.user.id } }, select: { id: true } });
+  if (!mp) return new NextResponse("Forbidden", { status: 403 });
+  const uid = session.user.id;
+  const [m, b] = await Promise.all([
+    prisma.secretBallotMarker.findUnique({ where: { voteId_userId: { voteId, userId: uid } }, select: { requestId: true } }),
+    prisma.ballot.findUnique({ where: { voteId_userId: { voteId, userId: uid } }, select: { lastRequestId: true } }),
+  ]);
+  const voted = !!(m || b);
+  const recorded = !!requestId && (m?.requestId === requestId || b?.lastRequestId === requestId);
+  return NextResponse.json({ status: vote.status, voted, recorded });
+}
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -56,8 +93,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     include: { options: true },
   });
   if (!vote) return new NextResponse("Not found", { status: 404 });
-  if (vote.status !== VoteStatus.OPEN)
+  const ownRequest = !parsed.data.onBehalfUserId || parsed.data.onBehalfUserId === session.user.id;
+  if (vote.status !== VoteStatus.OPEN) {
+    // Ponowienie żądania przyjętego tuż przed zamknięciem: potwierdzenie, nie odmowa.
+    if (ownRequest && await recordedByRequest(voteId, session.user.id, parsed.data.requestId))
+      return NextResponse.json({ ok: true, duplicate: true });
     return new NextResponse("Głosowanie nie jest otwarte - głos nie został przyjęty.", { status: 409 }); // jak w transakcji: stan, nie błąd danych
+  }
 
   // Ustal użytkownika, w imieniu którego oddajemy głos.
   // Domyślnie - zalogowany. Operator może podać `onBehalfUserId`, ale TYLKO dla głosowań JAWNYCH.
@@ -193,6 +235,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const alreadyVoted = isSecret
         ? await prisma.secretBallotMarker.findUnique({ where: { voteId_userId: { voteId, userId: targetUserId } } })
         : await prisma.ballot.findUnique({ where: { voteId_userId: { voteId, userId: targetUserId } } });
+      if (alreadyVoted && await recordedByRequest(voteId, targetUserId, parsed.data.requestId))
+        return NextResponse.json({ ok: true, duplicate: true, ...(isSecret ? { secret: true } : {}) });
       if (alreadyVoted)
         return new NextResponse(vote.boothMode
           ? "Głos został już przyjęty. Ponowne wysłanie nie zmienia wyniku."
@@ -213,11 +257,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         const existingMarker = await tx.secretBallotMarker.findUnique({
           where: { voteId_userId: { voteId, userId: targetUserId } },
         });
+        if (existingMarker && parsed.data.requestId && existingMarker.requestId === parsed.data.requestId) throw new Error("DUPLICATE");
         if (existingMarker) throw new Error("ALREADY_VOTED");
         // Tryb kotarkowy: głos przyjmujemy wyłącznie od osoby, której operator właśnie udostępnił kartę.
         if (cur.boothMode && cur.boothUserId !== targetUserId) throw new Error("NO_BOOTH_ACCESS");
         // Tylko znacznik „oddał kartę” - treść głosu nie jest zapisywana nigdzie (H-02).
-        await tx.secretBallotMarker.create({ data: { voteId, userId: targetUserId } });
+        await tx.secretBallotMarker.create({ data: { voteId, userId: targetUserId, requestId: parsed.data.requestId ?? null } });
 
         if (vote.type === VoteType.PACKAGE) {
           // Tajny pakiet: anonimowe liczniki per pozycja (bez wiązania kto→co).
@@ -266,6 +311,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "";
+      if (msg === "DUPLICATE" || (msg === "NOT_OPEN" && await recordedByRequest(voteId, targetUserId, parsed.data.requestId)))
+        return NextResponse.json({ ok: true, secret: true, duplicate: true });
       const duplicate = msg === "ALREADY_VOTED"
         || (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002");
       if (duplicate)
@@ -307,6 +354,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const existing = await tx.ballot.findUnique({
       where: { voteId_userId: { voteId, userId: targetUserId } },
     });
+    // Ponowienie tego samego żądania: bez zmian. Spóźnione starsze żądanie: nie cofa nowszego wyboru.
+    if (existing && parsed.data.requestId && existing.lastRequestId === parsed.data.requestId) throw new Error("DUPLICATE");
+    if (existing && parsed.data.clientAt && existing.lastClientAt && parsed.data.clientAt < existing.lastClientAt.getTime()) throw new Error("STALE");
     // IA-02: „pierwszy głos ostateczny” rozstrzygany pod blokadą - równoległe żądanie nie zmieni głosu.
     if (existing && finalLock) throw new Error("FINAL");
 
@@ -320,6 +370,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       voterLastName: voter?.lastName ?? null,
       voterClubName: voter?.group?.name ?? null,
       voterClubShort: voter?.group?.shortName ?? null,
+      lastRequestId: parsed.data.requestId ?? null,
+      // Korekta operatora: chwila serwera (późniejsze ponowienie starszego żądania jej nie cofnie).
+      lastClientAt: new Date(ownRequest && parsed.data.clientAt ? Math.min(parsed.data.clientAt, Date.now() + 60_000) : Date.now()),
     };
 
     if (existing) {
@@ -355,8 +408,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
   });
   } catch (e) {
-    if (e instanceof Error && e.message === "NOT_OPEN")
+    if (e instanceof Error && (e.message === "DUPLICATE" || e.message === "STALE"))
+      return NextResponse.json({ ok: true, duplicate: true });
+    if (e instanceof Error && e.message === "NOT_OPEN") {
+      if (await recordedByRequest(voteId, targetUserId, parsed.data.requestId)) return NextResponse.json({ ok: true, duplicate: true });
       return new NextResponse("Głosowanie zostało zamknięte - głos nie został przyjęty.", { status: 409 });
+    }
     if (e instanceof Error && e.message === "FINAL")
       return new NextResponse("Głos został już oddany i nie można go zmienić", { status: 409 });
     if (e instanceof Error && e.message === "NO_RIGHT")
