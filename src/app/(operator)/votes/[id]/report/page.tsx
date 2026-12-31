@@ -169,6 +169,8 @@ export default async function VoteReportPage({ params }: { params: Promise<{ id:
   return (
     <div className="px-3 px-md-4 py-4 bg-white overflow-x-auto">
       <VoteReport
+        meetingId={vote.meetingId}
+        voteId={vote.id}
         agendaLabel={
           vote.agendaItem
             ? `Pkt ${vote.agendaItem.number}. ${vote.agendaItem.title}`

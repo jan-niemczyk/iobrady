@@ -59,7 +59,7 @@ export default async function PublicMeetingPage({ params, searchParams }: {
                   <div className="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
                     <h2 className="h5 mb-0">Wszystkie głosowania</h2>
                     {meeting.votes.some((v) => v.status === "CLOSED") && (
-                      <PublicPdfButton meetingId={meeting.id} fileName={`glosowania-posiedzenie-${meeting.number ?? meeting.id}`.replace(/[^\p{L}\p{N}_-]+/gu, "-")} label="Pobierz wyniki wszystkich głosowań (PDF)" />
+                      <PublicPdfButton meetingId={meeting.id} label="Pobierz wyniki wszystkich głosowań (PDF)" />
                     )}
                   </div>
                   <VotesTable meetingId={meeting.id} votes={meeting.votes} initialQuery={typeof q === "string" ? q.slice(0, 200) : ""} />

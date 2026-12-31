@@ -11,7 +11,7 @@
  */
 
 import { formatDateTime } from "@/lib/labels";
-import { PrintButton } from "./PrintButton";
+import { ServerFileButton } from "@/components/ui/ServerFileButton";
 
 export type VoteMark = "yes" | "no" | "abstain" | "absent" | "present";
 
@@ -55,6 +55,8 @@ interface CandidateSummary {
 }
 
 export interface VoteReportProps {
+  meetingId: string;
+  voteId: string;
   meetingNumber: string;
   meetingTitle?: string;
   organizationName?: string;
@@ -86,92 +88,16 @@ export interface VoteReportProps {
   groups: GroupSection[];
 }
 
-// Jednowierszowa podsuma jako tekst.
-function buildSummaryLine(p: {
-  isList: boolean; isQuorum: boolean;
-  participated: number; notVoted: number; absent?: number;
-  yes?: number; no?: number; abstain?: number;
-  absoluteMajority?: number; majorityLabel?: string;
-}): string {
-  const parts: string[] = [];
-  if (p.isQuorum) {
-    parts.push(`POTWIERDZIŁO - ${p.participated}`);
-    if (p.absent != null) parts.push(`NIEOBECNI - ${p.absent}`);
-    if (p.absoluteMajority != null) parts.push(`${(p.majorityLabel ?? "KWORUM").toUpperCase()} - ${p.absoluteMajority}`);
-  } else if (p.isList) {
-    parts.push(`GŁOSOWAŁO - ${p.participated}`);
-    parts.push(`NIE GŁOSOWAŁO - ${p.notVoted}`);
-    if (p.absent != null) parts.push(`NIEOBECNI - ${p.absent}`);
-  } else {
-    parts.push(`GŁOSOWAŁO - ${p.participated}`);
-    parts.push(`ZA - ${p.yes ?? 0}`);
-    parts.push(`PRZECIW - ${p.no ?? 0}`);
-    parts.push(`WSTRZYMAŁO SIĘ - ${p.abstain ?? 0}`);
-    parts.push(`NIE GŁOSOWAŁO - ${p.notVoted}`);
-    if (p.absent != null) parts.push(`NIEOBECNI - ${p.absent}`);
-    if (p.absoluteMajority != null && p.majorityLabel) parts.push(`${p.majorityLabel.toUpperCase()} - ${p.absoluteMajority}`);
-  }
-  return parts.join("   ");
-}
-
 export function VoteReport(p: VoteReportProps) {
   const isList = p.kind === "list";
   const isQuorum = p.kind === "quorum";
   const isSecret = p.visibility === "secret";
 
-  // Jednowierszowa podsuma jako tekst (do PDF i do widoku).
-  const summaryText = buildSummaryLine({
-    isList, isQuorum,
-    participated: p.totalParticipated,
-    notVoted: p.totalNotVoted,
-    absent: p.totalAbsent,
-    yes: p.totalYes, no: p.totalNo, abstain: p.totalAbstain,
-    absoluteMajority: p.absoluteMajority, majorityLabel: p.majorityLabel,
-  });
-
-  const timestampStr = typeof p.timestamp === "string" ? p.timestamp : formatDateTime(p.timestamp);
-
-  // Mapowanie znaczników na skróty wydruku (za / pr. / ws. / ng. / ob.)
-  const markShort = (m?: VoteMark): "za" | "pr." | "ws." | "ng." | "ob." | undefined =>
-    m == null ? undefined : MARK_LABEL[m] as "za" | "pr." | "ws." | "ng." | "ob.";
-
-  const pdfData = {
-    organizationName: p.organizationName,
-    meetingTitle: p.meetingTitle,
-    meetingNumber: p.meetingNumber,
-    voteNumber: p.voteNumber,
-    timestamp: timestampStr,
-    contextLabel: p.agendaLabel ?? p.itemTitle,
-    voteTitle: p.itemTitle,
-    description: p.description,
-    summaryLine: summaryText,
-    isList,
-    isSecret,
-    candidatesCount: p.candidates?.length,
-    candidates: p.candidates,
-    candidatesSummary: p.candidatesSummary?.map((c) => ({ label: c.label, yesCount: c.yesCount })),
-    groups: (!isSecret && p.groups)
-      ? p.groups.map((g) => ({
-          shortName: g.shortName,
-          membersCount: g.membersCount,
-          participated: g.participated,
-          yes: g.yes, no: g.no, abstain: g.abstain,
-          notVoted: g.notVoted,
-          people: g.people.map((person) => ({
-            lastName: person.lastName,
-            firstName: person.firstName,
-            mark: markShort(person.mark),
-            perCandidate: person.perCandidate?.map(markShort).filter((x): x is "za" | "pr." | "ws." | "ng." | "ob." => x != null),
-          })),
-        }))
-      : undefined,
-  };
-
   return (
     <>
       {/* Pasek z przyciskiem drukowania - ukryty przy druku */}
       <div className="no-print" style={{ maxWidth: 920, margin: "0 auto 12px", display: "flex", justifyContent: "flex-end" }}>
-        <PrintButton fileName={`glosowanie-${p.voteNumber}`} data={pdfData} />
+        <ServerFileButton className="btn btn-primary" label="Pobierz PDF" url={`/api/meetings/${p.meetingId}/report-data?vote=${p.voteId}&format=pdf`} />
       </div>
 
       <article

@@ -2,13 +2,16 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
+import { attendanceLogDoc, attendanceMergedDoc } from "@/lib/generatePdf";
+import { pdfResponse } from "@/lib/serverPdf";
 
 /**
  * Dane do:
  *  - technicznego raportu obecności (dziennik migawek: kto/kiedy/co),
  *  - scalonej listy obecności (bieżący stan: kto był / kogo nie było).
+ * ?format=merged|log - odpowiedni wydruk PDF wyrenderowany na serwerze.
  */
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR")
     return new NextResponse("Unauthorized", { status: 401 });
@@ -86,7 +89,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     }))
     .sort((a, b) => comparePl(a.lastName, b.lastName) || comparePl(a.firstName, b.firstName));
 
-  return NextResponse.json({
+  const data = {
     organization: settings?.organizationName ?? "",
     meetingName: meeting.name,
     meetingNumber: meeting.number,
@@ -96,5 +99,15 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     units,
     columns,
     matrix,
-  });
+  };
+  const format = new URL(req.url).searchParams.get("format");
+  if (format === "merged") {
+    const name = `lista-obecnosci-${meeting.number}`;
+    return pdfResponse(attendanceMergedDoc(data, name), name);
+  }
+  if (format === "log") {
+    const name = `raport-obecnosci-${meeting.number}`;
+    return pdfResponse(attendanceLogDoc(data, name), name);
+  }
+  return NextResponse.json(data);
 }

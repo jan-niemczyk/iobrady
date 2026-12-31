@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { speechesReportDocx, speechesReportPdfDoc } from "@/lib/generateSpeechesReport";
+import { fileResponse, MIME, pdfResponse, safeFileName } from "@/lib/serverPdf";
 import { formatTime } from "@/lib/labels";
 import { formatPlDate } from "@/lib/meetingName";
 
@@ -10,7 +12,7 @@ const TYPE_LABEL: Record<string, string> = {
   FORMAL_MOTION: "wniosek formalny",
 };
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR")
     return new NextResponse("Unauthorized", { status: 401 });
@@ -114,11 +116,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   }
   if (li < unmatched.length) blocks.push({ kind: "out", rows: unmatched.slice(li).map((x) => x.row) });
 
-  return NextResponse.json({
+  const data = {
     organization: settings?.organizationName ?? "",
     meetingName: meeting.name,
     meetingNumber: meeting.number,
     dateText: formatPlDate(meeting.scheduledAt) ?? "",
     blocks,
-  });
+  };
+  // ?format=pdf|docx - raport wyrenderowany na serwerze.
+  const format = new URL(req.url).searchParams.get("format");
+  const name = `raport-wystapien-${meeting.number}`;
+  if (format === "pdf") return pdfResponse(speechesReportPdfDoc(data, name), name);
+  if (format === "docx") return fileResponse(await speechesReportDocx(data), `${safeFileName(name)}.docx`, MIME.docx);
+  return NextResponse.json(data);
 }

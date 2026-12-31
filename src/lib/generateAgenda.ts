@@ -1,6 +1,6 @@
-/** Wydruk porządku obrad (PDF i DOCX) z danych protocol-data. Protokół: lib/meetingProtocolRender. */
+/** Wydruk porządku obrad (PDF i DOCX) z danych protocol-data, renderowany na serwerze. Protokół: lib/meetingProtocolRender. */
 
-import { clientPrintFonts } from "@/lib/printFonts";
+import { Document, Packer, Paragraph, TextRun, AlignmentType, BorderStyle, Header, Footer, PageNumber, TabStopType } from "docx";
 
 interface Point {
   number: string; title: string; isSubItem: boolean; unnumbered?: boolean; withdrawn?: { note: string | null; vote?: string | null } | null;
@@ -11,13 +11,6 @@ export interface ProtocolData {
   organization: string; meetingName: string; meetingNumber: string; dateText: string;
   startTime?: string | null; location?: string | null;
   points: Point[];
-}
-
-async function loadPdfMake() {
-  const mod = await import("pdfmake/build/pdfmake");
-  const pdfMake = mod.default;
-  pdfMake.fonts = clientPrintFonts(location.origin);
-  return pdfMake;
 }
 
 const FS = 10;
@@ -54,22 +47,20 @@ function agendaPdfContent(d: ProtocolData): Record<string, unknown>[] {
   return out;
 }
 
-export async function downloadAgendaPdf(data: ProtocolData, fileName: string) {
-  const pdfMake = await loadPdfMake();
-  pdfMake.createPdf({
+export function agendaPdfDoc(data: ProtocolData, fileName: string): Record<string, unknown> {
+  return {
     content: agendaPdfContent(data),
     defaultStyle: { font: "Lato", fontSize: FS, lineHeight: 1.15 },
     pageMargins: [56, 56, 50, 50] as [number, number, number, number],
     header: (cp: number) => (cp > 1 ? { text: `${agendaRef(data)} - porządek obrad`, fontSize: 8, margin: [56, 26, 50, 0] } : null),
     footer: (cp: number, pc: number) => ({ text: `Strona ${cp} z ${pc}`, fontSize: 8, alignment: "right", margin: [56, 16, 50, 0] }),
     info: { title: fileName },
-  }).download(`${fileName}.pdf`);
+  };
 }
 
 const DOCX_FONT = "Arial";
 
-async function agendaDocx(d: ProtocolData, docx: typeof import("docx")) {
-  const { Document, Packer, Paragraph, TextRun, AlignmentType, BorderStyle, Header, Footer, PageNumber, TabStopType } = docx;
+export async function agendaDocx(d: ProtocolData): Promise<Buffer> {
   const run = (text: string, o: { bold?: boolean; size?: number } = {}) => new TextRun({ text, font: DOCX_FONT, bold: o.bold, size: o.size ?? 22 });
   const NUM = 680; // szerokość kolumny numeru (twip)
   const children = [
@@ -101,18 +92,5 @@ async function agendaDocx(d: ProtocolData, docx: typeof import("docx")) {
       children,
     }],
   });
-  return Packer.toBlob(doc);
-}
-
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = fileName;
-  document.body.appendChild(a); a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export async function downloadAgendaDocx(data: ProtocolData, fileName: string) {
-  saveBlob(await agendaDocx(data, await import("docx")), `${fileName}.docx`);
+  return Buffer.from(await Packer.toBuffer(doc));
 }

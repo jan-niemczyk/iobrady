@@ -1,5 +1,6 @@
 "use client";
 
+import { downloadLoginCards } from "@/lib/download";
 import { useState, useTransition } from "react";
 import type { Role } from "@prisma/client";
 import { CardHeader, PageContainer, PageHeader } from "./ui";
@@ -23,6 +24,17 @@ interface User {
 interface Group {
   id: string; name: string; shortName: string | null;
   color: string | null; userCount: number;
+}
+
+
+/** Odcinki logowania z serwera; błąd pobrania nie przerywa operacji na kontach (hasła są już nadane). */
+async function printLoginCards(cards: { name: string; email: string; password: string }[], fileName: string) {
+  try {
+    const r = await downloadLoginCards(cards, fileName);
+    if (!r.ok) notify.error(r.message || "Nie udało się wygenerować odcinków logowania.");
+  } catch (e) {
+    void notifyFailure(e, "Nie udało się wygenerować odcinków logowania.");
+  }
 }
 
 export function ParticipantsManagerClient({
@@ -128,9 +140,7 @@ export function ParticipantsManagerClient({
       const res = await r.json().catch(() => ({ cards: [] }));
       const cards = res.cards ?? [];
       if (cards.length === 0) { notify.info("Brak kont do wygenerowania."); return; }
-      const { downloadLoginCards } = await import("@/lib/loginCards");
-      const loginUrl = `${window.location.origin}/login`;
-      await downloadLoginCards(cards, loginUrl, "odcinki-logowania");
+      await printLoginCards(cards, "odcinki-logowania");
       setSelectedIds([]);
     });
   }
@@ -318,11 +328,9 @@ export function ParticipantsManagerClient({
                   notify.warning("Nie udało się wysłać e-maila z danymi logowania.", "Konto utworzono - przekaż dane logowania inną drogą.");
                 }
                 if (res.password) {
-                  const { downloadLoginCards } = await import("@/lib/loginCards");
-                  const loginUrl = `${window.location.origin}/login`;
-                  await downloadLoginCards(
+                  await printLoginCards(
                     [{ name: `${p.firstName} ${p.lastName}`.trim(), email: String(p.email), password: res.password }],
-                    loginUrl, "odcinek-logowania",
+                    "odcinek-logowania",
                   );
                 }
               });
@@ -531,9 +539,7 @@ function ImportCsvModal({
       .filter((r) => r.status === "created" && r.password)
       .map((r) => ({ name: r.name, email: r.email, password: r.password as string }));
     if (cards.length === 0) { notify.info("Brak nowo utworzonych kont z hasłami do wydruku."); return; }
-    const { downloadLoginCards } = await import("@/lib/loginCards");
-    const loginUrl = `${window.location.origin}/login`;
-    await downloadLoginCards(cards, loginUrl, "odcinki-logowania");
+    await printLoginCards(cards, "odcinki-logowania");
   }
 
   const createdCount = results ? results.filter((r) => r.status === "created").length : 0;

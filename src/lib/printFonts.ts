@@ -1,8 +1,7 @@
 /**
  * Czcionka wszystkich wydruków PDF (ustawienie Settings.printFont). Szablony PDF używają
- * logicznej nazwy rodziny PRINT_FAMILY; pliki tej rodziny wybiera ustawienie:
- * serwer (lib/serverPdf) czyta je z bazy, generatory w przeglądarce pobierają je z
- * /api/print-font/<odmiana>. Pliki TTF w public/fonts (licencje obok plików).
+ * logicznej nazwy rodziny PRINT_FAMILY; pliki tej rodziny wybiera ustawienie, a wszystkie
+ * PDF renderuje serwer (lib/serverPdf). Pliki TTF w public/fonts (licencje obok plików).
  */
 export const PRINT_FONTS = [
   { value: "Lato", label: "Lato" },
@@ -26,8 +25,3 @@ export function printFontFile(font: PrintFont, style: PrintStyle): string {
   return `${font}-${PRINT_STYLES[style]}.ttf`;
 }
 
-/** Definicja rodziny dla pdfmake w przeglądarce (pliki z bieżącego ustawienia). */
-export function clientPrintFonts(origin: string): Record<string, Record<PrintStyle, string>> {
-  const url = (s: PrintStyle) => `${origin}/api/print-font/${s}`;
-  return { [PRINT_FAMILY]: { normal: url("normal"), bold: url("bold"), italics: url("italics"), bolditalics: url("bolditalics") } };
-}

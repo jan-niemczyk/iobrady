@@ -83,7 +83,7 @@ export default async function PublicVotePage({ params, searchParams }: {
           </section>
         ) : (
           <div>
-            <PublicPdfButton meetingId={meeting.id} voteId={vote.id} fileName={`glosowanie-${vote.number ?? vote.id}`} label="Pobierz raport PDF" />
+            <PublicPdfButton meetingId={meeting.id} voteId={vote.id} label="Pobierz raport PDF" />
           </div>
         )}
       </main>

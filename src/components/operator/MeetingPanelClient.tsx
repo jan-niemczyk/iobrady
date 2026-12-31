@@ -32,11 +32,8 @@ import { MeetingParticipantsLoader } from "@/components/operator/MeetingParticip
 import { AttachmentsManager } from "@/components/operator/AttachmentsManager";
 import { IconArrowLeft, IconArrowRight, IconChevronDown, IconChevronRight, IconChevronsRight, IconChevronUp, IconClose, IconDownload, IconTrash, IconUsers } from "@/components/ui/Icon";
 import { copyPublicLink } from "@/components/PublicViewActions";
-import { downloadReportsPdf, downloadReportsZip, downloadSignatureList, downloadAttendanceMergedList, downloadAttendanceLog, downloadCheckReportPdf } from "@/lib/generatePdf";
-import { downloadAgendaPdf, downloadAgendaDocx, type ProtocolData } from "@/lib/generateAgenda";
+import { downloadFile } from "@/lib/download";
 import Link from "next/link";
-import { downloadSpeechesReportPdf, downloadSpeechesReportDocx, type SpeechesReportData } from "@/lib/generateSpeechesReport";
-import type { ReportData } from "@/lib/reportTypes";
 import { groupOfItem, groupsOf, jointLabel, listMatches, type JointGroup } from "@/lib/jointLabel";
 import { ask, notify, notifyFailure, type ConfirmOptions, readUserError } from "@/lib/feedback";
 
@@ -275,136 +272,31 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [recomputeVote, setRecomputeVote] = useState<VoteState | null>(null);
   const [pdfBusy, setPdfBusy] = useState<string | null>(null); // id głosowania lub "all"
 
-  async function downloadOneReport(voteId: string, voteNumber: number | null) {
-    setPdfBusy(voteId);
+  // Wszystkie wydruki powstają na serwerze; panel tylko pobiera gotowy plik.
+  async function serverFile(busy: string | null, url: string, failMsg: string) {
+    if (busy) setPdfBusy(busy);
     try {
-      const r = await fetch(`/api/meetings/${state.id}/report-data?vote=${voteId}`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych raportu."); return; }
-      const { reports } = await r.json() as { reports: ReportData[] };
-      const mtgNo = state.number.replace(/[/\\]/g, "-");
-      await downloadReportsPdf(reports, `posiedzenie-${mtgNo}-glosowanie-${voteNumber ?? voteId.slice(-6)}`);
+      const r = await downloadFile(url);
+      if (!r.ok) notify.error(r.status === 404 && r.message ? r.message : failMsg);
     } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować pliku PDF. Spróbuj ponownie.");
+      void notifyFailure(e, failMsg);
     } finally {
-      setPdfBusy(null);
+      if (busy) setPdfBusy(null);
     }
   }
+  const api = `/api/meetings/${state.id}`;
+  const PDF_FAIL = "Nie udało się wygenerować pliku PDF. Spróbuj ponownie.";
+  const DOC_FAIL = "Nie udało się wygenerować dokumentu. Spróbuj ponownie.";
 
-  async function downloadAllReports() {
-    setPdfBusy("all");
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/report-data`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych raportów."); return; }
-      const { reports } = await r.json() as { reports: ReportData[] };
-      if (reports.length === 0) { notify.info("Brak zakończonych głosowań do raportu."); return; }
-      await downloadReportsPdf(reports, `raporty-posiedzenie-${state.number}`);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować pliku PDF. Spróbuj ponownie.");
-    } finally {
-      setPdfBusy(null);
-    }
-  }
-
-  async function exportProtocol(kind: "agenda-pdf" | "agenda-docx") {
-    setPdfBusy(kind);
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/protocol-data`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych porządku."); return; }
-      const data = await r.json() as ProtocolData;
-      const base = `porzadek-${state.number}`;
-      if (kind === "agenda-pdf") await downloadAgendaPdf(data, base);
-      else await downloadAgendaDocx(data, base);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować dokumentu. Spróbuj ponownie.");
-    } finally {
-      setPdfBusy(null);
-    }
-  }
-
-  async function exportSpeechesReport(kind: "pdf" | "docx") {
-    setPdfBusy(`speeches-${kind}`);
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/speeches-report`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych wystąpień."); return; }
-      const data = await r.json() as SpeechesReportData;
-      const base = `raport-wystapien-${state.number}`;
-      if (kind === "pdf") await downloadSpeechesReportPdf(data, base);
-      else await downloadSpeechesReportDocx(data, base);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować dokumentu. Spróbuj ponownie.");
-    } finally {
-      setPdfBusy(null);
-    }
-  }
-
-  async function downloadSignatureListPdf() {
-    setPdfBusy("signature");
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/signature-list`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych do listy podpisów."); return; }
-      const data = await r.json();
-      await downloadSignatureList(data, `lista-obecnosci-podpis-${state.number}`);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować pliku PDF. Spróbuj ponownie.");
-    } finally {
-      setPdfBusy(null);
-    }
-  }
-
-  async function downloadAttendanceMerged() {
-    setPdfBusy("att-merged");
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/attendance-log`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych obecności."); return; }
-      const data = await r.json();
-      await downloadAttendanceMergedList(data, `lista-obecnosci-${state.number}`);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować pliku PDF. Spróbuj ponownie.");
-    } finally {
-      setPdfBusy(null);
-    }
-  }
-
-  async function downloadAttendanceLogPdf() {
-    setPdfBusy("att-log");
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/attendance-log`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych obecności."); return; }
-      const data = await r.json();
-      await downloadAttendanceLog(data, `raport-obecnosci-${state.number}`);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować pliku PDF. Spróbuj ponownie.");
-    } finally {
-      setPdfBusy(null);
-    }
-  }
-
-  async function downloadCheckReport(checkId: string) {
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/attendance-report?check=${checkId}`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych obecności."); return; }
-      const { report } = await r.json();
-      if (!report) { notify.info("Brak danych tego sprawdzenia."); return; }
-      await downloadCheckReportPdf(report, `obecnosc-${state.number}-${checkId.slice(-6)}`);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się wygenerować pliku PDF. Spróbuj ponownie.");
-    }
-  }
-
-  async function downloadAllReportsZip() {
-    setPdfBusy("zip");
-    try {
-      const r = await fetch(`/api/meetings/${state.id}/report-data`);
-      if (!r.ok) { notify.error("Nie udało się pobrać danych raportów."); return; }
-      const { reports } = await r.json() as { reports: ReportData[] };
-      if (reports.length === 0) { notify.info("Brak zakończonych głosowań do raportu."); return; }
-      await downloadReportsZip(reports, `raporty-posiedzenie-${state.number}`);
-    } catch (e) {
-      void notifyFailure(e, "Nie udało się przygotować archiwum ZIP. Spróbuj ponownie.");
-    } finally {
-      setPdfBusy(null);
-    }
-  }
+  const downloadOneReport = (voteId: string) => serverFile(voteId, `${api}/report-data?vote=${voteId}&format=pdf`, PDF_FAIL);
+  const downloadAllReports = () => serverFile("all", `${api}/report-data?format=pdf`, PDF_FAIL);
+  const exportProtocol = (kind: "agenda-pdf" | "agenda-docx") => serverFile(kind, `${api}/protocol-data?format=${kind === "agenda-pdf" ? "pdf" : "docx"}`, DOC_FAIL);
+  const exportSpeechesReport = (kind: "pdf" | "docx") => serverFile(`speeches-${kind}`, `${api}/speeches-report?format=${kind}`, DOC_FAIL);
+  const downloadSignatureListPdf = () => serverFile("signature", `${api}/signature-list?format=pdf`, PDF_FAIL);
+  const downloadAttendanceMerged = () => serverFile("att-merged", `${api}/attendance-log?format=merged`, PDF_FAIL);
+  const downloadAttendanceLogPdf = () => serverFile("att-log", `${api}/attendance-log?format=log`, PDF_FAIL);
+  const downloadCheckReport = (checkId: string) => serverFile(null, `${api}/attendance-report?check=${checkId}&format=pdf`, PDF_FAIL);
+  const downloadAllReportsZip = () => serverFile("zip", `${api}/report-data?format=zip`, "Nie udało się przygotować archiwum ZIP. Spróbuj ponownie.");
   // Punkt do którego planujemy głosowanie (gdy composerMode === "plan")
   const [planningItem, setPlanningItem] = useState<{ id: string; title: string } | null>(null);
   const [editingMeeting, setEditingMeeting] = useState(false);
@@ -736,7 +628,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
       onComposition={() => setSeriesModal({ series: viewBlock })}
       onSettings={() => setBulkBlock(viewBlock)}
       onCopy={() => copyBlock(viewBlock, refetch)}
-      onReport={(v) => downloadOneReport(v.id, v.number)}
+      onReport={(v) => downloadOneReport(v.id)}
       extra={(v) => (<>
         {v.status !== "READY" && nextAfterPicked && v.id === pickedId && (
           <button className="btn" onClick={() => pickInBlock(viewBlock.id, nextAfterPicked.id)}>Następna dostępna: {viewVotes.findIndex((x) => x.id === nextAfterPicked.id) + 1}.</button>
@@ -824,7 +716,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                         <button
                           className="btn btn-sm"
                           disabled={pdfBusy === v.id}
-                          onClick={() => downloadOneReport(v.id, v.number)}
+                          onClick={() => downloadOneReport(v.id)}
                           title="Pobierz raport PDF"
                         >
                           {pdfBusy === v.id ? "…" : "Raport PDF"}
@@ -1622,7 +1514,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             <button
               className="btn me-auto"
               disabled={pdfBusy === resultsModal.id}
-              onClick={() => downloadOneReport(resultsModal.id, resultsModal.number)}
+              onClick={() => downloadOneReport(resultsModal.id)}
               title="Pobierz raport PDF z tego głosowania"
             >
               {pdfBusy === resultsModal.id ? "Generowanie…" : <><IconDownload size={15} /> Raport PDF</>}

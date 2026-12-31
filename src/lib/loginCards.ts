@@ -3,7 +3,6 @@
 // Uwaga: hasła da się wydrukować tylko w momencie ich nadania/zresetowania (system trzyma hash).
 
 import QRCode from "qrcode";
-import { clientPrintFonts } from "@/lib/printFonts";
 
 export interface LoginCard {
   name: string;      // imię i nazwisko
@@ -11,22 +10,12 @@ export interface LoginCard {
   password: string;  // hasło (jawne - tylko w chwili nadania)
 }
 
-async function loadPdfMake() {
-  const mod = await import("pdfmake/build/pdfmake");
-  const pdfMake = mod.default;
-  const base = typeof window !== "undefined" ? window.location.origin : "";
-  pdfMake.fonts = clientPrintFonts(base);
-  return pdfMake;
-}
-
 /**
- * Buduje i pobiera PDF z odcinkami logowania.
+ * Definicja PDF z odcinkami logowania (renderowanie na serwerze; hasła nie są zapisywane).
  * @param cards lista kont (imię, email, hasło)
  * @param loginUrl adres strony logowania (trafia do QR i na odcinek)
- * @param fileName nazwa pliku bez rozszerzenia
  */
-export async function downloadLoginCards(cards: LoginCard[], loginUrl: string, fileName = "odcinki-logowania") {
-  const pdfMake = await loadPdfMake();
+export async function loginCardsDoc(cards: LoginCard[], loginUrl: string): Promise<Record<string, unknown>> {
 
   // QR (ten sam adres dla wszystkich) - generujemy raz jako dataURL.
   const qrDataUrl = await QRCode.toDataURL(loginUrl, { margin: 1, width: 240 });
@@ -76,5 +65,5 @@ export async function downloadLoginCards(cards: LoginCard[], loginUrl: string, f
     defaultStyle: { font: "Lato" },
   };
 
-  pdfMake.createPdf(docDefinition as unknown as Parameters<typeof pdfMake.createPdf>[0]).download(`${fileName}.pdf`);
+  return docDefinition;
 }

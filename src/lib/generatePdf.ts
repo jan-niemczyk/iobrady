@@ -1,7 +1,10 @@
-"use client";
-
 import type { ReportData, ReportGroup } from "@/lib/reportTypes";
-import { clientPrintFonts } from "@/lib/printFonts";
+
+/**
+ * Definicje dokumentów PDF (pdfmake) dla raportów głosowań i wydruków obecności. Renderowanie
+ * wyłącznie na serwerze (serverPdf.renderPdf) - ta sama czcionka wydruków i ten sam wynik w każdym miejscu.
+ */
+export type DocDef = Record<string, unknown>;
 import { withDateText } from "@/lib/meetingName";
 import { markAtPosition, sortForPosition } from "@/lib/reportSort";
 import { BW_LINES, FS, chunk, groupHead, listNonVotingTables, listVoterTables } from "@/lib/listTablesPdf";
@@ -319,14 +322,6 @@ function reportContent(data: ReportData): Record<string, unknown>[] {
   return c;
 }
 
-async function loadPdfMake() {
-  const mod = await import("pdfmake/build/pdfmake");
-  const pdfMake = mod.default;
-  const base = typeof window !== "undefined" ? window.location.origin : "";
-  pdfMake.fonts = clientPrintFonts(base);
-  return pdfMake;
-}
-
 // Buduje docDefinition dla jednego raportu (własny licznik stron „X z Y" tego głosowania).
 function singleDocDefinition(r: ReportData, fileName: string) {
   return {
@@ -344,16 +339,11 @@ function singleDocDefinition(r: ReportData, fileName: string) {
   };
 }
 
-/** Generuje i pobiera PDF z jednym lub wieloma raportami w JEDNYM pliku (globalny licznik stron). */
-export async function downloadReportsPdf(reports: ReportData[], fileName: string) {
-  if (reports.length === 0) return;
-  const pdfMake = await loadPdfMake();
+/** PDF z jednym lub wieloma raportami w JEDNYM pliku (globalny licznik stron). */
+export function reportsDoc(reports: ReportData[], fileName: string): DocDef {
 
   // Pojedynczy raport - własny licznik „X z Y" tego głosowania.
-  if (reports.length === 1) {
-    pdfMake.createPdf(singleDocDefinition(reports[0], fileName)).download(`${fileName}.pdf`);
-    return;
-  }
+  if (reports.length === 1) return singleDocDefinition(reports[0], fileName);
 
   const content: Record<string, unknown>[] = [];
   reports.forEach((r, i) => {
@@ -377,7 +367,7 @@ export async function downloadReportsPdf(reports: ReportData[], fileName: string
     info: { title: fileName },
   };
 
-  pdfMake.createPdf(docDefinition).download(`${fileName}.pdf`);
+  return docDefinition;
 }
 
 // ─── Wydruki obecności (rozdz. 16.3) ───────────────────────────────────
@@ -410,12 +400,11 @@ const splitByUnits = (units: MeetingUnit[], people: { units?: string[] }[]) =>
  * Lista obecności DO PODPISU: Lp. | Nazwisko i imię | (Klub) | (Komisja) | Podpis.
  * Wysokie wiersze na odręczny podpis; nagłówek tabeli powtarzany na każdej stronie.
  */
-export async function downloadSignatureList(data: MetaBlock & {
+export function signatureListDoc(data: MetaBlock & {
   groupsEnabled: boolean;
   people: { lastName: string; firstName: string; groupShort?: string | null; units?: string[] }[];
   units?: MeetingUnit[];
 }, fileName: string) {
-  const pdfMake = await loadPdfMake();
   const withClub = data.groupsEnabled;
   const units = data.units ?? [];
   const withUnits = splitByUnits(units, data.people);
@@ -438,7 +427,7 @@ export async function downloadSignatureList(data: MetaBlock & {
   ].map((c) => ({ fontSize: FS_TABLE, margin: cellM, ...c })));
   const widths = ["auto", "*", ...(withClub ? ["auto"] : []), ...(withUnits ? [90] : []), 190];
 
-  pdfMake.createPdf({
+  return {
     content: [
       ...docHead(data, "Lista obecności"),
       {
@@ -449,16 +438,15 @@ export async function downloadSignatureList(data: MetaBlock & {
     defaultStyle: { font: "Lato", fontSize: FS },
     ...docFrame(data, "lista obecności do podpisu"),
     info: { title: fileName },
-  }).download(`${fileName}.pdf`);
+  };
 }
 
 /** Lista obecności posiedzenia: wykaz osób i podsumowanie dla każdego organu. */
-export async function downloadAttendanceMergedList(data: MetaBlock & {
+export function attendanceMergedDoc(data: MetaBlock & {
   groupsEnabled: boolean;
   mergedList: { lastName: string; firstName: string; groupShort?: string | null; present: boolean; units?: string[] }[];
   units?: MeetingUnit[];
 }, fileName: string) {
-  const pdfMake = await loadPdfMake();
   const withClub = data.groupsEnabled;
   const units = data.units ?? [];
   const L = data.mergedList;
@@ -493,7 +481,7 @@ export async function downloadAttendanceMergedList(data: MetaBlock & {
     sumRows.push([units.length === 1 ? units[0].name : data.organization, L.length, presentCount, L.length - presentCount]);
   }
 
-  pdfMake.createPdf({
+  return {
     content: [
       ...docHead(data, "Lista obecności"),
       {
@@ -511,16 +499,15 @@ export async function downloadAttendanceMergedList(data: MetaBlock & {
     defaultStyle: { font: "Lato", fontSize: FS },
     ...docFrame(data, "lista obecności"),
     info: { title: fileName },
-  }).download(`${fileName}.pdf`);
+  };
 }
 
 /** B1: raport obecności - tabela (wiersze: radni, kolumny: kolejne sprawdzenia). */
-export async function downloadAttendanceLog(data: MetaBlock & {
+export function attendanceLogDoc(data: MetaBlock & {
   groupsEnabled: boolean;
   columns: { id: string; kind: string; time: string; presentCount: number; eligibleCount: number }[];
   matrix: { lastName: string; firstName: string; groupShort?: string | null; cells: (boolean | null)[] }[];
 }, fileName: string) {
-  const pdfMake = await loadPdfMake();
   const withClub = data.groupsEnabled;
   const COLS_PER_TABLE = 8; // racjonalna liczba kolumn na jedną tabelę
 
@@ -561,16 +548,16 @@ export async function downloadAttendanceLog(data: MetaBlock & {
 
   content.push({ text: "ob. - obecny, nb. - nieobecny, - brak w danym sprawdzeniu", fontSize: FS - 2, margin: [0, 8, 0, 0] });
 
-  pdfMake.createPdf({
+  return {
     content,
     defaultStyle: { font: "Lato", fontSize: FS },
     ...docFrame(data, "raport obecności"),
     info: { title: fileName },
-  }).download(`${fileName}.pdf`);
+  };
 }
 
 /** K5: raport pojedynczego sprawdzenia obecności - bez decyzji o kworum, dostosowany do sprawdzania. */
-export async function downloadCheckReportPdf(data: {
+export function checkReportDoc(data: {
   organization: string; meetingName: string; meetingNumber: string; dateText: string;
   kindLabel: string; timeText: string;
   presentCount: number; absentCount: number; eligibleCount: number;
@@ -578,7 +565,6 @@ export async function downloadCheckReportPdf(data: {
   present: { lastName: string; firstName: string; groupShort?: string | null; markedAt?: string | null }[];
   absent: { lastName: string; firstName: string; groupShort?: string | null }[];
 }, fileName: string) {
-  const pdfMake = await loadPdfMake();
   const club = (g?: string | null) => (data.groupsEnabled && g ? ` (${g})` : "");
 
   const all = [
@@ -612,7 +598,7 @@ export async function downloadCheckReportPdf(data: {
     { text: "ob. - obecny, nb. - nieobecny", fontSize: FS - 2, margin: [0, 10, 0, 0] },
   ];
 
-  pdfMake.createPdf({
+  return {
     content,
     defaultStyle: { font: "Lato", fontSize: FS },
     pageMargins: [40, 44, 40, 40],
@@ -621,31 +607,16 @@ export async function downloadCheckReportPdf(data: {
       { text: `Strona ${cp} z ${pc}`, fontSize: 8, alignment: "right" },
     ] }),
     info: { title: fileName },
-  }).download(`${fileName}.pdf`);
+  };
 }
 
-/** Generuje ZIP z osobnym plikiem PDF dla każdego głosowania (każdy z własnym licznikiem „X z Y"). */
-export async function downloadReportsZip(reports: ReportData[], zipName: string) {
-  if (reports.length === 0) return;
-  const pdfMake = await loadPdfMake();
+/** ZIP z osobnym plikiem PDF dla każdego głosowania (każdy z własnym licznikiem „X z Y"). */
+export async function reportsZip(reports: ReportData[], render: (d: DocDef) => Promise<Buffer>): Promise<Buffer> {
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
-
   for (const r of reports) {
     const name = `glosowanie-${r.voteNumber}`;
-    const blob: Blob = await new Promise((resolve) => {
-      pdfMake.createPdf(singleDocDefinition(r, name)).getBlob((b: Blob) => resolve(b));
-    });
-    zip.file(`${name}.pdf`, blob);
+    zip.file(`${name}.pdf`, await render(singleDocDefinition(r, name)));
   }
-
-  const content = await zip.generateAsync({ type: "blob" });
-  const url = URL.createObjectURL(content);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${zipName}.zip`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }

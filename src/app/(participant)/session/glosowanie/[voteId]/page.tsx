@@ -23,7 +23,7 @@ export default async function ParticipantVotePage({ params }: { params: Promise<
     <div className="pt-page pt-page-wide">
       <div className="pt-btn-group">
         <a className="pt-btn pt-btn-sm" href={back}>Wróć do posiedzenia</a>
-        <ParticipantPdfButton data={data} />
+        <ParticipantPdfButton voteId={voteId} />
       </div>
       <section className="pt-panel"><div className="pt-panel-body"><VoteResultsBody data={data} headingLevel={1} /></div></section>
     </div>

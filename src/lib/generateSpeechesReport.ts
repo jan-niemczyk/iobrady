@@ -1,5 +1,5 @@
 import { withDateText } from "@/lib/meetingName";
-import { clientPrintFonts } from "@/lib/printFonts";
+import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, WidthType, BorderStyle } from "docx";
 
 interface SpeechRow {
   name: string; type: string;
@@ -11,13 +11,6 @@ type Block = { kind: "point"; point: SpeechPoint } | { kind: "out"; rows: Speech
 export interface SpeechesReportData {
   organization: string; meetingName: string; meetingNumber: string; dateText: string;
   blocks: Block[];
-}
-
-async function loadPdfMake() {
-  const mod = await import("pdfmake/build/pdfmake");
-  const pdfMake = mod.default;
-  pdfMake.fonts = clientPrintFonts(location.origin);
-  return pdfMake;
 }
 
 const FS = 10;
@@ -76,9 +69,9 @@ function pdfContent(data: SpeechesReportData): Record<string, unknown>[] {
   return c;
 }
 
-export async function downloadSpeechesReportPdf(data: SpeechesReportData, fileName: string) {
-  const pdfMake = await loadPdfMake();
-  pdfMake.createPdf({
+/** Raport wystąpień: definicja PDF i DOCX, renderowane na serwerze. */
+export function speechesReportPdfDoc(data: SpeechesReportData, fileName: string): Record<string, unknown> {
+  return {
     content: pdfContent(data),
     defaultStyle: { font: "Lato", fontSize: FS },
     pageMargins: [40, 48, 40, 40] as [number, number, number, number],
@@ -91,23 +84,12 @@ export async function downloadSpeechesReportPdf(data: SpeechesReportData, fileNa
       ],
     }),
     info: { title: fileName },
-  }).download(`${fileName}.pdf`);
+  };
 }
 
 const DOCX_FONT = "Arial";
 
-function saveBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = fileName;
-  document.body.appendChild(a); a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export async function downloadSpeechesReportDocx(data: SpeechesReportData, fileName: string) {
-  const docx = await import("docx");
-  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, WidthType, BorderStyle } = docx;
+export async function speechesReportDocx(data: SpeechesReportData): Promise<Buffer> {
   const run = (text: string, opts: Record<string, unknown> = {}) => new TextRun({ text, font: DOCX_FONT, ...opts });
 
   const children: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] = [];
@@ -152,5 +134,5 @@ export async function downloadSpeechesReportDocx(data: SpeechesReportData, fileN
     styles: { default: { document: { run: { font: DOCX_FONT, size: 18 } } } },
     sections: [{ children }],
   });
-  saveBlob(await Packer.toBlob(doc), `${fileName}.docx`);
+  return Buffer.from(await Packer.toBuffer(doc));
 }

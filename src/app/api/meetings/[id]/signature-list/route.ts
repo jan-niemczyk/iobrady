@@ -2,12 +2,14 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { comparePl } from "@/lib/sortPl";
+import { signatureListDoc } from "@/lib/generatePdf";
+import { pdfResponse } from "@/lib/serverPdf";
 
 /**
  * Dane do wygenerowania listy obecności DO PODPISU (wszyscy uprawnieni, niewykluczeni).
  * Kolejność alfabetyczna. Klub tylko gdy grupy włączone.
  */
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session || session.user.role !== "OPERATOR")
     return new NextResponse("Unauthorized", { status: 401 });
@@ -40,7 +42,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   const dateText = new Date(meeting.scheduledAt).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric" });
 
-  return NextResponse.json({
+  const data = {
     organization: settings?.organizationName ?? "",
     meetingName: meeting.name,
     meetingNumber: meeting.number,
@@ -48,5 +50,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     groupsEnabled,
     people,
     units: meeting.orgUnits.map((m) => ({ id: m.orgUnit.id, name: m.orgUnit.name, shortName: m.orgUnit.shortName ?? null })),
-  });
+  };
+  if (new URL(req.url).searchParams.get("format") === "pdf") {
+    const name = `lista-obecnosci-podpis-${meeting.number}`;
+    return pdfResponse(signatureListDoc(data, name), name);
+  }
+  return NextResponse.json(data);
 }

@@ -3,8 +3,8 @@ import { prisma } from "@/lib/db";
 import { PRINT_FAMILY, PRINT_STYLES, printFontFile, printFontOf, type PrintFont, type PrintStyle } from "@/lib/printFonts";
 
 /**
- * Generowanie PDF po stronie serwera (pdfmake, czcionka wydruków z ustawień, pliki w public/fonts) - dla dokumentów,
- * których bezpośredni adres pobrania musi egzekwować uprawnienia (raporty, interpelacje).
+ * Generowanie PDF po stronie serwera (pdfmake, czcionka wydruków z ustawień, pliki w public/fonts).
+ * Wszystkie wydruki PDF powstają tutaj: jeden kod, ten sam wynik, uprawnienia sprawdzane przy pobraniu.
  */
 type DocDefinition = Record<string, unknown>;
 
@@ -48,6 +48,14 @@ export function fileResponse(buf: Buffer, fileName: string, contentType: string)
   return new Response(new Uint8Array(buf), {
     headers: { "Content-Type": contentType, "Content-Disposition": contentDisposition(fileName), "Cache-Control": "private, no-store" },
   });
+}
+
+/** Nazwa pliku bez znaków niedozwolonych w systemach plików (np. „/” z numeru posiedzenia). */
+export const safeFileName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 150) || "dokument";
+
+/** PDF wyrenderowany na serwerze jako plik do pobrania. */
+export async function pdfResponse(doc: DocDefinition, fileName: string): Promise<Response> {
+  return fileResponse(await renderPdf(doc), `${safeFileName(fileName)}.pdf`, MIME.pdf);
 }
 
 export const MIME = {

@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { downloadFile } from "@/lib/download";
 
 /**
  * Pobranie raportu PDF głosowania (albo wszystkich zakończonych) w widoku publicznym.
- * PDF powstaje w przeglądarce tym samym szablonem co raporty operatora (pdfmake + Lato).
+ * PDF powstaje na serwerze tym samym szablonem co raporty operatora.
  */
-export function PublicPdfButton({ meetingId, voteId, fileName, label, className }: {
-  meetingId: string; voteId?: string; fileName: string; label: string; className?: string;
+export function PublicPdfButton({ meetingId, voteId, label, className }: {
+  meetingId: string; voteId?: string; label: string; className?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -15,13 +16,9 @@ export function PublicPdfButton({ meetingId, voteId, fileName, label, className 
   async function download() {
     setBusy(true); setError(null);
     try {
-      const q = voteId ? `?vote=${encodeURIComponent(voteId)}` : "";
-      const r = await fetch(`/api/public/meetings/${encodeURIComponent(meetingId)}/report-data${q}`, { cache: "no-store" });
-      if (!r.ok) throw new Error(String(r.status));
-      const { reports } = await r.json();
-      if (!reports?.length) { setError("Brak zakończonych głosowań do pobrania."); return; }
-      const { downloadReportsPdf } = await import("@/lib/generatePdf");
-      await downloadReportsPdf(reports, fileName);
+      const q = voteId ? `&vote=${encodeURIComponent(voteId)}` : "";
+      const r = await downloadFile(`/api/public/meetings/${encodeURIComponent(meetingId)}/report-data?format=pdf${q}`, { cache: "no-store" });
+      if (!r.ok) setError(r.status === 404 ? "Brak zakończonych głosowań do pobrania." : "Nie udało się przygotować pliku PDF. Spróbuj ponownie.");
     } catch {
       setError("Nie udało się przygotować pliku PDF. Spróbuj ponownie.");
     } finally {

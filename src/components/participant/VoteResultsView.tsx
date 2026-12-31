@@ -216,7 +216,7 @@ export function VoteResultsView({ voteId, onClose }: { voteId: string; onClose: 
         <div className="pt-panel-head pt-modal-head">
           <h2 id="vr-title" className="pt-panel-title">Wyniki głosowania{data ? ` nr ${data.voteNumber}` : ""}</h2>
           <div className="pt-btn-group">
-            {data && <ParticipantPdfButton data={data} />}
+            {data && <ParticipantPdfButton voteId={voteId} />}
             <button ref={closeRef} className="pt-btn pt-btn-sm" onClick={onClose}>Zamknij</button>
           </div>
         </div>
