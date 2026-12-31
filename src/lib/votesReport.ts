@@ -24,6 +24,10 @@ export interface VotesReportOptions {
   participation?: boolean;
   /** Organ: "main" (organ posiedzenia) albo oznaczenie organu głosowania (scopeLabel). */
   organ?: string | null;
+  /** Tylko głosowania jednego bloku głosowań (etap 6). */
+  block?: string | null;
+  /** Widok wewnętrzny operatora: także pozycje nieprzeprowadzone (bez numeru, czasu i wyniku). */
+  unheld?: boolean;
   /** Tylko głosowania jednej części posiedzenia (rozdz. 5). */
   sitting?: number | null;
 }
@@ -66,6 +70,8 @@ export interface VotesReport {
   variant: "full" | "short";
   votes: ReportVote[];
   participation: ParticipationTable[];
+  /** Pozycje nieprzeprowadzone (tylko widok wewnętrzny): tytuł i stan, bez przyczyny i wyniku. */
+  unheld: { title: string; state: string }[];
 }
 
 const TZ = "Europe/Warsaw";
@@ -107,6 +113,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
   } else if (sittings.filter((x) => x.startedAt).length > 1) {
     dateText = sittings.filter((x) => x.startedAt).map((x) => formatPlDate(new Date(x.startedAt!)) ?? "").join(", ");
   }
+  if (opts.block) votes = votes.filter((v) => v.seriesId === opts.block);
   if (opts.organ) votes = votes.filter((v) => (opts.organ === "main" ? !v.scopeLabel : v.scopeLabel === opts.organ));
   const t = (v: (typeof votes)[number]) => (v.openedAt ?? v.closedAt ?? v.createdAt).getTime();
   votes.sort(opts.order === "agenda"
@@ -243,6 +250,10 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     dateText,
     variant,
     votes: out,
+    unheld: opts.unheld ? (await prisma.vote.findMany({
+      where: { meetingId, status: { in: ["READY", "DRAFT", "IRRELEVANT", "CANCELLED", "INTERRUPTED"] }, ...(opts.block ? { seriesId: opts.block } : {}) },
+      orderBy: [{ seriesPos: "asc" }, { createdAt: "asc" }], select: { title: true, status: true },
+    })).map((v) => ({ title: v.title, state: v.status === "IRRELEVANT" ? "bezprzedmiotowe" : v.status === "CANCELLED" ? "anulowane" : v.status === "INTERRUPTED" ? "przerwane" : "nieotwarte" })) : [],
     participation: [...participation.entries()].map(([organ, m]) => ({
       organ, total: partTotals.get(organ) ?? 0,
       rows: [...m.entries()].map(([name, r]) => ({ name, ...r })).sort((a, b) => comparePl(a.name, b.name)),

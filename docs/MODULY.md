@@ -138,10 +138,20 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
   - Serwer: seria `kind = ELECTION` i `/api/vote-series/[id]/next-round`.
   - Interfejs: „Wybory w turach…” przy zamkniętej liście kandydatów.
   - Zwykła karta kandydatów (`type = LIST`) jest w CORE.
-- **`voteBlocks`**
-  - Serwer: seria `kind = SERIES`.
-  - Interfejs: przycisk „Seria…”.
-  - Sprawdzane osobno od `elections` (`seriesFeature(kind)` w trasach serii).
+- **`voteBlocks`** (etap 6/8: bloki głosowań i bezprzedmiotowość)
+  - Serwer: seria `kind = SERIES` = blok. Sprawdzane osobno od `elections` (`seriesFeature(kind)` w trasach serii); wybory wieloturowe działają bez bloków.
+  - Model: `VoteSeries.description`, `state` (PREPARED / ACTIVE / PAUSED / FINISHED), `startedAt`, `pausedAt`, `finishedAt`, `reorderUnlocked`; `Vote.irrelevantManual` (IRRELEVANT / RESTORED / null); tabela `VoteIrrelevance` (źródło, cel, `onOutcome` ADOPTED / REJECTED, prywatna uwaga operatora).
+  - Blok może łączyć głosowania z kilku niekolejnych punktów i ad hoc; głosowania jednego punktu mogą trafić do różnych bloków. Osobno: bieżący punkt, blok, pozycja w bloku (`seriesPos`), lokalny wybór operatora i otwarte głosowanie. Rozpoczęcie i zakończenie bloku nie kończy punktów i niczego nie otwiera.
+  - Trasy: `POST /api/vote-series/[id]/state` (`start` / `pause` / `resume` / `finish`, jeden prowadzony blok w posiedzeniu, wznowienie także zakończonego w dalszej części posiedzenia); `POST .../items` (`move` przed, po, na miejsce, do innego bloku albo poza blok; `add`; `duplicate` tuż po oryginale); `POST .../bulk` (jawność, większość, podstawa, ostateczność głosu dla przygotowanych); `POST .../copy` (kopia bloku); `PATCH /api/vote-series/[id]` (`description`, `reorderUnlocked`).
+  - Kolejność (`writeBlockOrder()` w `src/lib/voteBlocks.ts`): przeprowadzone pozycje zostają na swoich miejscach, historia nie jest przenumerowywana; głosowania komisji otwierane razem zostają w jednym bloku i obok siebie; w prowadzonym bloku zmiana kolejności wymaga świadomego włączenia (`reorderUnlocked`, zerowane przy zakończeniu). Formularz serii sortuje po `seriesPos`.
+  - Interfejs: zaznaczanie przygotowanych pozycji i „Blok z zaznaczonych”, nagłówek bloku ze stanem i opisem, przyciski prowadzenia, „Ustawienia pozycji…”, „Kopiuj blok”, włączanie zmiany kolejności; w wierszu: w górę / w dół, „Przenieś…”, „Duplikuj”, „Podgląd karty”. Tworzenie z tekstu i z porządku obrad zostaje poza modułem.
+  - **Bezprzedmiotowość** (`src/lib/irrelevance.ts`, `PUT /api/votes/[id]/irrelevance` - wymaga modułu): zwinięta sekcja w edycji pozycji z listami „Przyjęcie powoduje bezprzedmiotowość” i „Odrzucenie powoduje bezprzedmiotowość” (wyszukiwanie, wielokrotny wybór, cały punkt jednym działaniem, najpierw własny punkt i blok, potem pozostałe przygotowane pozycje posiedzenia).
+    - Walidacja: trwałe ID, brak wskazania siebie, sprzeczność (ten sam cel na obu listach) 409, cykl 409, źródło bez jednego rozstrzygnięcia (pakiet, lista, sondaż) 400, inny organ głosujący 409 - każda komisja ma własne rozstrzygnięcie.
+    - Skutek: po skutecznym wyniku źródła (wynik stosowany po reasumpcji) nieotwarte cele dostają `IRRELEVANT`. Brak kworum, anulowanie, pominięcie i przerwanie nie są odrzuceniem. Otwarcie bezprzedmiotowej pozycji jest blokowane także w API. Pozycje otwarte lub zamknięte z aktywną przyczyną: tylko konflikt w panelu, historia bez zmian.
+    - Przeliczenie (`recomputeIrrelevance()`): po zmianie powiązań, zamknięciu, korekcie większości, anulowaniu, reasumpcji i usunięciu. Usunięcie jednej z dwóch przyczyn nie odblokowuje pozycji. Ręczne oznaczenie i przywrócenie (`POST /api/votes/[id]/irrelevant`, CORE, bez uzasadnienia) jest zapamiętane i wygrywa z przeliczeniem.
+    - Kopia bloku przenosi powiązania tylko między nowymi ID; pominięte powiązania zewnętrzne wraca jako `skippedLinks`. Kopia pojedynczej pozycji powiązań nie przenosi.
+  - Widoczność: przyczyny z numerami źródeł, konflikt i uwagi tylko w panelu operatora. Radny, ekran sali i widok publiczny nie dostają przyczyn; publicznie pokazywane są tylko głosowania przeprowadzone.
+  - Raport zbiorczy: filtr `blok=<id>`; `pozycje=1` (wersja wewnętrzna) dodaje sekcję „Pozycje nieprzeprowadzone” z samym tytułem i stanem (nieotwarte / bezprzedmiotowe / anulowane / przerwane), bez numeru, czasu, wyniku i przyczyny. Protokół zachowuje chronologię; raport indywidualny bez zmian.
 - **Opcje głosowania**
   - `packageVotes` (`type = PACKAGE`), `polls` (`pollMode`), `booth` (`boothMode`), `votePin` (`pinRequired`).
   - Serwer: `voteFeatureGate()` przy tworzeniu (pojedynczo i zbiorczo) i edycji; `voteFeatureError()` przy otwarciu (`src/lib/openVote.ts`).

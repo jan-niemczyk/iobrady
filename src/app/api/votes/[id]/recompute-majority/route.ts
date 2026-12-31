@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { recomputeIrrelevance } from "@/lib/irrelevance";
 import { refreshResumptionDependents } from "@/lib/resumption";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
@@ -63,6 +64,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     } });
   });
   await refreshResumptionDependents(prisma, id, session.user.id);
+  await recomputeIrrelevance(prisma, vote.meetingId, session.user.id);
 
   await audit({
     action: "VOTE_MAJORITY_RECOMPUTED",

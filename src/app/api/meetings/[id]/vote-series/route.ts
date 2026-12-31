@@ -1,4 +1,5 @@
 import { requireFeature } from "@/lib/features";
+import { writeBlockOrder } from "@/lib/voteBlocks";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -14,6 +15,7 @@ const seriesConfig = z.object({
   seats: z.number().int().min(1).max(500).nullable().optional(),
   advanceRule: z.enum(["ALL", "DROP_LAST", "TOP"]).optional(),
   advanceTop: z.number().int().min(1).max(500).nullable().optional(),
+  description: z.string().max(2000).nullable().optional(),
 });
 const schema = seriesConfig.extend({ voteIds: z.array(z.string().max(64)).min(1).max(200) });
 
@@ -40,8 +42,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const seats = d.kind === "ELECTION" ? (d.seats ?? votes[0].maxSelections ?? 1) : null;
 
     const series = await prisma.$transaction(async (tx) => {
-      const s = await tx.voteSeries.create({ data: { meetingId, title: d.title, kind: d.kind, seats, advanceRule: d.advanceRule ?? "ALL", advanceTop: d.advanceTop ?? null } });
-      for (const [i, vid] of d.voteIds.entries()) await tx.vote.update({ where: { id: vid }, data: { seriesId: s.id, seriesPos: i + 1 } });
+      const s = await tx.voteSeries.create({ data: { meetingId, title: d.title, kind: d.kind, seats, advanceRule: d.advanceRule ?? "ALL", advanceTop: d.advanceTop ?? null, description: d.kind === "SERIES" ? (d.description?.trim() || null) : null } });
+      // Blok: wspólna ścieżka kolejności (partie komisji obok siebie, bez przenumerowania historii).
+      if (d.kind === "SERIES") await writeBlockOrder(tx, s, d.voteIds);
+      else for (const [i, vid] of d.voteIds.entries()) await tx.vote.update({ where: { id: vid }, data: { seriesId: s.id, seriesPos: i + 1 } });
       await audit({ action: "VOTE_SERIES_CHANGED", description: `${d.kind === "ELECTION" ? "Wybory" : "Seria głosowań"} „${d.title}” (${d.voteIds.length} gł.)`, meetingId, userId: session.user.id, metadata: { seriesId: s.id, voteIds: d.voteIds } }, tx);
       return s;
     });

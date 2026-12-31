@@ -1,4 +1,5 @@
 import { voteFeatureGate } from "@/lib/voteFeatures";
+import { recomputeIrrelevance } from "@/lib/irrelevance";
 import { refreshResumptionDependents } from "@/lib/resumption";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -194,6 +195,7 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     userId: session.user.id,
     metadata: { voteId: id, title: vote.title, number: vote.number },
   });
+  await recomputeIrrelevance(prisma, vote.meetingId, session.user.id);
   // Usunięta reasumpcja przestaje zmieniać wynik stosowany w zależnościach.
   if (vote.sourceKind === "RESUMPTION" && vote.sourceVoteId) await refreshResumptionDependents(prisma, vote.sourceVoteId, session.user.id);
 

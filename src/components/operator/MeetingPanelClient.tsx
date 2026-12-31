@@ -20,6 +20,7 @@ import { AgendaMemosModal } from "@/components/operator/AgendaMemosModal";
 import { OpinionFromVoteModal } from "@/components/operator/OpinionFromVoteModal";
 import { VotesReportModal } from "@/components/operator/VotesReportModal";
 import { SeriesModal, NextRoundModal, type SeriesState, type SeriesVote } from "@/components/operator/VoteSeriesModals";
+import { BlockStateButtons, BulkSettingsModal, CardPreviewModal, IrrelevanceLine, IrrelevanceSection, MoveModal, copyBlock, BLOCK_STATE_LABEL, type BlockVote } from "@/components/operator/VoteBlocksUI";
 import { Modal } from "@/components/operator/Modal";
 import { AgendaEditorClient } from "@/components/operator/AgendaEditorClient";
 import { DisplayControlPanel } from "@/components/operator/DisplayControlPanel";
@@ -54,6 +55,8 @@ interface VoteState {
   sourceNumber?: number | null;
   resumption?: { effective: boolean; effectiveNumber: number | null; conflict: { sourceNumber: number | null; numbers: (number | null)[] } | null } | null;
   corrections?: VoteCorrectionState[];
+  /** Etap 6: bezprzedmiotowość (przyczyny, konflikt, powiązania, decyzja operatora). */
+  irrelevance?: BlockVote["irrelevance"];
   title: string;
   createdAt?: string;
   description?: string | null;
@@ -227,7 +230,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const evtRef = useRef<EventSource | null>(null);
   const [composerMode, setComposerMode] = useState<"item" | "adhoc" | "plan" | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [seriesModal, setSeriesModal] = useState<{ series: SeriesState | null; initialIds?: string[] } | null>(null);
+  const [seriesModal, setSeriesModal] = useState<{ series: SeriesState | null; initialIds?: string[]; kind?: "SERIES" | "ELECTION" } | null>(null);
   const [nextRoundSeries, setNextRoundSeries] = useState<SeriesState | null>(null);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [justClosedId, setJustClosedId] = useState<string | null>(null);
@@ -245,6 +248,11 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
   // Kopia / reasumpcja / ponowienie: po utworzeniu pozycji przygotowanej otwiera się jej edycja.
   const [editAfterDerive, setEditAfterDerive] = useState<string | null>(null);
+  // Bloki głosowań: lokalny wybór operatora (prywatny, nie trafia do uczestników) i okna.
+  const [blockSel, setBlockSel] = useState<Set<string>>(new Set());
+  const [moveVote, setMoveVote] = useState<VoteState | null>(null);
+  const [previewVote, setPreviewVote] = useState<VoteState | null>(null);
+  const [bulkBlock, setBulkBlock] = useState<SeriesState | null>(null);
   // Zmiana punktu porządku obrad zakończonego głosowania.
   const [itemVote, setItemVote] = useState<VoteState | null>(null);
   const [recomputeVote, setRecomputeVote] = useState<VoteState | null>(null);
@@ -590,13 +598,24 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   };
   const seriesList = state.voteSeries ?? [];
   const seriesVotes = (sid: string) => state.votes.filter((v) => v.seriesId === sid).sort((a, b) => (a.seriesPos ?? 0) - (b.seriesPos ?? 0));
-  const plannedVotes = allVotes.filter((v) => v.status === "READY" && !v.seriesId).sort((a, b) => {
+  // Przygotowane i bezprzedmiotowe (bez numeru, czasu i wyniku) - poza przeprowadzonymi.
+  const plannedVotes = allVotes.filter((v) => (v.status === "READY" || v.status === "IRRELEVANT") && !v.seriesId).sort((a, b) => {
     const oa = orderOfItem(a.agendaItemId), ob = orderOfItem(b.agendaItemId);
     if (oa !== ob) return oa - ob;                 // najpierw wg punktu porządku
     return (a.createdAt ?? "").localeCompare(b.createdAt ?? ""); // potem wg kolejności dodania
   });
-  const doneVotes = allVotes.filter((v) => v.status !== "READY" && !(v.seriesId && seriesList.some((s) => s.id === v.seriesId)));
-  const seriesVoteData = (): SeriesVote[] => state.votes.map((v) => ({ id: v.id, title: v.title, number: v.number, status: v.status, type: v.type, seriesId: v.seriesId, scope: scopeOf(v), options: v.options, maxSelections: v.maxSelections }));
+  const doneVotes = allVotes.filter((v) => v.status !== "READY" && v.status !== "IRRELEVANT" && !(v.seriesId && seriesList.some((s) => s.id === v.seriesId)));
+  const seriesVoteData = (): SeriesVote[] => state.votes.map((v) => ({ id: v.id, title: v.title, number: v.number, status: v.status, type: v.type, seriesId: v.seriesId, seriesPos: v.seriesPos, scope: scopeOf(v), options: v.options, maxSelections: v.maxSelections }));
+  const blockVote = (v: VoteState): BlockVote => ({ ...v, scope: scopeOf(v) });
+  const blocks = seriesList.filter((x) => x.kind === "SERIES");
+  const seriesOf = (v: VoteState) => (v.seriesId ? seriesList.find((x) => x.id === v.seriesId) ?? null : null);
+  async function blockItem(seriesId: string, body: object, msg: string) {
+    const r = await fetch(`/api/vote-series/${seriesId}/items`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) { await notifyFailure(r); return; }
+    const d = await r.json().catch(() => ({}));
+    if (d.differences?.length) notify.warning(msg, d.differences.join("\n")); else notify.success(msg);
+    refetch();
+  }
 
   // Wiersz pojedynczego głosowania (używany w sekcjach: zaplanowane / przeprowadzone)
   function voteRow(v: VoteState, inSeries?: { pos: number; scopeChanged: string | null; next: boolean }) {
@@ -604,6 +623,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
     return (
       <li key={v.id} className={`list-group-item d-flex flex-column gap-2${isCurrentItem ? " vote-row-current" : ""}${inSeries ? " ps-4" : ""}`}>
                     <div className="d-flex align-items-start gap-2 min-w-0">
+                      {on("voteBlocks") && !v.seriesId && v.status === "READY" && state.status !== "CLOSED" && (
+                        <input type="checkbox" className="form-check-input mt-1" aria-label={`Zaznacz: ${v.title}`} checked={blockSel.has(v.id)}
+                          onChange={(e) => setBlockSel((x) => { const n = new Set(x); if (e.target.checked) n.add(v.id); else n.delete(v.id); return n; })} />
+                      )}
                       {inSeries && <span className="row-num mono small">{inSeries.pos}.</span>}
                       {v.number != null && (
                         <span className="row-num mono small">#{v.number}</span>
@@ -621,6 +644,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                           <div className="small text-body-secondary mt-1" style={{ overflowWrap: "anywhere" }}>{v.description}</div>
                         )}
                         <VoteLineage v={v} />
+                        <IrrelevanceLine vote={blockVote(v)} />
                         <div className="small text-body-secondary mt-1">
                           {v.visibility === "OPEN" ? "Jawne" : "Tajne"}{v.boothMode ? " - tryb kotarkowy" : ""} - {v.pollMode ? "ankieta" : labelForType(v.type)} - {VOTE_STATUS_LABEL[v.status]}
                           {v.status === "CLOSED" && v.type !== "LIST" && v.type !== "QUORUM" && v.type !== "PACKAGE" && (
@@ -648,6 +672,21 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                       </div>
                     </div>
                     <div className="d-flex flex-wrap gap-1 ps-4 ms-2">
+                      {inSeries && seriesOf(v)?.kind === "SERIES" && (v.status === "READY" || v.status === "IRRELEVANT") && on("voteBlocks") && state.status !== "CLOSED" && (() => {
+                        const sr = seriesOf(v)!;
+                        const idx = seriesVotes(sr.id).findIndex((x) => x.id === v.id);
+                        return (
+                          <>
+                            <button className="btn btn-sm" disabled={pending || idx === 0} aria-label={`W górę: ${v.title}`} onClick={() => blockItem(sr.id, { action: "move", voteId: v.id, index: idx - 1 }, "Przeniesiono pozycję.")}>W górę</button>
+                            <button className="btn btn-sm" disabled={pending} aria-label={`W dół: ${v.title}`} onClick={() => blockItem(sr.id, { action: "move", voteId: v.id, index: idx + 1 }, "Przeniesiono pozycję.")}>W dół</button>
+                            <button className="btn btn-sm" disabled={pending} onClick={() => setMoveVote(v)}>Przenieś…</button>
+                            <button className="btn btn-sm" disabled={pending} onClick={() => blockItem(sr.id, { action: "duplicate", voteId: v.id }, "Zduplikowano pozycję.")}>Duplikuj</button>
+                          </>
+                        );
+                      })()}
+                      {(v.status === "READY" || v.status === "IRRELEVANT") && (
+                        <button className="btn btn-sm" onClick={() => setPreviewVote(v)}>Podgląd karty</button>
+                      )}
                       {v.status === "READY" && (v.orgUnitIds?.length ?? 0) > 0 && (
                         <button className="btn btn-sm" onClick={() => setScopeCheckVoteId(v.id)}>Uprawnieni</button>
                       )}
@@ -739,6 +778,12 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                           )}
                           {v.status !== "OPEN" && (
                             <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => deriveVote(v, "COPY")}>Kopiuj głosowanie</button></li>
+                          )}
+                          {v.status === "READY" && (
+                            <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => act(`/api/votes/${v.id}/irrelevant`, { irrelevant: true }, undefined, "POST", "Oznaczono jako bezprzedmiotowe.")}>Oznacz jako bezprzedmiotowe</button></li>
+                          )}
+                          {v.status === "IRRELEVANT" && (
+                            <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => act(`/api/votes/${v.id}/irrelevant`, { irrelevant: false }, undefined, "POST", "Przywrócono pozycję.")}>Przywróć</button></li>
                           )}
                           <li>
                             <button type="button" className="dropdown-item" disabled={pending} onClick={() => renameVote(v.id, v.title, v.adHoc, v.contextLabel)}>
@@ -1243,6 +1288,11 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   <button className="btn btn-sm" onClick={() => setImportOpen(true)}>
                     Importuj z tekstu
                   </button>
+                  {on("voteBlocks") && blockSel.size > 0 && (
+                    <button className="btn btn-sm btn-primary" onClick={() => setSeriesModal({ series: null, kind: "SERIES", initialIds: allVotes.filter((v) => blockSel.has(v.id)).sort((a, b) => orderOfItem(a.agendaItemId) - orderOfItem(b.agendaItemId) || (a.createdAt ?? "").localeCompare(b.createdAt ?? "")).map((v) => v.id) })}>
+                      Blok z zaznaczonych ({blockSel.size})
+                    </button>
+                  )}
                   {on("voteBlocks") && (
                     <button className="btn btn-sm" onClick={() => setSeriesModal({ series: null })}>
                       Seria…
@@ -1263,9 +1313,13 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                   return [
                     <li key={`s-${sr.id}`} className="list-group-item py-2 bg-body-tertiary d-flex flex-wrap align-items-center gap-2">
                       <div className="flex-grow-1 min-w-0">
-                        <span className="small fw-semibold">{sr.kind === "ELECTION" ? "Wybory" : "Seria"}: {sr.title}</span>
+                        <span className="small fw-semibold">{sr.kind === "ELECTION" ? "Wybory" : "Blok"}: {sr.title}</span>
+                        {sr.kind === "SERIES" && <span className="badge text-bg-light border ms-2">{BLOCK_STATE_LABEL[sr.state ?? "PREPARED"]}</span>}
+                        {sr.kind === "SERIES" && sr.reorderUnlocked && <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2">zmiana kolejności włączona</span>}
+                        {sr.description && <div className="small text-body-secondary" style={{ overflowWrap: "anywhere" }}>{sr.description}</div>}
                         {el && <span className="small text-body-secondary"> - miejsc {el.seats}, wybrani: {el.elected.length ? el.elected.join(", ") : "-"}, pozostało {el.remainingSeats}</span>}
                       </div>
+                      {sr.kind === "SERIES" && on("voteBlocks") && state.status !== "CLOSED" && <BlockStateButtons block={sr} onDone={refetch} />}
                       {el && state.status !== "CLOSED" && (
                         <button className={`btn btn-sm${canNext ? " btn-primary" : ""}`} disabled={!canNext} onClick={() => setNextRoundSeries(sr)}>Kolejna tura…</button>
                       )}
@@ -1274,6 +1328,15 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                           <button className="btn btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label={`Seria ${sr.title}: czynności`}>Seria</button>
                           <ul className="dropdown-menu dropdown-menu-end">
                             <li><button type="button" className="dropdown-item" onClick={() => setSeriesModal({ series: sr })}>Kolejność i skład…</button></li>
+                            {sr.kind === "SERIES" && on("voteBlocks") && (<>
+                              <li><button type="button" className="dropdown-item" onClick={() => setBulkBlock(sr)}>Ustawienia pozycji…</button></li>
+                              <li><button type="button" className="dropdown-item" onClick={() => copyBlock(sr, refetch)}>Kopiuj blok</button></li>
+                              {(sr.state === "ACTIVE" || sr.state === "PAUSED") && (
+                                <li><button type="button" className="dropdown-item" onClick={() => act(`/api/vote-series/${sr.id}`, { reorderUnlocked: !sr.reorderUnlocked }, undefined, "PATCH", sr.reorderUnlocked ? "Wyłączono zmianę kolejności." : "Włączono zmianę kolejności.")}>
+                                  {sr.reorderUnlocked ? "Wyłącz zmianę kolejności" : "Włącz zmianę kolejności"}
+                                </button></li>
+                              )}
+                            </>)}
                             <li><button type="button" className="dropdown-item text-danger" onClick={() => act(`/api/vote-series/${sr.id}`, undefined, { title: "Rozwiązać serię?", message: "Głosowania zostaną jako zwykłe.", confirmLabel: "Rozwiąż" }, "DELETE", "Seria została rozwiązana.")}>Rozwiąż serię</button></li>
                           </ul>
                         </div>
@@ -1518,10 +1581,16 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         );
       })()}
 
+      {moveVote && (
+        <MoveModal vote={blockVote(moveVote)} blocks={blocks} votesOf={(sid) => seriesVotes(sid).map(blockVote)}
+          onClose={() => setMoveVote(null)} onDone={() => { setMoveVote(null); refetch(); }} />
+      )}
+      {previewVote && <CardPreviewModal vote={blockVote(previewVote)} onClose={() => setPreviewVote(null)} />}
+      {bulkBlock && <BulkSettingsModal block={bulkBlock} onClose={() => setBulkBlock(null)} onDone={() => { setBulkBlock(null); refetch(); }} />}
       {seriesModal && (
         <SeriesModal meetingId={state.id} series={seriesModal.series} initialIds={seriesModal.initialIds} votes={seriesVoteData()}
-          kinds={{ SERIES: on("voteBlocks"), ELECTION: on("elections") }}
-          onClose={() => setSeriesModal(null)} onDone={() => { setSeriesModal(null); void refetch(); }} />
+          kinds={{ SERIES: on("voteBlocks"), ELECTION: on("elections") }} defaultKind={seriesModal.kind}
+          onClose={() => setSeriesModal(null)} onDone={() => { setSeriesModal(null); setBlockSel(new Set()); void refetch(); }} />
       )}
       {nextRoundSeries && (() => {
         const fresh = (state.voteSeries ?? []).find((x) => x.id === nextRoundSeries.id);
@@ -1541,7 +1610,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
       {opinionVote && <OpinionFromVoteModal vote={opinionVote} onClose={() => setOpinionVote(null)} />}
       {votesReportOpen && (
         <VotesReportModal meetingId={state.id} onClose={() => setVotesReportOpen(false)}
-          votes={state.votes.filter((v) => v.status === "CLOSED")} agenda={state.agenda} sittings={state.sittings} />
+          votes={state.votes.filter((v) => v.status === "CLOSED")} agenda={state.agenda} sittings={state.sittings}
+          blocks={(state.voteSeries ?? []).filter((x) => x.kind === "SERIES").map((x) => ({ id: x.id, title: x.title }))} />
       )}
       {sittingModal && (
         <SittingModal
@@ -1612,6 +1682,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
           agenda={state.agenda}
           participants={state.participants.map((p) => ({ id: p.id, name: p.name, groupShort: p.groupShort ?? null }))}
           editVote={editComposerVote}
+          irrelevance={on("voteBlocks") && editComposerVote.type === "STANDARD" && !editComposerVote.pollMode
+            ? { vote: blockVote(editComposerVote), votes: state.votes.map(blockVote), onSaved: refetch } : undefined}
           onClose={() => setEditComposerVote(null)}
           onCreated={() => { setEditComposerVote(null); refetch(); }}
         />
@@ -2406,9 +2478,11 @@ function ScopeCheckModal({ voteId, onClose }: { voteId: string; onClose: () => v
 }
 
 function VoteComposerModal({
-  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, editVote, onClose, onCreated, orgUnits = [], features,
+  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, editVote, onClose, onCreated, orgUnits = [], features, irrelevance,
 }: {
   features?: FeatureMap;
+  /** Moduł „Bloki głosowań”: sekcja powiązań bezprzedmiotowości w edycji (wszystkie pozycje posiedzenia). */
+  irrelevance?: { vote: BlockVote; votes: BlockVote[]; onSaved: () => void };
   /** Grupy posiedzenia: wybór uprawnionych (rozdz. 3). */
   orgUnits?: { id: string; name: string; shortName: string | null }[];
   meetingId: string;
@@ -2881,6 +2955,10 @@ function VoteComposerModal({
                   <input className="form-check-input" type="checkbox" id="vc-open" checked={openImmediately} onChange={(e) => setOpenImmediately(e.target.checked)} />
                   <label className="form-check-label" htmlFor="vc-open">Otwórz od razu</label>
                 </div>
+              )}
+
+              {isEdit && irrelevance && (
+                <IrrelevanceSection vote={irrelevance.vote} votes={irrelevance.votes} agenda={agenda} onSaved={irrelevance.onSaved} />
               )}
 
               {error && <div className="alert alert-danger py-2 mb-0">{error}</div>}

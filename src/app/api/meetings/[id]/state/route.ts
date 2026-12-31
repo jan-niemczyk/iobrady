@@ -1,4 +1,5 @@
 import { voteFigures } from "@/lib/voteFigures";
+import { irrelevanceView } from "@/lib/irrelevance";
 import { resumptionState } from "@/lib/resumption";
 import { getFeatures } from "@/lib/features";
 import { ensureDisplayToken } from "@/lib/displayAccess";
@@ -166,7 +167,15 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       for (const v of inChain) if (![...chains.values()].some((c) => c.ids.includes(v.id))) { const st = await resumptionState(prisma, v.id); chains.set(st.rootId, st); }
       const chainOf = (id: string) => [...chains.values()].find((c) => c.ids.includes(id)) ?? null;
       const numberOf = (id: string | null) => meeting.votes.find((x) => x.id === id)?.number ?? null;
+      // Bezprzedmiotowość (etap 6): przyczyny z numerami źródeł, konflikty i powiązania - tylko operator.
+      const irr = await irrelevanceView(prisma, meeting.id);
       return meeting.votes.map(v => ({
+      irrelevance: {
+        manual: v.irrelevantManual,
+        causes: (irr.causes.get(v.id) ?? []).map((c) => ({ sourceVoteId: c.sourceVoteId, sourceNumber: c.sourceNumber, sourceTitle: c.sourceTitle, outcome: c.outcome })),
+        conflict: irr.conflicts.has(v.id),
+        links: irr.links.get(v.id) ?? null,
+      },
       sourceVoteId: v.sourceVoteId, sourceKind: v.sourceKind, sourceNumber: numberOf(v.sourceVoteId),
       resumption: (() => {
         const c = chainOf(v.id);
@@ -213,7 +222,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     })),
     // Serie głosowań i wybory (rozdz. 15): kolejność, stan wyborów i propozycja kolejnej tury.
     voteSeries: await Promise.all((await prisma.voteSeries.findMany({ where: { meetingId: meeting.id }, orderBy: { createdAt: "asc" } })).map(async (vs) => ({
-      id: vs.id, title: vs.title, kind: vs.kind, seats: vs.seats, advanceRule: vs.advanceRule, advanceTop: vs.advanceTop, withdrawn: vs.withdrawn,
+      id: vs.id, title: vs.title, kind: vs.kind, seats: vs.seats, description: vs.description, state: vs.state, reorderUnlocked: vs.reorderUnlocked,
+      startedAt: vs.startedAt?.toISOString() ?? null, pausedAt: vs.pausedAt?.toISOString() ?? null, finishedAt: vs.finishedAt?.toISOString() ?? null, advanceRule: vs.advanceRule, advanceTop: vs.advanceTop, withdrawn: vs.withdrawn,
       election: vs.kind === "ELECTION" ? await seriesElection(prisma, vs.id) : null,
     }))),
     speakerLists: await Promise.all(meeting.speakerLists.map(async (sl) => ({

@@ -15,6 +15,10 @@ export interface SeriesState {
   advanceTop: number | null;
   withdrawn: string[];
   election: ElectionState | null;
+  /** Blok głosowań (etap 6). */
+  description?: string | null;
+  state?: string;
+  reorderUnlocked?: boolean;
 }
 
 export interface SeriesVote {
@@ -24,6 +28,7 @@ export interface SeriesVote {
   status: string;
   type: string;
   seriesId?: string | null;
+  seriesPos?: number | null;
   scope: string | null;
   options: { label: string; resultCount?: number | null }[];
   maxSelections: number | null;
@@ -42,7 +47,9 @@ async function send(method: string, url: string, body?: unknown) {
 }
 
 /** Utworzenie albo zmiana serii: nazwa, rodzaj, kolejność głosowań (z organem głosującym). */
-export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onDone, kinds = { SERIES: true, ELECTION: true } }: {
+export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onDone, kinds = { SERIES: true, ELECTION: true }, defaultKind }: {
+  /** Rodzaj wybrany z góry (np. blok z zaznaczonych pozycji). */
+  defaultKind?: "SERIES" | "ELECTION";
   meetingId: string;
   /** Rodzaje dostępne według modułów (bloki głosowań, wybory wieloturowe). */
   kinds?: { SERIES: boolean; ELECTION: boolean };
@@ -54,33 +61,36 @@ export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onD
   onDone: () => void;
 }) {
   const [title, setTitle] = useState(series?.title ?? "");
-  const [kind, setKind] = useState(series?.kind ?? ((initialIds?.length && kinds.ELECTION) || !kinds.SERIES ? "ELECTION" : "SERIES"));
+  const [kind, setKind] = useState(series?.kind ?? defaultKind ?? ((initialIds?.length && kinds.ELECTION) || !kinds.SERIES ? "ELECTION" : "SERIES"));
+  const [description, setDescription] = useState(series?.description ?? "");
   const firstList = votes.find((v) => initialIds?.includes(v.id));
   const [seats, setSeats] = useState(String(series?.seats ?? firstList?.maxSelections ?? 1));
   const [rule, setRule] = useState(series?.advanceRule ?? "ALL");
   const [top, setTop] = useState(series?.advanceTop != null ? String(series.advanceTop) : "");
-  const [ids, setIds] = useState<string[]>(() => series ? votes.filter((v) => v.seriesId === series.id).map((v) => v.id) : (initialIds ?? []));
+  // Kolejność z seriesPos (stan posiedzenia jest posortowany inaczej).
+  const [ids, setIds] = useState<string[]>(() => series ? votes.filter((v) => v.seriesId === series.id).sort((a, b) => (a.seriesPos ?? 0) - (b.seriesPos ?? 0)).map((v) => v.id) : (initialIds ?? []));
   const [busy, setBusy] = useState(false);
   const byId = useMemo(() => new Map(votes.map((v) => [v.id, v])), [votes]);
-  const fixed = (id: string) => { const s = byId.get(id)?.status; return s !== "READY" && s !== "DRAFT"; };
+  const fixed = (id: string) => { const s = byId.get(id)?.status; return s !== "READY" && s !== "DRAFT" && s !== "IRRELEVANT"; };
   const available = votes.filter((v) => !ids.includes(v.id) && !v.seriesId && v.status === "READY" && (kind !== "ELECTION" || v.type === "LIST"));
+  const desc = kind === "SERIES" ? { description: description.trim() || null } : {};
   const move = (i: number, d: -1 | 1) => setIds((a) => { const b = [...a]; [b[i], b[i + d]] = [b[i + d], b[i]]; return b; });
 
   async function save() {
     const cfg = kind === "ELECTION" ? { seats: Math.max(1, parseInt(seats, 10) || 1), advanceRule: rule, advanceTop: rule === "TOP" && top ? parseInt(top, 10) : null } : {};
     setBusy(true);
     const r = series
-      ? await send("PATCH", `/api/vote-series/${series.id}`, { title, voteIds: ids, ...cfg })
-      : await send("POST", `/api/meetings/${meetingId}/vote-series`, { title, kind, voteIds: ids, ...cfg });
+      ? await send("PATCH", `/api/vote-series/${series.id}`, { title, voteIds: ids, ...cfg, ...desc })
+      : await send("POST", `/api/meetings/${meetingId}/vote-series`, { title, kind, voteIds: ids, ...cfg, ...desc });
     setBusy(false);
     if (!r) return;
-    notify.success(series ? "Zapisano serię" : kind === "ELECTION" ? "Utworzono wybory" : "Utworzono serię głosowań");
+    notify.success(series ? "Zapisano serię" : kind === "ELECTION" ? "Utworzono wybory" : "Utworzono blok głosowań");
     onDone();
   }
 
   let prevScope: string | null | undefined;
   return (
-    <Modal title={series ? (series.kind === "ELECTION" ? "Wybory" : "Seria głosowań") : kind === "ELECTION" ? "Wybory w turach" : "Nowa seria głosowań"} onClose={onClose} size="lg"
+    <Modal title={series ? (series.kind === "ELECTION" ? "Wybory" : "Seria głosowań") : kind === "ELECTION" ? "Wybory w turach" : "Nowy blok głosowań"} onClose={onClose} size="lg"
       footer={<>
         <button className="btn" onClick={onClose}>Anuluj</button>
         <button className="btn btn-primary" disabled={busy || !title.trim() || ids.length === 0} onClick={save}>Zapisz</button>
@@ -101,6 +111,12 @@ export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onD
             </div>
           )}
         </div>
+        {kind === "SERIES" && (
+          <div>
+            <label className="form-label" htmlFor="vs-desc">Opis</label>
+            <textarea id="vs-desc" className="form-control" rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+        )}
         {kind === "ELECTION" && (
           <div className="row g-2">
             <div className="col-6 col-md-3">

@@ -42,6 +42,7 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
   // Szybkie kontrole przed transakcją (komunikat dla operatora); rozstrzygające - pod blokadą niżej.
   for (const vote of ordered) {
     if (vote.status === VoteStatus.OPEN) return { ok: false, status: 409, message: `${prefix(vote)}Głosowanie jest już otwarte.` };
+    if (vote.status === VoteStatus.IRRELEVANT) return { ok: false, status: 409, message: `${prefix(vote)}Pozycja jest bezprzedmiotowa - przywróć ją, aby otworzyć.` };
     if (vote.status !== VoteStatus.READY && vote.status !== VoteStatus.DRAFT)
       return { ok: false, status: 400, message: `${prefix(vote)}Nie można otworzyć - głosowanie w statusie ${vote.status}` };
     if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(vote.meeting.status))
@@ -97,6 +98,7 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
         const vote = await tx.vote.findUnique({ where: { id: pre.id } });
         if (!vote) throw new HttpError(404, "Not found");
         if (vote.status === VoteStatus.OPEN) throw new HttpError(409, `${prefix(pre)}Głosowanie jest już otwarte.`);
+        if (vote.status === VoteStatus.IRRELEVANT) throw new HttpError(409, `${prefix(pre)}Pozycja jest bezprzedmiotowa - przywróć ją, aby otworzyć.`);
         if (vote.status !== VoteStatus.READY && vote.status !== VoteStatus.DRAFT)
           throw new HttpError(400, `${prefix(pre)}Nie można otworzyć - głosowanie w statusie ${vote.status}`);
         const scope = vote.orgUnitIds;

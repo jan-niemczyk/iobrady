@@ -3,16 +3,20 @@
 import { useMemo, useState } from "react";
 import { sittingAt, type SittingView } from "@/lib/sittingsView";
 
-type V = { id: string; number: number | null; title: string; agendaItemId: string | null; scopeLabel?: string | null; openedAt: string | null };
+type V = { id: string; number: number | null; title: string; agendaItemId: string | null; scopeLabel?: string | null; openedAt: string | null; seriesId?: string | null };
 type Item = { id: string; number: string; title: string; unnumbered?: boolean };
 
 /**
  * Raport z głosowań - ustawienia przed pobraniem (rozdz. 16.5): wszystkie albo wybrane głosowania,
  * organ, kolejność, wariant i zestawienie udziału. Ustawienia nie dotyczą raportów indywidualnych.
  */
-export function VotesReportModal({ meetingId, votes, agenda, organization, sittings = [], onClose }: {
-  meetingId: string; votes: V[]; agenda: Item[]; organization?: string; sittings?: SittingView[]; onClose: () => void;
+export function VotesReportModal({ meetingId, votes, agenda, organization, sittings = [], blocks = [], onClose }: {
+  meetingId: string; votes: V[]; agenda: Item[]; organization?: string; sittings?: SittingView[];
+  /** Bloki głosowań (moduł) - filtr raportu. */
+  blocks?: { id: string; title: string }[]; onClose: () => void;
 }) {
+  const [block, setBlock] = useState("");
+  const [unheld, setUnheld] = useState(false);
   const started = sittings.filter((x) => x.startedAt);
   const [sitting, setSitting] = useState("");
   const closed = useMemo(() => [...votes].sort((a, b) => (a.openedAt ?? "").localeCompare(b.openedAt ?? "") || (a.number ?? 0) - (b.number ?? 0)), [votes]);
@@ -23,7 +27,7 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, sitti
   const [order, setOrder] = useState<"time" | "agenda">("time");
   const [variant, setVariant] = useState<"full" | "short">("full");
   const [participation, setParticipation] = useState(true);
-  const visible = closed.filter(inOrgan).filter((v) => !sitting || sittingAt(sittings, v.openedAt) === Number(sitting));
+  const visible = closed.filter(inOrgan).filter((v) => !block || v.seriesId === block).filter((v) => !sitting || sittingAt(sittings, v.openedAt) === Number(sitting));
   const chosen = visible.filter((v) => sel.has(v.id));
   const itemLabel = (id: string | null) => {
     const a = agenda.find((x) => x.id === id);
@@ -34,6 +38,8 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, sitti
     if (participation) q.set("participation", "1");
     if (organ) q.set("organ", organ);
     if (sitting) q.set("czesc", sitting);
+    if (block) q.set("blok", block);
+    if (unheld) q.set("pozycje", "1");
     if (chosen.length !== visible.length) q.set("ids", chosen.map((v) => v.id).join(","));
     return `/api/meetings/${meetingId}/votes-report?${q}`;
   };
@@ -73,6 +79,15 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, sitti
                     <option value="short">skrócony</option>
                   </select>
                 </div>
+                {blocks.length > 0 && (
+                  <div className="col-12 col-md-4">
+                    <label className="form-label" htmlFor="vr-block">Blok głosowań</label>
+                    <select id="vr-block" className="form-select" value={block} onChange={(e) => setBlock(e.target.value)}>
+                      <option value="">Wszystkie</option>
+                      {blocks.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+                    </select>
+                  </div>
+                )}
                 {started.length > 1 && (
                   <div className="col-12 col-md-4">
                     <label className="form-label" htmlFor="vr-sit">Część posiedzenia</label>
@@ -84,6 +99,7 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, sitti
                 )}
                 <div className="col-12">
                   <label className="form-check mb-0"><input type="checkbox" className="form-check-input" checked={participation} onChange={(e) => setParticipation(e.target.checked)} /> <span className="form-check-label">Zestawienie udziału w głosowaniach jawnych</span></label>
+                  <label className="form-check mb-0"><input type="checkbox" className="form-check-input" checked={unheld} onChange={(e) => setUnheld(e.target.checked)} /> <span className="form-check-label">Pozycje nieprzeprowadzone (wewnętrzny)</span></label>
                 </div>
               </div>
               <fieldset>

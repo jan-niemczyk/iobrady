@@ -98,6 +98,10 @@ export async function votesReportPdf(r: VotesReport): Promise<Buffer> {
   if (!r.votes.length) content.push({ text: "Brak zamkniętych głosowań w wybranym zakresie." });
   r.votes.forEach((v, i) => content.push(...pdfVote(r, v, i === 0)));
   content.push(...pdfParticipation(r));
+  if (r.unheld.length) content.push(
+    { text: "Pozycje nieprzeprowadzone", bold: true, fontSize: 12, margin: [0, 22, 0, 6], headlineLevel: 1 },
+    ...r.unheld.map((u) => ({ text: `${u.title} - ${u.state}`, fontSize: 9, margin: [0, 0, 0, 2] })),
+  );
   return renderPdf({
     info: { title: `Raport z głosowań - ${shortRef(r)}` },
     pageSize: "A4",
@@ -213,6 +217,10 @@ export async function votesReportDocx(r: VotesReport): Promise<Buffer> {
       row(["Lp.", "Nazwisko i imię", "Głosował(a)", "Uprawniony(a)", "Udział"].map((h, i) => c(h, { grey: true, center: i !== 1 })), { header: true }),
       ...t.rows.map((x, i) => row([c(`${i + 1}.`, { center: true }), c(x.name), c(String(x.voted), { center: true }), c(String(x.eligible), { center: true }), c(x.eligible ? `${Math.round((x.voted / x.eligible) * 100)}%` : "-", { center: true, bold: true })])),
     ], [600, 4400, 1400, 1400, 1200]));
+  }
+  if (r.unheld.length) {
+    body.push(new Paragraph({ keepNext: true, spacing: { before: 280, after: 80 }, children: [run("Pozycje nieprzeprowadzone", { bold: true, size: 22 })] }));
+    for (const u of r.unheld) body.push(new Paragraph({ spacing: { after: 40 }, children: [run(`${u.title} - ${u.state}`, { size: 17 })] }));
   }
   const pageNo = () => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], font: FONT, size: 15 })] });
   const doc = new Document({

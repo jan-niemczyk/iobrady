@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { recomputeIrrelevance } from "@/lib/irrelevance";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
@@ -43,6 +44,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   if (!ok) return new NextResponse("Głosowanie już zakończone", { status: 400 });
 
   await prisma.meeting.updateMany({ where: { id: vote.meetingId, displayPinVoteId: vote.id }, data: { displayPinVoteId: null } });
+  await recomputeIrrelevance(prisma, vote.meetingId, session.user.id);
   publishToMeeting(vote.meetingId, { type: "vote.cancelled", voteId: vote.id });
   return NextResponse.json({ ok: true });
 }

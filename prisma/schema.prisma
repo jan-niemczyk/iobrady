@@ -195,6 +195,10 @@ enum AuditAction {
   VOTE_CORRECTED
   RESUMPTION_CONFLICT
   DRAFT_FINAL_VOTE_RESUMED
+  VOTE_IRRELEVANCE_CHANGED
+  VOTE_IRRELEVANT
+  VOTE_RESTORED
+  VOTE_SERIES_STATE
   VOTE_BOOTH_GRANTED // tryb kotarkowy: udostępniono kartę (bez treści głosu)
   VOTE_BOOTH_REVOKED // tryb kotarkowy: cofnięto udostępnienie
   PARTICIPANT_EXCLUDED
@@ -1057,6 +1061,11 @@ model Vote {
   derivedVotes Vote[]  @relation("VoteSource")
   sourceKind   String?
   corrections  VoteCorrection[]
+  /// Bezprzedmiotowość (etap 6): świadoma decyzja operatora - IRRELEVANT (oznaczono ręcznie) albo
+  /// RESTORED (przywrócono mimo przyczyn); null - wynika z powiązań.
+  irrelevantManual String?
+  irrelevantLinks  VoteIrrelevance[] @relation("IrrelevanceSource")
+  irrelevantBy     VoteIrrelevance[] @relation("IrrelevanceTarget")
 
   @@index([meetingId, status])
   @@index([sourceVoteId])
@@ -1080,6 +1089,14 @@ model VoteSeries {
   advanceTop  Int?
   /// Kandydatury wycofane w trakcie wyborów.
   withdrawn String[] @default([])
+  /// Blok głosowań (etap 6): opis, stan prowadzenia (PREPARED, ACTIVE, PAUSED, FINISHED) i zgoda na
+  /// zmianę kolejności w trakcie. Stan bloku nie zmienia stanu punktów porządku obrad.
+  description     String?
+  state           String    @default("PREPARED")
+  startedAt       DateTime?
+  pausedAt        DateTime?
+  finishedAt      DateTime?
+  reorderUnlocked Boolean   @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   votes     Vote[]
@@ -2440,4 +2457,22 @@ model VoteCorrection {
   createdAt DateTime @default(now())
 
   @@index([voteId])
+}
+
+/// Powiązanie bezprzedmiotowości (etap 6): rozstrzygnięcie źródła (ADOPTED - przyjęcie, REJECTED - odrzucenie)
+/// czyni nieotwartą pozycję docelową bezprzedmiotową. Uwaga widoczna tylko dla operatora.
+model VoteIrrelevance {
+  id           String   @id @default(cuid())
+  meetingId    String
+  sourceVoteId String
+  source       Vote     @relation("IrrelevanceSource", fields: [sourceVoteId], references: [id], onDelete: Cascade)
+  targetVoteId String
+  target       Vote     @relation("IrrelevanceTarget", fields: [targetVoteId], references: [id], onDelete: Cascade)
+  onOutcome    String
+  note         String?
+  createdAt    DateTime @default(now())
+
+  @@unique([sourceVoteId, targetVoteId, onOutcome])
+  @@index([meetingId])
+  @@index([targetVoteId])
 }

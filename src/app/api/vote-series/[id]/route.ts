@@ -1,4 +1,5 @@
 import { requireFeature } from "@/lib/features";
+import { writeBlockOrder } from "@/lib/voteBlocks";
 const seriesFeature = (kind: string) => (kind === "ELECTION" ? "elections" : "voteBlocks") as "elections" | "voteBlocks";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -18,6 +19,9 @@ const patchSchema = z.object({
   withdrawn: z.array(z.string().max(1000)).max(500).optional(),
   /** Pełny nowy skład i kolejność serii. Przeprowadzone głosowania zostają na swoich miejscach. */
   voteIds: z.array(z.string().max(64)).min(1).max(200).optional(),
+  description: z.string().max(2000).nullable().optional(),
+  /** Blok w trakcie prowadzenia: świadome włączenie zmiany kolejności. */
+  reorderUnlocked: z.boolean().optional(),
 });
 
 /** GET - stan wyborów (wybrani, pozostałe miejsca, propozycja kolejnej tury). */
@@ -43,7 +47,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     await requireFeature(seriesFeature(s.kind));
 
     await prisma.$transaction(async (tx) => {
-      if (d.voteIds) {
+      if (s.kind === "SERIES" && d.reorderUnlocked !== undefined) { await tx.voteSeries.update({ where: { id }, data: { reorderUnlocked: d.reorderUnlocked } }); s.reorderUnlocked = d.reorderUnlocked; }
+      if (d.voteIds && s.kind === "SERIES") await writeBlockOrder(tx, s, d.voteIds);
+      else if (d.voteIds) {
         if (new Set(d.voteIds).size !== d.voteIds.length) throw new HttpError(400, "Głosowanie występuje w serii dwa razy.");
         const oldIds = s.votes.map((v) => v.id);
         const fixed = s.votes.filter((v) => v.status !== "READY" && v.status !== "DRAFT").map((v) => v.id);
@@ -61,7 +67,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         if (removed.length) await tx.vote.updateMany({ where: { id: { in: removed } }, data: { seriesId: null, seriesPos: null, roundKind: null } });
         for (const [i, vid] of d.voteIds.entries()) await tx.vote.update({ where: { id: vid }, data: { seriesId: id, seriesPos: i + 1 } });
       }
-      const data = { title: d.title, seats: s.kind === "ELECTION" ? d.seats : undefined, advanceRule: d.advanceRule, advanceTop: d.advanceTop, withdrawn: d.withdrawn };
+      const data = { title: d.title, description: s.kind === "SERIES" && d.description !== undefined ? (d.description?.trim() || null) : undefined, seats: s.kind === "ELECTION" ? d.seats : undefined, advanceRule: d.advanceRule, advanceTop: d.advanceTop, withdrawn: d.withdrawn };
       await tx.voteSeries.update({ where: { id }, data });
       await audit({ action: "VOTE_SERIES_CHANGED", description: `Zmieniono ${s.kind === "ELECTION" ? "wybory" : "serię głosowań"} „${d.title ?? s.title}”`, meetingId: s.meetingId, userId: session.user.id, metadata: { seriesId: id, changes: d } }, tx);
     });

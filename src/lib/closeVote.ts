@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { recomputeIrrelevance } from "@/lib/irrelevance";
 import { refreshResumptionDependents } from "@/lib/resumption";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
@@ -281,6 +282,8 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
 
   // Reasumpcja: skuteczne rozstrzygnięcie zmienia wynik stosowany w zależnościach (projekt uchwały).
   if (vote.sourceKind === "RESUMPTION") await refreshResumptionDependents(prisma, vote.id, actorUserId);
+  // Bezprzedmiotowość: skutki rozstrzygnięcia dla nieotwartych pozycji posiedzenia.
+  await recomputeIrrelevance(prisma, vote.meetingId, actorUserId);
   publishToMeeting(vote.meetingId, { type: "vote.closed", voteId: vote.id });
   publishToMeeting(vote.meetingId, { type: "display.changed" });
   return { passed: resultPassed };
