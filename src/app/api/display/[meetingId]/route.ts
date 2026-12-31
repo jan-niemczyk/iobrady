@@ -265,7 +265,13 @@ async function buildDisplayPayload(meetingId: string) {
   const joint = shownItem?.separateDiscussion ? null : groupOfItem(allJoint, shownItem?.id ?? null);
   const jointItems = (g: NonNullable<typeof joint>) => g.items.map((i) => ({ number: i.unnumbered ? null : i.number, title: i.title }));
   const cur = m.currentAgendaItem;
-  const activeSpeakerList = cur ? m.speakerLists.find((sl) => listMatches(sl, cur)) ?? null : null;
+  // Pytania przed głosowaniem (opcja): otwarte zapisy albo trwająca kolejka mają pierwszeństwo przed
+  // listą dyskusji punktu - ekran pokazuje kolejkę, mówcę i czas. Kontekst: punkt głosowania (bez tytułu).
+  const qList = features.preVoteQuestions
+    ? m.speakerLists.find((sl) => sl.kind === "QUESTIONS" && (sl.questionsOpen || sl.entries.some((e) => e.status === "SPEAKING" || e.status === "WAITING"))) ?? null
+    : null;
+  const qItem = qList?.voteId ? (await prisma.vote.findUnique({ where: { id: qList.voteId }, select: { agendaItem: { select: { number: true, title: true, unnumbered: true } } } }))?.agendaItem ?? null : null;
+  const activeSpeakerList = qList ?? (cur ? m.speakerLists.find((sl) => sl.kind !== "QUESTIONS" && listMatches(sl, cur)) ?? null : null);
 
 
   // Wyniki pakietu per pozycja. Jawne w trakcie - z bieżących ballotów (głosowanie jawne jest jawne),
@@ -499,9 +505,10 @@ async function buildDisplayPayload(meetingId: string) {
     // Lista mówców (dla SPEAKER_LIST i pomocniczo w AUTO)
     speakerList: activeSpeakerList
       ? {
-          agendaItemNumber: m.currentAgendaItem?.number ?? null,
-          agendaItemTitle: m.currentAgendaItem?.title ?? null,
-          joint: joint ? { label: joint.label, titles: joint.items.map((i) => (i.unnumbered ? i.title : `${i.number}. ${i.title}`)) } : null,
+          heading: qList ? "Pytania" : "Lista mówców",
+          agendaItemNumber: qList ? (qItem && !qItem.unnumbered ? qItem.number : null) : m.currentAgendaItem?.number ?? null,
+          agendaItemTitle: qList ? qItem?.title ?? null : m.currentAgendaItem?.title ?? null,
+          joint: !qList && joint ? { label: joint.label, titles: joint.items.map((i) => (i.unnumbered ? i.title : `${i.number}. ${i.title}`)) } : null,
           entries: activeSpeakerList.entries
             .filter((e) => e.status === "SPEAKING" || e.status === "WAITING")
             .map((e) => ({

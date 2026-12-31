@@ -34,6 +34,12 @@ export interface ReportVote {
   number: number | null;
   type: string;
   secret: boolean;
+  /** Linia kontekstu jak w raporcie indywidualnym („Pkt N. tytuł”, „- tytuł”, tekst ad hoc). */
+  context: string;
+  /** Data i godzina zakończenia jak w raporcie indywidualnym. */
+  when: string;
+  /** Tabela wyniku: zawsze pełny zestaw kolumn (także zera). */
+  table: [string, number][];
   item: string;          // "Pkt 8." / "Pkt -" / "Poza porządkiem obrad"
   itemTitle: string | null;
   title: string;
@@ -135,7 +141,8 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     const excluded = all.filter((p) => p.mark === "wykl.").length;
     const cast = v.resultCastCount ?? 0;
     const presentEligible = v.resultPresentCount ?? 0;
-    const notVoted = Math.max(0, presentEligible - cast);
+    // Jak w raporcie indywidualnym (ta sama lista imienna): liczba ze znaczników „ng.”.
+    const notVoted = all.length ? all.filter((p) => p.mark === "ng.").length : Math.max(0, presentEligible - cast);
 
     const counts: [string, number][] = [];
     if (v.type === "QUORUM") {
@@ -195,8 +202,16 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     if (v.sourceKind && v.sourceVoteId) notes.push(`${v.sourceKind === "RESUMPTION" ? "Reasumpcja" : "Ponowienie"} głosowania nr ${srcNumber.get(v.sourceVoteId) ?? "-"}.`);
     for (const a of auditFor(v.id, "VOTE_MAJORITY_RECOMPUTED")) notes.push(`Korekta: przeliczono większość ${dmy(a.createdAt)} ${hms(a.createdAt)}${a.user ? ` (${a.user.firstName} ${a.user.lastName})` : ""}.`);
 
+    const table: [string, number][] = v.type === "QUORUM"
+      ? [["Obecni", cast], ["Nieobecni", Math.max(0, (v.resultEligibleCount ?? 0) - cast)]]
+      : [
+        ...(v.type === "STANDARD" ? [["Za", v.resultYes ?? 0], ["Przeciw", v.resultNo ?? 0], ["Wstrzymało się", v.resultAbstain ?? 0]] as [string, number][] : [["Głosowało", cast] as [string, number]]),
+        ["Nie głosowało", notVoted], ["Nieobecni", absent],
+        ...(excluded ? [["Wyłączeni", excluded] as [string, number]] : []),
+        ...(majorityStat ? [majorityStat] : []),
+      ];
     out.push({
-      id: v.id, number: v.number, type: v.type, secret,
+      id: v.id, number: v.number, type: v.type, secret, context: d.contextLabel, when: d.timestamp, table,
       item: d.itemNumber ? `Pkt ${d.itemNumber}.` : d.itemTitle ? "Pkt -" : "Poza porządkiem obrad",
       itemTitle: d.itemTitle ?? (v.contextLabel?.trim() || null),
       title: v.title, description: v.description ?? null,

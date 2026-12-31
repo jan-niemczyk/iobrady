@@ -6,8 +6,8 @@ import { comparePl } from "@/lib/sortPl";
  * a operator udostępnia kartę wyłącznie osobie, która właśnie weszła (jedna kabina).
  *
  * Spójność: każde przejście stanu kabiny (udostępnienie, cofnięcie, przyjęcie głosu,
- * zamknięcie) wykonuje się w transakcji, która NAJPIERW blokuje wiersz głosowania
- * (`SELECT ... FOR UPDATE`). Równoczesne żądania ustawiają się więc w jednoznacznej
+ * zamknięcie) wykonuje się w transakcji, która NAJPIERW blokuje głosowanie (lockVoteRow,
+ * przyjęcie głosu: lockVoteForCast). Równoczesne żądania ustawiają się więc w jednoznacznej
  * kolejności: np. cofnięcie i wysłanie głosu - wygrywa to, które pierwsze zajmie blokadę;
  * drugie widzi już stan po pierwszym (głos przyjęty albo dostęp cofnięty).
  *
@@ -18,9 +18,23 @@ import { comparePl } from "@/lib/sortPl";
 
 export type Tx = Prisma.TransactionClient;
 
-/** Blokada wiersza głosowania do końca transakcji (serializuje operacje na kabinie i zamknięcie). */
+// Blokada głosowania ma dwa poziomy (blokada doradcza PostgreSQL na czas transakcji):
+//  - wyłączna (lockVoteRow): otwarcie, edycja, wyłączenia, kabina, zamknięcie, przerwanie, anulowanie;
+//  - współdzielona (lockVoteForCast): przyjęcie głosu.
+// Głosy nie czekają więc na siebie nawzajem, a każda zmiana stanu czeka na zakończenie głosów
+// w toku i blokuje nowe - głos wchodzi przed zamknięciem albo widzi stan po zamknięciu.
+// Kolejność: najpierw blokada doradcza, potem wiersz - zawsze na początku transakcji.
+const VOTE_LOCK_NS = 7301;
+
+/** Wyłączna blokada głosowania do końca transakcji (serializuje operacje na kabinie i zamknięcie). */
 export async function lockVoteRow(tx: Tx, voteId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${VOTE_LOCK_NS}::int, hashtext(${voteId}))`;
   await tx.$queryRaw`SELECT "id" FROM "Vote" WHERE "id" = ${voteId} FOR UPDATE`;
+}
+
+/** Współdzielona blokada głosowania na czas przyjęcia głosu (wyklucza równoległe zamknięcie i zmianę stanu). */
+export async function lockVoteForCast(tx: Tx, voteId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${VOTE_LOCK_NS}::int, hashtext(${voteId}))`;
 }
 
 /** Błąd z kodem HTTP - rzucany z transakcji i zamieniany na odpowiedź w trasie. */

@@ -166,7 +166,7 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
   - Model: `SpeakerList.kind = QUESTIONS`, `voteId`, `questionsOpen` (indeks, bez nowego `@unique`). Kolejka to zwykła lista mówców: zapis, wycofanie, kolejność, czas wystąpienia; bez profilu dyskusji; oddzielna od dyskusji nad punktem.
   - `POST /api/votes/[id]/questions` `{ open }` - operator albo przewodniczący posiedzenia; tylko przygotowane głosowanie; otwarte zapisy w posiedzeniu naraz jedne. Otwarcie głosowania zamyka zapisy (`openVote`). Bez pól w kreatorze.
   - Obsługa: przycisk „Pytania (n)” przy przygotowanym głosowaniu i w widoku bloku, panel kolejki „Pytania: …” w środkowej kolumnie. Przewodniczący: kolejka z udzielaniem głosu i zamykaniem zapisów, otwieranie przy pozycjach bloku i głosowaniach bieżącego punktu.
-  - Uczestnik (`/api/me/session` `questions`): tylko zapis / wycofanie i punkt porządku jako kontekst - bez tytułu, karty i zapowiedzi głosowania. Ekran sali i OBS bez zmian.
+  - Uczestnik (`/api/me/session` `questions`): tylko zapis / wycofanie i punkt porządku jako kontekst - bez tytułu, karty i zapowiedzi głosowania. Ekran sali i OBS: przy otwartych zapisach albo trwającej kolejce pokazują „Pytania” z punktem porządku (bez tytułu głosowania), kolejkę, mówcę i pomiar czasu (ta sama obsługa co lista mówców).
   - Opcja wyłączona: przyciski, kolejka i dane uczestnika znikają (trasa 403); zwykła dyskusja działa.
 - **Opcje głosowania**
   - `packageVotes` (`type = PACKAGE`), `polls` (`pollMode`), `booth` (`boothMode`), `votePin` (`pinRequired`).
@@ -321,3 +321,13 @@ Pojedynczy plik uruchamiaj z `--no-deps`. Testy, które zmieniają ustawienia ca
 Operator nigdy nie musi wpisywać uzasadnienia. Historia czynności powstaje automatycznie.
 - Korekta obecności (`/api/meetings/[id]/attendance-report/correction`) i zmiana numeru projektu albo uchwały przyjmują opcjonalne „Uwagi”.
 - Dawne komentarze zostają w historii i raportach.
+
+## 8. Odbiór i wydajność (etap 8/8)
+
+- Testy odbioru: `tests/e2e/acceptance.spec.ts` i `tests/acceptance/` (opis w `tests/acceptance/README.md`).
+- Przyjęcie głosu bierze współdzieloną blokadę głosowania (`lockVoteForCast`, `src/lib/booth.ts`), a otwarcie, edycja, kabina, zamknięcie, przerwanie i anulowanie biorą wyłączną (`lockVoteRow`). Głosy nie czekają na siebie, a każdy wchodzi przed zamknięciem albo widzi stan po nim.
+- Przyjęty głos publikuje `vote.cast`:
+  - obsługa dostaje zdarzenia łączone: pierwsze od razu, kolejne najwyżej co 500 ms (`publishCastToMeeting`);
+  - uczestnik dostaje tylko zdarzenie o własnym głosie (inne urządzenie, głos w jego imieniu), bez identyfikatora osoby.
+- Panele uczestnika i operatora nie wysyłają nowego pobrania stanu, gdy poprzednie trwa. Wykonują jedno ponowne pobranie po jego zakończeniu.
+- Ekran sali i ekran przewodniczącego odświeżają się cyklicznie.

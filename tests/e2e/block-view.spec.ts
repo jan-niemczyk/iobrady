@@ -214,9 +214,12 @@ test("pytania przed głosowaniem: zapis na żądanie, wycofanie, zamknięcie prz
   const sl = await prisma.speakerList.findMany({ where: { meetingId: MID } });
   expect(sl.filter((l) => l.kind === "QUESTIONS")).toHaveLength(1);
   expect(sl.some((l) => l.kind === "DISCUSSION" && l.agendaItemId)).toBe(false);
-  // Ekran sali bez pytań.
+  // Ekran sali i OBS: kolejka pytań z kontekstem punktu (bez tytułu głosowania).
   const dj = (await op.req("GET", `/api/display/${MID}`)).json;
-  expect(JSON.stringify([dj.speakerList, dj.formalMotionsList])).not.toContain("Sala2");
+  expect(dj.speakerList.heading).toBe("Pytania");
+  expect(dj.speakerList.agendaItemTitle).toBe("Punkt 1");
+  expect(JSON.stringify(dj.speakerList.entries)).toContain("Sala2");
+  expect(JSON.stringify(dj.speakerList)).not.toContain("Pozycja 3");
   // Otwarcie głosowania zamyka zapisy.
   await run(v, 3);
   expect((await prisma.speakerList.findFirstOrThrow({ where: { kind: "QUESTIONS", voteId: v } })).questionsOpen).toBe(false);

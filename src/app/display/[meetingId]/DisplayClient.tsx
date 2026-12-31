@@ -42,6 +42,8 @@ interface DisplayData {
   lastClosedVote: VoteView | null;
   pinnedVote: VoteView | null;
   speakerList: {
+    /** „Lista mówców” albo „Pytania” (pytania przed głosowaniem). */
+    heading?: string;
     agendaItemNumber: string | null;
     agendaItemTitle: string | null;
     /** Dyskusja łączna: oznaczenie punktów i ich tytuły (osobno). */
@@ -1854,7 +1856,7 @@ function SpeakerListView({ list, speaker, soundEnabled }: { list: NonNullable<Di
         {speaker && <SpeechTimer entry={speaker} soundEnabled={soundEnabled} />}
       </div>
       <div style={{ fontSize: 38, fontWeight: 600, marginBottom: 20 }}>
-        Lista mówców
+        {list.heading ?? "Lista mówców"}
       </div>
 
       {speaking && (

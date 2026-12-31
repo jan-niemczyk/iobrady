@@ -78,7 +78,15 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
       const unsubscribe = subscribeMeeting(id, (data: object) => {
         // Odliczanie automatycznego zamknięcia widzi obsługa, nie uczestnicy.
-        if (session.user.role === "PARTICIPANT" && (data as { type?: string }).type === "vote.autoclose") return;
+        const ev = data as { type?: string; voteId?: string; userId?: string };
+        if (session.user.role === "PARTICIPANT" && ev.type === "vote.autoclose") return;
+        // Przyjęty głos: obsługa dostaje zdarzenia łączone (bez userId), uczestnik tylko własne -
+        // cudzy głos nie zmienia jego widoku, a 300 paneli odświeżanych po każdym głosie
+        // zajęłoby serwer w chwili, gdy głosy napływają. Identyfikator osoby nie wychodzi.
+        if (ev.type === "vote.cast") {
+          if (session.user.role === "PARTICIPANT" ? ev.userId !== session.user.id : !!ev.userId) return;
+          data = { type: "vote.cast", voteId: ev.voteId };
+        }
         stillAllowed().then((ok) => (ok ? send(data) : cleanup())).catch(() => {});
       });
 

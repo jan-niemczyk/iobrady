@@ -420,7 +420,18 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial.id]);
 
+  // Zdarzenia w trakcie pobierania: jedno ponowne pobranie po jego zakończeniu, bez kolejki żądań.
+  const fetching = useRef(false);
+  const fetchAgain = useRef(false);
   async function refetch() {
+    if (fetching.current) { fetchAgain.current = true; return; }
+    fetching.current = true;
+    try { await refetchNow(); } finally {
+      fetching.current = false;
+      if (fetchAgain.current) { fetchAgain.current = false; void refetch(); }
+    }
+  }
+  async function refetchNow() {
     try {
       const r = await fetch(`/api/meetings/${initial.id}/state`, { cache: "no-store" });
       if (r.ok) setState(await r.json());

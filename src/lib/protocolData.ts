@@ -150,7 +150,7 @@ export async function buildProtocolData(id: string) {
 
   function voteBlockFactory(vote: typeof mtg.votes[number]) {
     const closeTime = vote.closedAt ? formatDateTime(vote.closedAt) : null;
-    const base = { voteId: vote.id, number: vote.number, title: vote.title, scopeLabel: vote.scopeLabel ?? null, type: vote.type as string, closeTime, secret: vote.visibility === "SECRET", passed: vote.resultPassed, eligible: vote.resultEligibleCount };
+    const base = { voteId: vote.id, number: vote.number, title: vote.title, contextLabel: vote.contextLabel ?? null, scopeLabel: vote.scopeLabel ?? null, type: vote.type as string, closeTime, secret: vote.visibility === "SECRET", passed: vote.resultPassed, eligible: vote.resultEligibleCount };
     if (vote.type === "QUORUM") return { ...base, quorum: quorumResult(vote) };
     const r = namedResult(vote);
     if (vote.type === "LIST") return { ...base, ...r, counts: { ...r.counts, za: 0, przeciw: 0, wstrzym: 0 }, list: listResultNamed(vote) };
@@ -363,6 +363,9 @@ export async function buildProtocolData(id: string) {
     dateText,
     startTime: formatTime(mtg.scheduledAt),
     location: mtg.location ?? null,
+    // Prowadzący obrady (przewodniczący posiedzenia), do zdania „Obrady prowadzi…”.
+    chairName: (() => { const c = mtg.participants.find((p) => p.isChairperson && !p.excludedFromMeeting); return c ? `${c.user.firstName} ${c.user.lastName}` : null; })(),
+    presentNames: eligible.filter((p) => p.attendance?.status === "PRESENT").map((p) => `${p.user.firstName} ${p.user.lastName}`).sort((a, b) => comparePl(a.split(" ").slice(-1)[0], b.split(" ").slice(-1)[0]) || comparePl(a, b)),
     meetingOpenTime: mtg.openedAt ? formatDateTime(mtg.openedAt) : null,
     meetingCloseTime: mtg.closedAt ? formatDateTime(mtg.closedAt) : null,
     attendance: { present: attPresent, absent: attAbsent },

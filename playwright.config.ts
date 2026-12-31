@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-const GLOBAL_STATE = /(modules|inquiries|correspondence|totp|seat-proxy|deputy-seat|terms|vote-lifecycle|vote-derive|vote-blocks|block-view)\.spec\.ts$/;
+const GLOBAL_STATE = /(modules|inquiries|correspondence|totp|seat-proxy|deputy-seat|terms|vote-lifecycle|vote-derive|vote-blocks|block-view|acceptance)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./tests/e2e",

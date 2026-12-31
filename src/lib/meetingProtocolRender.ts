@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
-import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, Packer, PageNumber, Paragraph, TabStopType, TextRun } from "docx";
+import { AlignmentType, Document, Footer, Packer, PageNumber, Paragraph, TabStopType, TextRun } from "docx";
 import { renderPdf } from "@/lib/serverPdf";
 import { REF_RE, type AttachmentMeta, type ProtocolModel, type ResolvedFile } from "@/lib/meetingProtocol";
 
@@ -19,14 +19,18 @@ type VoteB = Extract<Entry, { kind: "vote" }>["vote"];
 export interface Opts { recipient?: boolean }
 export interface SpisRow { number: number; title: string; page?: number; separate?: boolean }
 
+// Układ według wzoru protokołu: tytuł wyśrodkowany w trzech wierszach, akapity wyjustowane,
+// „Zrealizowany porządek obrad”, punkty jako pogrubione pozycje numerowane, wystąpienia z
+// pogrubionym mówcą, głosowania „Głosowanie nr N” z wynikiem w wierszach i wynikami imiennymi.
 type Node =
-  | { k: "head"; org: string; title: string; ref: string; when: string }
-  | { k: "h"; level: 1 | 2 | 3; text: string }
-  | { k: "p"; text: string; small?: boolean }
-  | { k: "lp"; label: string; text: string; small?: boolean }
+  | { k: "title"; lines: string[] }
+  | { k: "gap" }
+  | { k: "hb"; text: string }
+  | { k: "p"; text: string; label?: string }
   | { k: "list"; items: { num: string; text: string; sub: boolean }[] }
-  | { k: "decision"; head: string; lines: string[] }
-  | { k: "end"; closing: string; signs: { role: string; name: string }[] }
+  | { k: "ph"; num: string; text: string; sub: boolean }
+  | { k: "vote"; head: string; title: string; counts: string[]; named: { label: string; names: string[] }[] }
+  | { k: "end"; closing: string; role: string; name: string }
   | { k: "spis"; rows: SpisRow[] };
 
 const TZ = "Europe/Warsaw";
@@ -51,42 +55,56 @@ export function withRefs(text: string, atts: AttachmentMeta[]): string {
 }
 const paras = (t: string) => t.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
 
-// Treść automatyczna protokołu trafia do dokumentu: liczby i imienne wyniki, bez oceny wniosku
-// (wynik sprawdzenia kworum zostaje).
-function voteLines(v: VoteB): { head: string; lines: string[] } {
-  // Jak we wzorze protokołu: „Głosowanie nr N”, przedmiot, „Wynik głosowania:” i liczby w wierszach.
+// Treść automatyczna protokołu: liczby i wyniki imienne (jawne), bez oceny wniosku - ocenę
+// („przyjęto/odrzucono”) widzi tylko operator i przewodniczący, protokolant dopisuje ją sam.
+function voteNode(v: VoteB): Extract<Node, { k: "vote" }> {
   const head = `Głosowanie nr ${v.number ?? "-"}${v.secret ? " (tajne)" : ""}`;
-  const lines: string[] = [`${v.title}${v.scopeLabel ? ` (głosuje: ${v.scopeLabel})` : ""}`, "Wynik głosowania:"];
+  const title = `${v.title}${v.scopeLabel ? ` (głosuje: ${v.scopeLabel})` : ""}`;
+  const counts: string[] = [];
+  const named: { label: string; names: string[] }[] = [];
   const c = "counts" in v ? v.counts : undefined;
   const rest = (x: NonNullable<typeof c>) => [
     ...(x.brak ? [`Nie głosowało - ${x.brak}`] : []), ...(x.nieob ? [`Nieobecni - ${x.nieob}`] : []), ...(x.wylaczeni ? [`Wyłączeni - ${x.wylaczeni}`] : []),
   ];
+  const add = (label: string, names: string[] | undefined) => { if (names?.length) named.push({ label, names }); };
   if (v.type === "QUORUM" && "quorum" in v && v.quorum) {
-    lines.push(`Obecnych - ${v.quorum.present.length}`, `Nieobecnych - ${v.quorum.absent.length}`);
-    if (v.passed != null) lines.push(v.passed ? "Kworum jest." : "Brak kworum.");
+    counts.push(`Obecnych - ${v.quorum.present.length}`, `Nieobecnych - ${v.quorum.absent.length}`);
+    if (v.passed != null) counts.push(v.passed ? "Kworum jest." : "Brak kworum.");
+    add("Nieobecni", v.quorum.absent);
   } else if (v.type === "LIST" && "list" in v && v.list) {
-    if (c) lines.push(`Głosowało - ${c.glosowalo}`);
-    for (const l of v.list) lines.push(`${l.label} - ${l.count}`);
-    if (c) lines.push(...rest(c));
+    if (c) counts.push(`Głosowało - ${c.glosowalo}`);
+    for (const l of v.list) { counts.push(`${l.label} - ${l.count}`); add(l.label, l.za); }
+    if (c) counts.push(...rest(c));
   } else if (v.type === "PACKAGE" && "pkg" in v && v.pkg) {
-    if (c) lines.push(`Głosowało - ${c.glosowalo}`);
-    for (const o of v.pkg) lines.push(`${o.label}: za - ${o.yes ?? 0}, przeciw - ${o.no ?? 0}, wstrzymało się - ${o.abstain ?? 0}`);
-    if (c) lines.push(...rest(c));
+    if (c) counts.push(`Głosowało - ${c.glosowalo}`);
+    for (const o of v.pkg) {
+      counts.push(`${o.label}: za - ${o.yes ?? 0}, przeciw - ${o.no ?? 0}, wstrzymało się - ${o.abstain ?? 0}`);
+      if ("za" in o) { add(`${o.label} - za`, o.za); add(`${o.label} - przeciw`, o.przeciw); add(`${o.label} - wstrzymało się`, o.wstrzym); }
+    }
+    if (c) counts.push(...rest(c));
   } else if (c) {
-    lines.push(`Głosowało - ${c.glosowalo}`, `Za - ${c.za}`, `Przeciw - ${c.przeciw}`, `Wstrzymało się - ${c.wstrzym}`, ...rest(c));
+    counts.push(`Głosowało - ${c.glosowalo}`, `Za - ${c.za}`, `Przeciw - ${c.przeciw}`, `Wstrzymało się - ${c.wstrzym}`, ...rest(c));
+    if ("za" in v) { add("Za", v.za); add("Przeciw", v.przeciw); add("Wstrzymało się", v.wstrzym); add("Nie głosowało", v.brak); }
   }
-  return { head, lines };
+  if ("nieob" in v && v.type !== "QUORUM") add("Nieobecni", v.nieob);
+  if ("wylaczeni" in v) add("Wyłączeni", v.wylaczeni);
+  return { k: "vote", head, title, counts, named };
 }
 
 export function introDefault(d: Data, atts: AttachmentMeta[]): string {
   const att = atts.find((a) => a.kind === "GENERATED" && a.source === "ATTENDANCE");
   const present = d.attendance.present.length, all = present + d.attendance.absent.length;
   const sits = sitsOf(d);
-  const days = sits.length ? ` Posiedzenie odbyło się w ${sits.length} częściach: ${sits.map((x) => `część ${x.seq} - ${sitText(x)}`).join("; ")}.` : d.sittingDays.length > 1 ? ` Obrady odbyły się w dniach: ${d.sittingDays.map(dayText).join(", ")}.` : "";
-  const open = d.meetingOpenTime ? `Posiedzenie otwarto ${d.meetingOpenTime}.` : "";
-  const obec = all ? ` Na ${all} uprawnionych obecnych było ${present}${att ? ` (lista obecności - załącznik nr ${att.number} do protokołu)` : ""}.` : "";
-  const nb = d.attendance.absent.length ? ` Nieobecni: ${d.attendance.absent.map((a) => a.name).join(", ")}.` : "";
-  return `${open}${days}${obec}${nb}`.trim();
+  const out: string[] = [];
+  if (d.location) out.push(`Miejsce obrad: ${d.location}.`);
+  if (d.chairName) out.push(`Obrady prowadzi ${d.chairName}.`);
+  const days = sits.length ? `Posiedzenie odbyło się w ${sits.length} częściach: ${sits.map((x) => `część ${x.seq} - ${sitText(x)}`).join("; ")}.` : d.sittingDays.length > 1 ? `Obrady odbyły się w dniach: ${d.sittingDays.map(dayText).join(", ")}.` : "";
+  const open = [d.meetingOpenTime ? `Posiedzenie otwarto ${d.meetingOpenTime}.` : "", days].filter(Boolean).join(" ");
+  if (open) out.push(open);
+  const names = (d as { presentNames?: string[] }).presentNames ?? [];
+  if (all) out.push(`W obradach uczestniczy ${present} z ${all} uprawnionych${names.length ? `: ${names.join(", ")}` : ""}.${att ? ` Lista obecności stanowi załącznik nr ${att.number} do protokołu.` : ""}`);
+  if (d.attendance.absent.length) out.push(`Nieobecni: ${d.attendance.absent.map((a) => a.name).join(", ")}.`);
+  return out.join("\n\n");
 }
 export function closingDefault(d: Data): string {
   return d.meetingCloseTime ? `Wobec wyczerpania porządku obrad posiedzenie zamknięto ${d.meetingCloseTime}.` : "";
@@ -102,99 +120,115 @@ export function discussionDefault(p: Point): string[] {
   return out;
 }
 
+/** „Mówca: treść” w redagowanym tekście - mówca pogrubiony jak we wzorze. */
+function speechPara(x: string): Extract<Node, { k: "p" }> {
+  const m = x.match(/^([^:\n.]{3,140}):\s+([\s\S]+)$/);
+  return m && /\s/.test(m[1].trim()) ? { k: "p", label: `${m[1]}: `, text: m[2] } : { k: "p", text: x };
+}
+
 function buildNodes(m: ProtocolModel, o: Opts, spis: SpisRow[]): Node[] {
   const { data: d, texts: t, attachments: atts } = m;
-  const votesRep = atts.find((a) => a.kind === "GENERATED" && a.source === "VOTES_REPORT");
   const nodes: Node[] = [];
-  const when = [sitsOf(d).length ? sitsOf(d).map((x) => (x.startedAt ? isoDayText(x.startedAt) : "")).filter((x, i, a) => x && a.indexOf(x) === i).join(", ") : d.sittingDays.length > 1 ? d.sittingDays.map(dayText).join(", ") : d.dateText, d.location ?? ""].filter(Boolean).join(", ");
-  nodes.push({ k: "head", org: d.organization, title: `Protokół${d.meetingNumber ? ` nr ${d.meetingNumber}` : ""}`, ref: d.meetingName, when });
-  if (m.version) nodes.push({ k: "p", text: `Wersja zatwierdzona nr ${m.version.number} z ${new Date(m.version.approvedAt).toLocaleDateString("pl-PL", { timeZone: TZ })}.`, small: true });
+  const when = sitsOf(d).length
+    ? sitsOf(d).map((x) => (x.startedAt ? isoDayText(x.startedAt) : "")).filter((x, i, a) => x && a.indexOf(x) === i).join(", ")
+    : d.sittingDays.length > 1 ? d.sittingDays.map(dayText).join(", ") : d.dateText;
+  nodes.push({ k: "title", lines: [`Protokół${d.meetingNumber ? ` nr ${d.meetingNumber}` : ""}`, d.meetingName, ...(when ? [`w dniu ${when} r.`] : [])] });
+  nodes.push({ k: "gap" });
+  if (m.version) nodes.push({ k: "p", text: `Wersja zatwierdzona nr ${m.version.number} z ${new Date(m.version.approvedAt).toLocaleDateString("pl-PL", { timeZone: TZ })}.` });
   const intro = t.intro?.trim() ? withRefs(t.intro, atts) : introDefault(d, atts);
   for (const x of paras(intro)) nodes.push({ k: "p", text: x });
+  nodes.push({ k: "gap" });
 
-  nodes.push({ k: "h", level: 2, text: "Porządek obrad" });
+  nodes.push({ k: "hb", text: "Zrealizowany porządek obrad" });
   nodes.push({ k: "list", items: d.points.map((p) => ({ num: ptNum(p), text: p.title, sub: p.isSubItem })) });
+  nodes.push({ k: "gap" }, { k: "gap" });
 
-  nodes.push({ k: "h", level: 2, text: "Przebieg obrad" });
   const dayOf = new Map(d.agendaTimes.map((a) => [a.id, a.startedAt ? new Date(a.startedAt).toLocaleDateString("sv-SE", { timeZone: TZ }) : null]));
   let curDay: string | null = null;
   const sits = sitsOf(d);
   const startOf = new Map(d.agendaTimes.map((a) => [a.id, a.startedAt]));
-  const sitOf = (iso: string | null | undefined) => { if (!iso) return null; const t = new Date(iso).getTime(); let r: Sit | null = null; for (const x of sits) if (x.startedAt && new Date(x.startedAt).getTime() <= t) r = x; return r ?? sits[0] ?? null; };
+  const sitOf = (iso: string | null | undefined) => { if (!iso) return null; const tt = new Date(iso).getTime(); let r: Sit | null = null; for (const x of sits) if (x.startedAt && new Date(x.startedAt).getTime() <= tt) r = x; return r ?? sits[0] ?? null; };
   let curSit: Sit | null = null;
   const openSit = (x: Sit) => {
     if (curSit && curSit.endKind === "ADJOURNED" && curSit.endedAt) nodes.push({ k: "p", text: `Obrady odroczono ${isoDayText(curSit.endedAt)} r. o godz. ${hm(curSit.endedAt)}${curSit.note ? ` (${curSit.note})` : ""}.` });
-    nodes.push({ k: "h", level: 2, text: `Część ${x.seq} - ${sitText(x)}` });
+    nodes.push({ k: "hb", text: `Część ${x.seq} - ${sitText(x)}` });
     curSit = x;
   };
   if (sits.length) openSit(sits[0]);
+  const newDay = (day: string | null) => { if (!sits.length && d.sittingDays.length > 1 && day && day !== curDay) { nodes.push({ k: "hb", text: `Obrady w dniu ${dayText(day)} r.` }); curDay = day; } };
   const attsFor = (id: string) => atts.filter((a) => a.agendaItemIds.includes(id));
   const attRef = (a: AttachmentMeta) => `załącznik nr ${a.number} do protokołu${o.recipient && a.confidential ? "" : ` (${a.title})`}`;
+  const heading = (p: Point) => nodes.push({ k: "ph", num: ptNum(p), text: p.title, sub: p.isSubItem });
 
   const entryNodes = (entries: Entry[]) => {
     for (const e of entries) {
-      // Punkt kontynuowany w kolejnej części: nagłówek części przed czynnością, która w niej nastąpiła.
       const es = sits.length ? sitOf((e as { at?: string | null }).at) : null;
       if (es && curSit && (e as { at?: string | null }).at && es.seq > (curSit as Sit).seq) openSit(es);
-      if (e.kind === "motion") { nodes.push({ k: "lp", label: "Wniosek formalny: ", text: `${e.name}${e.time ? ` (${e.time})` : ""}`, small: true }); continue; }
-      const { head, lines } = voteLines(e.vote);
-      if (votesRep && !e.vote.secret) lines.push(`Wykaz imienny - załącznik nr ${votesRep.number} do protokołu.`);
-      nodes.push({ k: "decision", head, lines });
+      if (e.kind === "motion") { nodes.push({ k: "p", text: `${e.name} zgłasza wniosek formalny${e.time ? ` (godz. ${e.time})` : ""}.` }); continue; }
+      nodes.push(voteNode(e.vote));
     }
   };
 
   for (const b of d.blocks) {
     if (b.kind === "resume") {
-      // Powrót do rozpatrywania punktu: numer i tytuł, pod nimi dalszy przebieg.
-      const p = b.point;
+      // Powrót do rozpatrywania punktu: numer i tytuł punktu, pod nimi dalszy przebieg.
       const first = (b.entries[0] as { at?: string | null } | undefined)?.at ?? null;
-      const day = first ? new Date(first).toLocaleDateString("sv-SE", { timeZone: TZ }) : null;
-      if (!sits.length && d.sittingDays.length > 1 && day && day !== curDay) { nodes.push({ k: "h", level: 2, text: `Obrady w dniu ${dayText(day)}` }); curDay = day; }
+      newDay(first ? new Date(first).toLocaleDateString("sv-SE", { timeZone: TZ }) : null);
       const es = sits.length ? sitOf(first) : null;
       if (es && curSit && es.seq > (curSit as Sit).seq) openSit(es);
-      nodes.push({ k: "h", level: 3, text: ptNum(p) ? `Ad ${ptNum(p)} ${p.title}` : p.title });
-      nodes.push({ k: "p", text: "Powrót do rozpatrywania punktu.", small: true });
+      heading(b.point);
       entryNodes(b.entries);
+      nodes.push({ k: "gap" });
       continue;
     }
     if (b.kind === "adhoc") {
-      nodes.push({ k: "h", level: 3, text: "Poza porządkiem obrad" });
+      const first = b.entries[0];
+      const label = first?.kind === "vote" && first.vote.contextLabel ? first.vote.contextLabel : first?.kind === "motion" ? "Wniosek formalny" : "Poza porządkiem obrad";
+      nodes.push({ k: "hb", text: label });
       const s = t.sections.adhoc;
-      if (s?.discussion?.trim()) for (const x of paras(withRefs(s.discussion, atts))) nodes.push({ k: "p", text: x });
+      if (s?.discussion?.trim()) for (const x of paras(withRefs(s.discussion, atts))) nodes.push(speechPara(x));
       entryNodes(b.entries);
-      if (s?.findings?.trim()) for (const x of paras(withRefs(s.findings, atts))) nodes.push({ k: "lp", label: "Ustalenia: ", text: x });
+      if (s?.findings?.trim()) for (const x of paras(withRefs(s.findings, atts))) nodes.push({ k: "p", text: x });
+      nodes.push({ k: "gap" });
       continue;
     }
     const p = b.point;
-    const day = dayOf.get(p.id) ?? null;
     const ps = sits.length ? sitOf(startOf.get(p.id)) : null;
     if (ps && curSit && ps.seq > (curSit as Sit).seq) openSit(ps);
-    if (!sits.length && d.sittingDays.length > 1 && day && day !== curDay) { nodes.push({ k: "h", level: 2, text: `Obrady w dniu ${dayText(day)}` }); curDay = day; }
-    nodes.push({ k: "h", level: 3, text: ptNum(p) ? `Ad ${ptNum(p)} ${p.title}` : p.title });
-    const meta = [p.draftNumber ? `Projekt uchwały nr ${p.draftNumber}.` : "", p.presenter ? `Referuje: ${p.presenter}.` : "", p.openTime ? `Godz. ${p.openTime}${p.closeTime ? ` - ${p.closeTime}` : ""}.` : ""].filter(Boolean).join(" ");
-    if (meta) nodes.push({ k: "p", text: meta, small: true });
+    newDay(dayOf.get(p.id) ?? null);
+    heading(p);
     const s = t.sections[p.id];
     if (p.withdrawn) {
       const w = p.withdrawn;
       nodes.push({ k: "p", text: `Punkt zdjęty z porządku obrad${w.note ? `: ${w.note}` : ""}${w.vote ? ` (${w.vote})` : ""}.` });
-      if (s?.discussion?.trim()) for (const x of paras(withRefs(s.discussion, atts))) nodes.push({ k: "p", text: x });
+      if (s?.discussion?.trim()) for (const x of paras(withRefs(s.discussion, atts))) nodes.push(speechPara(x));
+      nodes.push({ k: "gap" });
       continue;
     }
-    const disc = s?.discussion?.trim() ? paras(withRefs(s.discussion, atts)) : discussionDefault(p);
-    for (const x of disc) nodes.push({ k: "p", text: x });
+    const meta = [p.draftNumber ? `Projekt uchwały nr ${p.draftNumber}.` : "", p.presenter ? `Referuje ${p.presenter}.` : ""].filter(Boolean).join(" ");
+    if (meta) nodes.push({ k: "p", text: meta });
+    if (s?.discussion?.trim()) for (const x of paras(withRefs(s.discussion, atts))) nodes.push(speechPara(x));
+    else {
+      if (p.joint && !p.joint.isLead) nodes.push({ k: "p", text: `Dyskusja łączna (${p.joint.label}) - przebieg przy ${p.joint.leadRef}.` });
+      else if (p.joint?.isLead) nodes.push({ k: "p", text: `Dyskusja łączna (${p.joint.label}).${p.joint.speakers?.length ? ` Głos zabrali: ${p.joint.speakers.join(", ")}.` : ""}` });
+      if (p.discussion.length) nodes.push({ k: "p", text: `W dyskusji głos zabrali: ${p.discussion.join(", ")}.` });
+      for (const sp of p.speeches ?? []) nodes.push(sp.speaker ? { k: "p", label: `${sp.speaker}: `, text: sp.quote ? `„${sp.text}”` : sp.text } : { k: "p", text: sp.text });
+      for (const n of p.protocolNotes ?? []) for (const x of paras(n)) nodes.push({ k: "p", text: x });
+    }
     for (const op of p.opinions ?? []) {
       const counts = op.yes != null || op.no != null ? `, za ${op.yes ?? 0}, przeciw ${op.no ?? 0}, wstrzymało się ${op.abstain ?? 0}` : "";
       const opAtt = atts.find((a) => a.source === "OPINION" && a.agendaItemIds.includes(p.id));
-      nodes.push({ k: "lp", label: `Opinia: ${op.organ} - `, text: `${op.decision ?? "bez rozstrzygnięcia"}${counts}${op.source ? ` (${op.source})` : ""}${opAtt ? `; ${attRef(opAtt)}` : ""}.` });
+      nodes.push({ k: "p", text: `Opinia - ${op.organ}: ${op.decision ?? "bez rozstrzygnięcia"}${counts}${op.source ? ` (${op.source})` : ""}${opAtt ? `; ${attRef(opAtt)}` : ""}.` });
     }
     const pa = attsFor(p.id).filter((a) => a.source !== "OPINION");
-    if (pa.length) nodes.push({ k: "lp", label: "Materiały: ", text: `${pa.map(attRef).join("; ")}.`, small: true });
+    if (pa.length) nodes.push({ k: "p", text: `Materiały: ${pa.map(attRef).join("; ")}.` });
     entryNodes(p.entries);
-    if (s?.findings?.trim()) for (const x of paras(withRefs(s.findings, atts))) nodes.push({ k: "lp", label: "Ustalenia: ", text: x });
+    if (s?.findings?.trim()) for (const x of paras(withRefs(s.findings, atts))) nodes.push({ k: "p", text: x });
+    nodes.push({ k: "gap" });
   }
 
   const closing = t.closing?.trim() ? withRefs(t.closing, atts) : closingDefault(d);
-  nodes.push({ k: "end", closing, signs: [{ role: "Protokołował(a)", name: t.recorder ?? "" }, { role: "Przewodniczący(a) obrad", name: t.chair ?? "" }] });
+  nodes.push({ k: "end", closing, role: "Sporządził(a):", name: t.recorder ?? "" });
   if (spis.length) nodes.push({ k: "spis", rows: spis });
   return nodes;
 }
@@ -205,53 +239,63 @@ export function spisRows(m: ProtocolModel, o: Opts): SpisRow[] {
 
 // ─── PDF ─────────────────────────────────────────────────────────────
 
-const M = { l: 62, r: 50, t: 60, b: 56 };
+// Marginesy 2,5 cm jak we wzorze; tekst 10 pt.
+const M = { l: 71, r: 71, t: 71, b: 71 };
 const W = 595.28 - M.l - M.r;
+const PS = 8; // odstęp po akapicie (8 pt jak we wzorze)
 
 function pdfNodes(nodes: Node[], firstPages?: Map<number, number>): unknown[] {
   const out: unknown[] = [];
   for (const n of nodes) {
     switch (n.k) {
-      case "head":
-        out.push({ text: n.org, fontSize: 10 }, { text: n.title, bold: true, fontSize: 18, margin: [0, 4, 0, 2] }, { text: n.ref, fontSize: 11 },
-          ...(n.when ? [{ text: n.when, fontSize: 10, margin: [0, 1, 0, 0] }] : []),
-          { canvas: [{ type: "line", x1: 0, y1: 0, x2: W, y2: 0, lineWidth: 1 }], margin: [0, 8, 0, 10] });
+      case "title":
+        out.push({ text: n.lines.join("\n"), bold: true, alignment: "center", lineHeight: 1.5, margin: [0, 0, 0, PS] });
         break;
-      case "h":
-        out.push({ text: n.text, bold: true, fontSize: n.level === 2 ? 12.5 : 11, margin: [0, n.level === 2 ? 14 : 10, 0, 3], headlineLevel: 1 });
+      case "gap":
+        out.push({ text: " ", margin: [0, 0, 0, PS] });
+        break;
+      case "hb":
+        out.push({ text: n.text, bold: true, alignment: "justify", margin: [0, 0, 0, PS], headlineLevel: 1 });
         break;
       case "p":
-        out.push({ text: n.text, fontSize: n.small ? 9 : 10.5, alignment: n.small ? "left" : "justify", margin: [0, 0, 0, 4] });
-        break;
-      case "lp":
-        out.push({ text: [{ text: n.label, bold: true }, n.text], fontSize: n.small ? 9 : 10.5, margin: [0, 0, 0, 4] });
+        out.push({ text: n.label ? [{ text: n.label, bold: true }, n.text] : n.text, alignment: "justify", margin: [0, 0, 0, PS] });
         break;
       case "list":
-        out.push({ table: { widths: [26, "*"], dontBreakRows: true, body: n.items.map((i) => i.sub
-          ? [{ text: "" }, { columns: [{ text: i.num, width: 26 }, { text: i.text, width: "*" }], columnGap: 0 }]
-          : [{ text: i.num }, { text: i.text }]) },
-          layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 1, paddingBottom: () => 1 }, fontSize: 10, margin: [0, 0, 0, 4] });
+        out.push({ table: { widths: [18, "*"], dontBreakRows: true, body: n.items.map((i) => i.sub
+          ? [{ text: "" }, { columns: [{ text: i.num, width: 18 }, { text: i.text, width: "*", alignment: "justify" }], columnGap: 0 }]
+          : [{ text: i.num }, { text: i.text, alignment: "justify" }]) },
+          layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 }, margin: [0, 0, 0, PS] });
         break;
-      case "decision":
-        // Rozstrzygnięcie razem z liczbami głosów.
-        out.push({ stack: [{ text: n.head, bold: true }, ...n.lines.map((l) => ({ text: l }))], fontSize: 10, margin: [0, 4, 0, 6], unbreakable: true });
+      case "ph":
+        out.push({ columns: [{ text: n.num, width: (n.sub ? 36 : 18), bold: true, ...(n.sub ? { margin: [18, 0, 0, 0] } : {}) }, { text: n.text, bold: true, width: "*", alignment: "justify" }], columnGap: 0, margin: [0, 0, 0, PS], headlineLevel: 1 });
+        break;
+      case "vote":
+        out.push({ unbreakable: true, stack: [
+          { text: n.head, bold: true },
+          { text: n.title, alignment: "justify", margin: [0, 0, 0, PS] },
+          { text: "Wynik głosowania:" },
+          ...n.counts.map((l) => ({ text: l, margin: [35, 0, 0, 0] })),
+        ], margin: [0, 0, 0, PS] });
+        if (n.named.length) out.push({ stack: [
+          { text: "Wyniki imienne:" },
+          ...n.named.map((x) => ({ text: [{ text: `${x.label} (${x.names.length}): ` }, x.names.join(", ")], alignment: "justify", margin: [35, 0, 0, 0] })),
+        ], margin: [0, 0, 0, PS] });
         break;
       case "end":
         out.push({ unbreakable: true, stack: [
-          ...(n.closing ? [{ text: n.closing, fontSize: 10.5, margin: [0, 12, 0, 0] }] : []),
-          { columns: n.signs.map((s) => ({ stack: [
-            { canvas: [{ type: "line", x1: 0, y1: 0, x2: 190, y2: 0, lineWidth: 0.5, dash: { length: 2 } }], margin: [0, 48, 0, 3] },
-            { text: s.role, fontSize: 9 }, ...(s.name ? [{ text: s.name, fontSize: 9 }] : []),
-          ] })), columnGap: 60 },
+          ...(n.closing ? [{ text: n.closing, alignment: "justify", margin: [0, 0, 0, PS] }] : []),
+          { text: " ", margin: [0, 0, 0, PS] },
+          { text: n.role },
+          { text: n.name || " " },
         ] });
         break;
       case "spis":
-        out.push({ text: "Spis załączników", bold: true, fontSize: 12.5, margin: [0, 18, 0, 4], headlineLevel: 1 });
-        out.push({ table: { widths: [26, "*", 60], dontBreakRows: true, body: n.rows.map((r) => {
+        out.push({ text: "Załączniki do protokołu:", margin: [0, 2 * PS + 10, 0, 2], headlineLevel: 1 });
+        out.push({ table: { widths: [18, "*", 50], dontBreakRows: true, body: n.rows.map((r) => {
           const page = firstPages?.get(r.number);
           const link = page ? { linkToPage: page } : {};
           return [{ text: `${r.number}.`, ...link }, { text: `${r.title}${r.separate ? " (dostarczany osobno)" : ""}`, ...link }, { text: page ? `s. ${page}` : "", alignment: "right", ...link }];
-        }) }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingTop: () => 1, paddingBottom: () => 1 }, fontSize: 10 });
+        }) }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingTop: () => 0, paddingBottom: () => 0 } });
         break;
     }
   }
@@ -263,11 +307,11 @@ function pdfDef(nodes: Node[], ref: string, extra: unknown[] = [], firstPages?: 
     info: { title: `Protokół - ${ref}` },
     pageSize: "A4",
     pageMargins: [M.l, M.t, M.r, M.b],
-    defaultStyle: { font: "Lato", fontSize: 10.5, lineHeight: 1.15 },
-    header: (cp: number) => (cp > 1 && !noFrame?.has(cp) ? { text: `${ref} - protokół`, fontSize: 8, margin: [M.l, 28, M.r, 0] } : null),
-    footer: (cp: number, pc: number) => (noFrame?.has(cp) ? null : { text: `Strona ${cp} z ${pc}`, alignment: "right", fontSize: 8, margin: [M.l, 20, M.r, 0] }),
+    defaultStyle: { font: "Lato", fontSize: 10, lineHeight: 1.12 },
+    // Jak we wzorze: numer strony w stopce od drugiej strony, bez nagłówka.
+    footer: (cp: number) => (cp === 1 || noFrame?.has(cp) ? null : { text: String(cp), alignment: "right", fontSize: 10, margin: [M.l, 28, M.r, 0] }),
     pageBreakBefore: (node: { headlineLevel?: number; startPosition: { top: number; pageInnerHeight: number } }) =>
-      node.headlineLevel === 1 && node.startPosition.top > node.startPosition.pageInnerHeight - 80,
+      node.headlineLevel === 1 && node.startPosition.top > node.startPosition.pageInnerHeight - 70,
     content: [...pdfNodes(nodes, firstPages), ...extra],
   };
 }
@@ -340,59 +384,63 @@ export async function protocolMergedPdf(m: ProtocolModel, files: ResolvedFile[],
 // ─── DOCX ────────────────────────────────────────────────────────────
 
 const FONT = "Arial";
-const run = (text: string, o: { bold?: boolean; size?: number } = {}) => new TextRun({ text, bold: o.bold, size: o.size, font: FONT });
+const SZ = 20; // 10 pt
+const run = (text: string, o: { bold?: boolean; br?: boolean } = {}) => new TextRun({ text, bold: o.bold, size: SZ, font: FONT, break: o.br ? 1 : undefined });
+const J = AlignmentType.JUSTIFIED;
 
 export async function protocolDocx(m: ProtocolModel, o: Opts = {}): Promise<Buffer> {
   const ref = meetingRef(m.data);
   const ch: Paragraph[] = [];
   for (const n of buildNodes(m, o, spisRows(m, o))) {
     switch (n.k) {
-      case "head":
-        ch.push(new Paragraph({ children: [run(n.org, { size: 20 })] }), new Paragraph({ heading: HeadingLevel.TITLE, children: [run(n.title)] }), new Paragraph({ children: [run(n.ref)] }));
-        if (n.when) ch.push(new Paragraph({ children: [run(n.when, { size: 20 })] }));
-        ch.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: "000000", space: 1 } }, spacing: { after: 200 }, children: [] }));
+      case "title":
+        ch.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { line: 360 }, children: n.lines.map((l, i) => run(l, { bold: true, br: i > 0 })) }));
         break;
-      case "h": ch.push(new Paragraph({ heading: n.level === 2 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2, keepNext: true, children: [run(n.text)] })); break;
-      case "p": ch.push(new Paragraph({ style: n.small ? "Meta" : undefined, alignment: n.small ? undefined : AlignmentType.JUSTIFIED, children: [run(n.text)] })); break;
-      case "lp": ch.push(new Paragraph({ style: n.small ? "Meta" : undefined, children: [run(n.label, { bold: true }), run(n.text)] })); break;
+      case "gap": ch.push(new Paragraph({ alignment: J, children: [] })); break;
+      case "hb": ch.push(new Paragraph({ alignment: J, keepNext: true, children: [run(n.text, { bold: true })] })); break;
+      case "p": ch.push(new Paragraph({ alignment: J, children: n.label ? [run(n.label, { bold: true }), run(n.text)] : [run(n.text)] })); break;
       case "list":
-        for (const i of n.items) {
-          const left = i.sub ? 1020 : 510;
-          ch.push(new Paragraph({ indent: { left, hanging: 510 }, tabStops: [{ type: TabStopType.LEFT, position: left }], spacing: { after: 20 }, children: [run(`${i.num}\t${i.text}`)] }));
+        n.items.forEach((i, idx) => {
+          const left = i.sub ? 714 : 357;
+          ch.push(new Paragraph({ alignment: J, indent: { left, hanging: 357 }, tabStops: [{ type: TabStopType.LEFT, position: left }], spacing: { after: idx === n.items.length - 1 ? 160 : 0 }, children: [run(`${i.num}\t${i.text}`)] }));
+        });
+        break;
+      case "ph": {
+        const left = n.sub ? 714 : 357;
+        ch.push(new Paragraph({ alignment: J, keepNext: true, indent: { left, hanging: 357 }, tabStops: [{ type: TabStopType.LEFT, position: left }], children: [run(n.num ? `${n.num}\t${n.text}` : n.text, { bold: true })] }));
+        break;
+      }
+      case "vote":
+        ch.push(new Paragraph({ alignment: J, keepNext: true, spacing: { after: 0 }, children: [run(n.head, { bold: true })] }));
+        ch.push(new Paragraph({ alignment: J, keepNext: true, children: [run(n.title)] }));
+        ch.push(new Paragraph({ alignment: J, keepNext: true, spacing: { after: 0 }, children: [run("Wynik głosowania:")] }));
+        n.counts.forEach((l, i) => ch.push(new Paragraph({ alignment: J, keepNext: i < n.counts.length - 1, indent: { left: 709 }, spacing: { after: i === n.counts.length - 1 ? 160 : 0 }, children: [run(l)] })));
+        if (n.named.length) {
+          ch.push(new Paragraph({ alignment: J, keepNext: true, spacing: { after: 0 }, children: [run("Wyniki imienne:")] }));
+          n.named.forEach((x, i) => ch.push(new Paragraph({ alignment: J, indent: { left: 709 }, spacing: { after: i === n.named.length - 1 ? 160 : 0 }, children: [run(`${x.label} (${x.names.length}): ${x.names.join(", ")}`)] })));
         }
         break;
-      case "decision":
-        ch.push(new Paragraph({ keepNext: true, keepLines: true, spacing: { before: 120, after: 0 }, children: [run(n.head, { bold: true })] }));
-        n.lines.forEach((l, i) => ch.push(new Paragraph({ keepNext: i < n.lines.length - 1, keepLines: true, spacing: { after: i === n.lines.length - 1 ? 120 : 0 }, children: [run(l)] })));
-        break;
       case "end":
-        if (n.closing) ch.push(new Paragraph({ keepNext: true, spacing: { before: 240 }, children: [run(n.closing)] }));
-        ch.push(new Paragraph({ keepNext: true, spacing: { before: 720 }, tabStops: [{ type: TabStopType.LEFT, position: 5100 }], children: [run("................................................\t................................................")] }));
-        ch.push(new Paragraph({ keepNext: true, tabStops: [{ type: TabStopType.LEFT, position: 5100 }], children: [run(`${n.signs[0].role}\t${n.signs[1].role}`, { size: 18 })] }));
-        ch.push(new Paragraph({ tabStops: [{ type: TabStopType.LEFT, position: 5100 }], children: [run(`${n.signs[0].name}\t${n.signs[1].name}`, { size: 18 })] }));
+        if (n.closing) ch.push(new Paragraph({ alignment: J, children: [run(n.closing)] }));
+        ch.push(new Paragraph({ alignment: J, children: [] }));
+        ch.push(new Paragraph({ alignment: J, keepNext: true, spacing: { after: 0 }, children: [run(n.role)] }));
+        ch.push(new Paragraph({ alignment: J, children: [run(n.name)] }));
         break;
       case "spis":
-        ch.push(new Paragraph({ heading: HeadingLevel.HEADING_1, keepNext: true, children: [run("Spis załączników")] }));
-        for (const r of n.rows) ch.push(new Paragraph({ indent: { left: 510, hanging: 510 }, tabStops: [{ type: TabStopType.LEFT, position: 510 }], children: [run(`${r.number}.\t${r.title}`)] }));
+        ch.push(new Paragraph({ alignment: J, children: [] }), new Paragraph({ alignment: J, keepNext: true, spacing: { after: 0 }, children: [run("Załączniki do protokołu:")] }));
+        n.rows.forEach((r, i) => ch.push(new Paragraph({ alignment: J, indent: { left: 357, hanging: 357 }, tabStops: [{ type: TabStopType.LEFT, position: 357 }], spacing: { after: i === n.rows.length - 1 ? 160 : 0 }, children: [run(`${r.number}.\t${r.title}`)] })));
         break;
     }
   }
-  const pageNo = () => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], font: FONT, size: 16 })] });
   const doc = new Document({
     creator: "iOBRADY", title: `Protokół - ${ref}`,
-    styles: {
-      default: { document: { run: { font: FONT, size: 21 }, paragraph: { spacing: { after: 80 } } } },
-      paragraphStyles: [
-        { id: "Title", name: "Title", basedOn: "Normal", next: "Normal", run: { font: FONT, size: 36, bold: true }, paragraph: { spacing: { before: 60, after: 40 } } },
-        { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 25, bold: true }, paragraph: { spacing: { before: 280, after: 80 }, keepNext: true } },
-        { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 22, bold: true }, paragraph: { spacing: { before: 200, after: 60 }, keepNext: true } },
-        { id: "Meta", name: "Informacja uzupełniająca", basedOn: "Normal", next: "Normal", run: { font: FONT, size: 18 } },
-      ],
-    },
+    styles: { default: { document: { run: { font: FONT, size: SZ }, paragraph: { spacing: { after: 160, line: 259 } } } } },
     sections: [{
-      properties: { titlePage: true, page: { margin: { top: 1134, bottom: 1134, left: 1247, right: 1020, header: 567, footer: 567 } } },
-      headers: { default: new Header({ children: [new Paragraph({ children: [run(`${ref} - protokół`, { size: 16 })] })] }), first: new Header({ children: [new Paragraph({ children: [] })] }) },
-      footers: { default: new Footer({ children: [pageNo()] }), first: new Footer({ children: [pageNo()] }) },
+      properties: { titlePage: true, page: { margin: { top: 1417, bottom: 1417, left: 1417, right: 1417, header: 708, footer: 708 } } },
+      footers: {
+        default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: [PageNumber.CURRENT], font: FONT, size: SZ })] })] }),
+        first: new Footer({ children: [new Paragraph({ children: [] })] }),
+      },
       children: ch,
     }],
   });

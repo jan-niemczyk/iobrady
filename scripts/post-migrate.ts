@@ -32,6 +32,17 @@ async function main() {
   if (handovers.length) console.log(`[migrate] Przekazania głosu zastępcom przeniesione do wyboru reprezentanta: ${handovers.length}`);
 
   // SA-07
+  // Bloki głosowań (etap 6/8): dawna seria bez pozycji do przeprowadzenia, z co najmniej jednym
+  // przeprowadzonym głosowaniem, jest blokiem zakończonym (a nie „przygotowanym”). Idempotentne.
+  const doneBlocks = await prisma.$executeRaw`
+    UPDATE "VoteSeries" s SET state = 'FINISHED',
+      "startedAt" = COALESCE(s."startedAt", (SELECT min(v."openedAt") FROM "Vote" v WHERE v."seriesId" = s.id)),
+      "finishedAt" = COALESCE(s."finishedAt", (SELECT max(v."closedAt") FROM "Vote" v WHERE v."seriesId" = s.id))
+    WHERE s.kind = 'SERIES' AND s.state = 'PREPARED'
+      AND EXISTS (SELECT 1 FROM "Vote" v WHERE v."seriesId" = s.id AND v.status = 'CLOSED')
+      AND NOT EXISTS (SELECT 1 FROM "Vote" v WHERE v."seriesId" = s.id AND v.status IN ('DRAFT', 'READY', 'OPEN'))`;
+  if (doneBlocks) console.log(`[migrate] Dawne serie przeprowadzone w całości oznaczone jako zakończone bloki: ${doneBlocks}`);
+
   const noToken = await prisma.meeting.findMany({ where: { displayToken: null }, select: { id: true } });
   for (const m of noToken) {
     await prisma.meeting.updateMany({ where: { id: m.id, displayToken: null }, data: { displayToken: randomBytes(18).toString("base64url") } });

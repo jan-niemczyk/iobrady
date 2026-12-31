@@ -8,6 +8,11 @@
 //
 //   SEC_OP_EMAIL=... SEC_OP_PASS=... SEC_PT_PASS=... CHROME_PATH=... node tests/security/audit-probes.mjs
 //
+// Posiedzenie (SEC_MEETING_ID): trwające, co najmniej 3 obecnych radnych, token ekranu nadany
+// (scripts/post-migrate.ts) i licznik kart na ekranie włączony (displayShowCastCount) - sondy S3
+// sprawdzają liczbę oddanych głosów na ekranie. Limit API prezentacji liczy 60 s: kolejny przebieg
+// po upływie minuty.
+//
 // Wynik każdej sondy: OK (zgodnie z regułą) albo BŁĄD. Kategoria mówi, czego dotyczy sonda:
 //   NAPRAWA   - podatność usunięta (sonda sprawdza brak podatności),
 //   AKCEPT    - zaakceptowane ryzyko / świadoma decyzja (sonda sprawdza, że funkcja DZIAŁA jak dotąd),

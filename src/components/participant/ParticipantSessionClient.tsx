@@ -229,7 +229,18 @@ export function ParticipantSessionClient({ initial }: { initial: InitialState })
   // Pojedynczy błąd (chwilowe zerwanie) nie migocze komunikatem.
   const [offline, setOffline] = useState(false);
   const failCount = useRef(0);
+  // Zdarzenia w trakcie pobierania: jedno ponowne pobranie po jego zakończeniu, bez kolejki żądań.
+  const fetching = useRef(false);
+  const fetchAgain = useRef(false);
   async function refetch() {
+    if (fetching.current) { fetchAgain.current = true; return; }
+    fetching.current = true;
+    try { await refetchNow(); } finally {
+      fetching.current = false;
+      if (fetchAgain.current) { fetchAgain.current = false; void refetch(); }
+    }
+  }
+  async function refetchNow() {
     try {
       const r = await fetch(`/api/me/session?m=${initial.meetingId}`, { cache: "no-store" });
       if (r.ok) {

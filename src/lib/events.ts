@@ -21,6 +21,7 @@ export type BroadcastEvent =
   | { type: "vote.closed"; voteId: string }
   | { type: "vote.cancelled"; voteId: string }
   | { type: "vote.result_published"; voteId: string }
+  | { type: "vote.cast"; voteId: string; userId?: string } // przyjęty głos: obsługa (łączone) i sama osoba (userId, nie jest wysyłane)
   | { type: "vote.autoclose"; voteId: string } // odliczanie automatycznego zamknięcia (operator, prowadzący)
   | { type: "vote.booth"; voteId: string } // tryb kotarkowy: zmiana udostępnienia karty
   | { type: "message.published"; messageId: string }
@@ -53,6 +54,27 @@ export function publishToMeeting(meetingId: string, event: BroadcastEvent): void
   for (const fn of set) {
     try { fn(event); } catch { /* ignore */ }
   }
+}
+
+// Napływające głosy: jedno zdarzenie od razu, kolejne z tego samego okna łączone w jedno na jego
+// końcu. Każdy panel po zdarzeniu pobiera stan, więc przy 300 osobach głos po głosie dawałby
+// dziesiątki tysięcy odświeżeń; tak liczniki zmieniają się najpóźniej po CAST_WINDOW_MS.
+const CAST_WINDOW_MS = 500;
+const gc = globalThis as unknown as { __esog_cast?: Map<string, { timer: ReturnType<typeof setTimeout>; pending: BroadcastEvent | null }> };
+if (!gc.__esog_cast) gc.__esog_cast = new Map();
+const castWindows = gc.__esog_cast;
+
+export function publishCastToMeeting(meetingId: string, event: BroadcastEvent): void {
+  const key = `${meetingId}:${event.type}:${"voteId" in event ? event.voteId : ""}`;
+  const open = castWindows.get(key);
+  if (open) { open.pending = event; return; }
+  publishToMeeting(meetingId, event);
+  const tick = () => {
+    const w = castWindows.get(key);
+    if (w?.pending) { const e = w.pending; w.pending = null; publishToMeeting(meetingId, e); w.timer = setTimeout(tick, CAST_WINDOW_MS); }
+    else castWindows.delete(key);
+  };
+  castWindows.set(key, { timer: setTimeout(tick, CAST_WINDOW_MS), pending: null });
 }
 
 // ─── Rejestr obecności online (kto ma aktywne połączenie SSE) ─────────────────

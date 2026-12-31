@@ -1,12 +1,12 @@
 import { isEnabled } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { publishToMeeting } from "@/lib/events";
+import { publishCastToMeeting, publishToMeeting } from "@/lib/events";
 import { NextResponse } from "next/server";
 import { autoCloseIfAllVoted } from "@/lib/closeVote";
 import { z } from "zod";
 import { Prisma, VoteChoice, VoteStatus, VoteType } from "@prisma/client";
-import { lockVoteRow } from "@/lib/booth";
+import { lockVoteForCast, lockVoteRow } from "@/lib/booth";
 import { safeErrorText } from "@/lib/logSafe";
 import { applyAttendance } from "@/lib/attendanceEvents";
 
@@ -248,9 +248,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (vote.visibility === "SECRET" && vote.type !== VoteType.QUORUM) {
     try {
       await prisma.$transaction(async (tx) => {
-        // Blokada wiersza głosowania: przyjęcie głosu, zamknięcie oraz udostępnianie/cofanie
-        // karty (tryb kotarkowy) wykonują się kolejno - stan sprawdzamy dopiero pod blokadą.
-        await lockVoteRow(tx, voteId);
+        // Blokada współdzielona: głosy przyjmowane równolegle; zamknięcie oraz udostępnianie/cofanie
+        // karty (tryb kotarkowy) czekają na głosy w toku - stan sprawdzamy dopiero pod blokadą.
+        // Liczniki zwiększane na końcu transakcji: wiersz licznika zajęty tylko do jej zatwierdzenia.
+        await lockVoteForCast(tx, voteId);
         const cur = await tx.vote.findUnique({ where: { id: voteId }, select: { status: true, boothMode: true, boothUserId: true } });
         if (!cur || cur.status !== VoteStatus.OPEN) throw new Error("NOT_OPEN");
         await recheckVoter(tx, vote.meetingId, targetUserId, voteId, vote.type);
@@ -313,8 +314,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const msg = e instanceof Error ? e.message : "";
       if (msg === "DUPLICATE" || (msg === "NOT_OPEN" && await recordedByRequest(voteId, targetUserId, parsed.data.requestId)))
         return NextResponse.json({ ok: true, secret: true, duplicate: true });
-      const duplicate = msg === "ALREADY_VOTED"
-        || (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002");
+      const unique = e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
+      // Równoległe ponowienie tego samego żądania: drugie trafia na unikalny znacznik.
+      if (unique && await recordedByRequest(voteId, targetUserId, parsed.data.requestId))
+        return NextResponse.json({ ok: true, secret: true, duplicate: true });
+      const duplicate = msg === "ALREADY_VOTED" || unique;
       if (duplicate)
         return new NextResponse(vote.boothMode
           ? "Głos został już przyjęty. Ponowne wysłanie nie zmienia wyniku."
@@ -331,7 +335,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         return new NextResponse("Uczestnik musi być obecny, aby głosować", { status: 403 });
       return new NextResponse("Błąd zapisu głosu", { status: 500 });
     }
-    publishToMeeting(vote.meetingId, { type: "vote.opened", voteId });
+    publishCastToMeeting(vote.meetingId, { type: "vote.cast", voteId });
+    publishToMeeting(vote.meetingId, { type: "vote.cast", voteId, userId: targetUserId });
     // BF-03: automatyczne zamknięcie obejmuje także głosowania tajne (ten sam warunek co w jawnych).
     await autoCloseIfAllVoted(voteId).catch((e) => console.error(`[głosowanie] automatyczne zamknięcie nieudane: ${safeErrorText(e)}`));
     return NextResponse.json({ ok: true, secret: true });
@@ -339,10 +344,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   // ── GŁOSOWANIE JAWNE / KWORUM: zapis z powiązaniem (Ballot) ────────
   // upsert ballota - wraz z usunięciem starych selections (dla list-vote)
-  try {
-  await prisma.$transaction(async (tx) => {
-    // Pod blokadą wiersza: głos nie może wejść po zamknięciu (zamknięcie liczy wynik pod tą samą blokadą).
-    await lockVoteRow(tx, voteId);
+  const write = () => prisma.$transaction(async (tx) => {
+    // Pod blokadą współdzieloną: głos nie może wejść po zamknięciu (zamknięcie liczy wynik pod blokadą wyłączną).
+    await lockVoteForCast(tx, voteId);
     const cur = await tx.vote.findUnique({ where: { id: voteId }, select: { status: true } });
     if (!cur || cur.status !== VoteStatus.OPEN) throw new Error("NOT_OPEN");
     await recheckVoter(tx, vote.meetingId, targetUserId, voteId, vote.type);
@@ -407,6 +411,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       });
     }
   });
+  try {
+    // Równoległe żądania tej samej osoby: drugie trafia na unikalny wiersz karty; ponowienie widzi już pierwsze.
+    await write().catch((e) => (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" ? write() : Promise.reject(e)));
   } catch (e) {
     if (e instanceof Error && (e.message === "DUPLICATE" || e.message === "STALE"))
       return NextResponse.json({ ok: true, duplicate: true });
@@ -426,7 +433,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   // świadomie NIE robimy audit dla każdego cast - to ginie w wolumenie.
   // sumę castów audytujemy na zamknięciu (VOTE_CLOSED).
 
-  publishToMeeting(vote.meetingId, { type: "vote.opened", voteId }); // wystarczy by liczniki się odświeżyły
+  // Liczniki u obsługi (zdarzenia łączone) i stan u samej osoby (inne urządzenie, głos w jej imieniu).
+  publishCastToMeeting(vote.meetingId, { type: "vote.cast", voteId });
+  publishToMeeting(vote.meetingId, { type: "vote.cast", voteId, userId: targetUserId });
   // Przełącznik posiedzenia: zamknięcie, gdy zagłosowali wszyscy obecni uprawnieni.
   // Głos jest już zapisany - błąd automatycznego zamknięcia nie może wyglądać jak odrzucenie głosu.
   await autoCloseIfAllVoted(voteId).catch((e) => console.error(`[głosowanie] automatyczne zamknięcie nieudane: ${safeErrorText(e)}`));
