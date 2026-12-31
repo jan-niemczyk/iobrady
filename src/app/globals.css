@@ -370,3 +370,5 @@
 .block-view-facts dt { font-weight: 400; color: var(--bs-secondary-color); }
 .block-view-facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 767.98px) { .block-view-body { grid-template-columns: 1fr; height: auto; } .block-view-scroll { max-height: 50vh; } .block-view-list { border-right: 0; border-bottom: 1px solid var(--bs-border-color); } }
+/* Rozdz. 23: link w treści komunikatu rozpoznawalny bez koloru. */
+.alert a:not(.btn) { text-decoration: underline; }

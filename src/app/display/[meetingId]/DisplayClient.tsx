@@ -103,7 +103,7 @@ const C = {
   bg: "#FFFFFF",
   ink: "#0F1115",
   ink2: "#3A3F49",
-  ink3: "#7A8092",
+  ink3: "#6B7180",
   accent: "#1B4FB7",
   yes: "#1F7A3A",
   no: "#C8102E",

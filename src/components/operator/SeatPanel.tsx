@@ -178,15 +178,15 @@ export function SeatPanel({ meetingId, memberUserId, available, onChanged }: {
           )}
           <div className="row g-2">
             <div className="col-sm-4">
-              <label className="form-label small mb-1">Zastępuje</label>
-              <select className="form-select form-select-sm" value={form.replacesUserId} onChange={(e) => setForm({ ...form, replacesUserId: e.target.value })}>
+              <label className="form-label small mb-1" htmlFor="seat-f1">Zastępuje</label>
+              <select id="seat-f1" className="form-select form-select-sm" value={form.replacesUserId} onChange={(e) => setForm({ ...form, replacesUserId: e.target.value })}>
                 <option value="">{seat.member.name} (członek)</option>
                 {seat.deputy && <option value={seat.deputy.userId}>{seat.deputy.name} (zastępca)</option>}
               </select>
             </div>
             <div className="col-sm-4">
-              <label className="form-label small mb-1">Upoważnia</label>
-              <select className="form-select form-select-sm" value={form.grantorKind} onChange={(e) => setForm({ ...form, grantorKind: e.target.value })}>
+              <label className="form-label small mb-1" htmlFor="seat-f2">Upoważnia</label>
+              <select id="seat-f2" className="form-select form-select-sm" value={form.grantorKind} onChange={(e) => setForm({ ...form, grantorKind: e.target.value })}>
                 {grantors.map((g) => <option key={g} value={g}>{GRANTOR[g]}</option>)}
               </select>
             </div>

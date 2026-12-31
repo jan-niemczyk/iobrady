@@ -10,7 +10,7 @@ import { SEAT_STATE_COLOR, SEAT_STATE_LABEL, type SeatState } from "@/lib/roomPl
  * Stan miejsca rozróżnia wyłącznie kolor koła; koła mają jedną średnicę przez całe głosowanie.
  */
 
-const C = { ink: "#0F1115", ink2: "#3A3F49", ink3: "#7A8092", accent: "#1B4FB7", yes: "#1F7A3A", no: "#C8102E", abstain: "#B8860B", rule: "rgba(15,17,21,0.10)", pillNo: "rgba(200,16,46,0.10)" };
+const C = { ink: "#0F1115", ink2: "#3A3F49", ink3: "#6B7180", accent: "#1B4FB7", yes: "#1F7A3A", no: "#C8102E", abstain: "#B8860B", rule: "rgba(15,17,21,0.10)", pillNo: "rgba(200,16,46,0.10)" };
 const FONT = `var(--pres-font, 'Outfit', system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif)`;
 
 export interface PlanSeat { x: number; y: number; n: string; st: SeatState }

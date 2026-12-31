@@ -73,9 +73,9 @@ export function MeetingSettingsPanel({ meetingId, settings }: Props) {
 
       <div className="card-body d-flex flex-column gap-3">
         <div>
-          <label className="form-label">Reguła kworum</label>
+          <label className="form-label" htmlFor="ms-quorum">Reguła kworum</label>
           <div className="d-flex align-items-center gap-2 flex-wrap">
-            <select
+            <select id="ms-quorum"
               className="form-select" style={{ maxWidth: 300, width: "auto" }}
               value={rule} disabled={pending}
               onChange={(e) => setRule(e.target.value)}

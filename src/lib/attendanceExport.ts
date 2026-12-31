@@ -1,4 +1,5 @@
 import { AlignmentType, Document, Footer, Packer, PageNumber, PageOrientation, Paragraph, Table, TableCell, TableRow, TextRun, WidthType, BorderStyle } from "docx";
+import { docxHeadingStyles, H1, H2, type DocxHeading } from "@/lib/docxHeadings";
 import type { AttendanceSummary, MeetingAttendance, PersonResult } from "@/lib/attendanceReport";
 import { SOURCE_LABEL } from "@/lib/attendanceReport";
 import { renderPdf } from "@/lib/serverPdf";
@@ -100,12 +101,12 @@ function docxTable(rows: Cell[][]): Table {
   });
 }
 
-const para = (text: string, o: { bold?: boolean; size?: number; italics?: boolean } = {}) =>
-  new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text, bold: o.bold, italics: o.italics, size: o.size ?? 20, font: "Arial" })] });
+const para = (text: string, o: { bold?: boolean; size?: number; italics?: boolean; heading?: DocxHeading } = {}) =>
+  new Paragraph({ heading: o.heading, spacing: { after: 80 }, children: [new TextRun({ text, bold: o.bold, italics: o.italics, size: o.size ?? 20, font: "Arial" })] });
 
 function docxDocument(children: (Paragraph | Table)[]): Document {
   return new Document({
-    styles: { default: { document: { run: { font: "Arial", size: 20 } } } },
+    styles: { default: { document: { run: { font: "Arial", size: 20 } }, ...docxHeadingStyles("Arial") } },
     sections: [{
       properties: { page: { size: { orientation: PageOrientation.LANDSCAPE }, margin: { top: 720, bottom: 720, left: 720, right: 720 } } },
       footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], size: 16, font: "Arial" })] })] }) },
@@ -117,15 +118,15 @@ function docxDocument(children: (Paragraph | Table)[]): Document {
 export async function meetingAttendanceDocx(r: MeetingAttendance, org: string, withNotes: boolean): Promise<Buffer> {
   const h = meetingHeader(r, org);
   const children: (Paragraph | Table)[] = [
-    para(h[0], { bold: true }), para(h[1], { bold: true, size: 28 }), para(h[2]), para(h[3], { size: 18 }), para(h[4], { size: 16 }), para(h[5], { bold: true, size: 18 }),
+    para(h[0], { bold: true }), para(h[1], { bold: true, size: 28, heading: H1 }), para(h[2]), para(h[3], { size: 18 }), para(h[4], { size: 16 }), para(h[5], { bold: true, size: 18 }),
     ...r.basisNotes.map((n) => para(n, { italics: true, size: 16 })),
     docxTable(meetingRows(r, withNotes)),
   ];
   if (r.guests.length) {
-    children.push(para("Goście (bez prawa głosu, poza kworum i frekwencją)", { bold: true }));
+    children.push(para("Goście (bez prawa głosu, poza kworum i frekwencją)", { bold: true, heading: H2 }));
     children.push(docxTable([["Lp.", "Nazwisko i imię", "Status", "Godziny"], ...r.guests.map((g, i) => [i + 1, `${g.lastName} ${g.firstName}`, statusText(g), intervalsText(g)])]));
   }
-  children.push(para("Legenda", { bold: true }), ...LEGEND.map((l) => para(l, { size: 16 })));
+  children.push(para("Legenda", { bold: true, heading: H2 }), ...LEGEND.map((l) => para(l, { size: 16 })));
   return Buffer.from(await Packer.toBuffer(docxDocument(children)));
 }
 
@@ -179,10 +180,10 @@ export async function summaryPdf(s: AttendanceSummary, org: string): Promise<Buf
 export async function summaryDocx(s: AttendanceSummary, org: string): Promise<Buffer> {
   const h = summaryHeader(s, org);
   return Buffer.from(await Packer.toBuffer(docxDocument([
-    para(h[0], { bold: true }), para(h[1], { bold: true, size: 28 }), ...h.slice(2).map((t) => para(t, { size: 18 })),
+    para(h[0], { bold: true }), para(h[1], { bold: true, size: 28, heading: H1 }), ...h.slice(2).map((t) => para(t, { size: 18 })),
     docxTable(summaryRows(s)),
-    para("Legenda", { bold: true }), ...LEGEND.map((l) => para(l, { size: 16 })),
-    para("Szczegóły - posiedzenia osób", { bold: true }),
+    para("Legenda", { bold: true, heading: H2 }), ...LEGEND.map((l) => para(l, { size: 16 })),
+    para("Szczegóły - posiedzenia osób", { bold: true, heading: H2 }),
     docxTable(detailRows(s)),
   ])));
 }

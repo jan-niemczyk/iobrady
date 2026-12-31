@@ -6,6 +6,12 @@ głosowań i planu sali, bez projektów uchwał, rejestrów, widoku publicznego,
 i zestawień obecności), karta „Gotowość” w panelu, stan kopii zapasowych w Ustawieniach
 (karta „Bezpieczeństwo”; zapis ze scripts/backup.sh i scripts/restore-drill.sh), obecni bez połączenia
 w panelu operatora.
+Rozdz. 23 (część techniczna): nagłówki DOCX jako style nagłówków (Nagłówek 1-3, wygląd bez zmian)
+we wszystkich generatorach DOCX, skróty nieaktywne pod oknami modalnymi i bez powtarzania przy
+przytrzymaniu, etykiety pól powiązane z polami, informacja tekstowa o braku połączenia i nieaktywnym
+koncie, linki w komunikatach podkreślone, układ bez przewijania w poziomie od 320 px, strona 404
+z obszarem głównym. Skan axe (WCAG 2.1 AA) stron operatora, radnego i ekranu sali bez naruszeń.
+PDF z pdfmake nie ma znaczników struktury (ograniczenie biblioteki) - dokumentem dostępnym jest DOCX.
 Do podjęcia po zakończeniu serii briefów „Etap 1/8 ... 8/8” (briefy rozstrzygają kolizje w swoim zakresie):
 - etap 5 planu: rozdz. 23 (dostępność i wygoda pracy),
 - etap 6 planu: rozdz. 14 (opcjonalne zgłaszanie projektów), rozdz. 22 (nagrania i odnośniki), rozdz. 24 (głosowania obiegowe, wagi głosów),

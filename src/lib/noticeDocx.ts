@@ -2,6 +2,7 @@ import {
   AlignmentType, BorderStyle, Document, Footer, Header, HorizontalPositionRelativeFrom, ImageRun, LevelFormat, Packer, PageNumber,
   Paragraph, Table, TableCell, TableRow, TabStopType, TextRun, TextWrappingType, VerticalAlignTable, VerticalPositionRelativeFrom, WidthType,
 } from "docx";
+import { docxHeadingStyles, H1, H2 } from "@/lib/docxHeadings";
 import { fillPlaceholders, parseBlocks, type Align, type NoticeAgendaItem, type NoticeContent, type NoticeRecipient } from "@/lib/noticeText";
 import { loadRaster, uploadedFilePath, type RasterImage } from "@/lib/rasterImage";
 
@@ -142,12 +143,12 @@ export async function buildNoticeDocx(input: NoticeRenderInput): Promise<Buffer>
   body.push(new Paragraph({ spacing: { after: 360 }, children: [] }));
 
   // 4. Treść.
-  if (c.title.trim()) body.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: runsFor(c.title, values, { bold: true, size: 26 }) }));
+  if (c.title.trim()) body.push(new Paragraph({ heading: H1, alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: runsFor(c.title, values, { bold: true, size: 26 }) }));
   if (recipient?.salutation.trim()) body.push(new Paragraph({ spacing: { after: 120 }, children: [run(recipient.salutation.trim())] }));
   body.push(...richParagraphs(c.intro, values, "intro-ol"));
 
   if (c.agendaPosition !== "none" && agenda.length) {
-    if (c.agendaLabel.trim()) body.push(new Paragraph({ spacing: { before: 200, after: 120 }, keepNext: true, children: runsFor(c.agendaLabel, values, { bold: true }) }));
+    if (c.agendaLabel.trim()) body.push(new Paragraph({ heading: H2, spacing: { before: 200, after: 120 }, keepNext: true, children: runsFor(c.agendaLabel, values, { bold: true }) }));
     for (const a of agenda) {
       const indent = a.level === 1 ? { left: 1134, hanging: 567 } : { left: 567, hanging: 567 };
       const num = a.unnumbered || !a.number.trim() ? "" : `${a.number.replace(/\.$/, "")}.`;
@@ -191,7 +192,7 @@ export async function buildNoticeDocx(input: NoticeRenderInput): Promise<Buffer>
   const doc = new Document({
     creator: "iOBRADY",
     title: fill(c.title, values) || "Zawiadomienie",
-    styles: { default: { document: { run: { font: FONT, size: SIZE, color: "000000" } } } },
+    styles: { default: { document: { run: { font: FONT, size: SIZE, color: "000000" } }, ...docxHeadingStyles(FONT) } },
     numbering: {
       config: [
         { reference: "bullets", levels: [{ level: 0, format: LevelFormat.BULLET, text: "-", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 567, hanging: 283 } } } }] },

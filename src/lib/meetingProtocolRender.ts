@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 import { AlignmentType, Document, Footer, Packer, PageNumber, Paragraph, TabStopType, TextRun } from "docx";
+import { docxHeadingStyles, H1, H2, H3 } from "@/lib/docxHeadings";
 import { renderPdf } from "@/lib/serverPdf";
 import { REF_RE, type AttachmentMeta, type ProtocolModel, type ResolvedFile } from "@/lib/meetingProtocol";
 
@@ -394,10 +395,10 @@ export async function protocolDocx(m: ProtocolModel, o: Opts = {}): Promise<Buff
   for (const n of buildNodes(m, o, spisRows(m, o))) {
     switch (n.k) {
       case "title":
-        ch.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { line: 360 }, children: n.lines.map((l, i) => run(l, { bold: true, br: i > 0 })) }));
+        ch.push(new Paragraph({ heading: H1, alignment: AlignmentType.CENTER, spacing: { line: 360 }, children: n.lines.map((l, i) => run(l, { bold: true, br: i > 0 })) }));
         break;
       case "gap": ch.push(new Paragraph({ alignment: J, children: [] })); break;
-      case "hb": ch.push(new Paragraph({ alignment: J, keepNext: true, children: [run(n.text, { bold: true })] })); break;
+      case "hb": ch.push(new Paragraph({ heading: H2, alignment: J, keepNext: true, children: [run(n.text, { bold: true })] })); break;
       case "p": ch.push(new Paragraph({ alignment: J, children: n.label ? [run(n.label, { bold: true }), run(n.text)] : [run(n.text)] })); break;
       case "list":
         n.items.forEach((i, idx) => {
@@ -407,11 +408,11 @@ export async function protocolDocx(m: ProtocolModel, o: Opts = {}): Promise<Buff
         break;
       case "ph": {
         const left = n.sub ? 714 : 357;
-        ch.push(new Paragraph({ alignment: J, keepNext: true, indent: { left, hanging: 357 }, tabStops: [{ type: TabStopType.LEFT, position: left }], children: [run(n.num ? `${n.num}\t${n.text}` : n.text, { bold: true })] }));
+        ch.push(new Paragraph({ heading: n.sub ? H3 : H2, alignment: J, keepNext: true, indent: { left, hanging: 357 }, tabStops: [{ type: TabStopType.LEFT, position: left }], children: [run(n.num ? `${n.num}\t${n.text}` : n.text, { bold: true })] }));
         break;
       }
       case "vote":
-        ch.push(new Paragraph({ alignment: J, keepNext: true, spacing: { after: 0 }, children: [run(n.head, { bold: true })] }));
+        ch.push(new Paragraph({ heading: H3, alignment: J, keepNext: true, spacing: { after: 0 }, children: [run(n.head, { bold: true })] }));
         ch.push(new Paragraph({ alignment: J, keepNext: true, children: [run(n.title)] }));
         ch.push(new Paragraph({ alignment: J, keepNext: true, spacing: { after: 0 }, children: [run("Wynik głosowania:")] }));
         n.counts.forEach((l, i) => ch.push(new Paragraph({ alignment: J, keepNext: i < n.counts.length - 1, indent: { left: 709 }, spacing: { after: i === n.counts.length - 1 ? 160 : 0 }, children: [run(l)] })));
@@ -434,7 +435,7 @@ export async function protocolDocx(m: ProtocolModel, o: Opts = {}): Promise<Buff
   }
   const doc = new Document({
     creator: "iOBRADY", title: `Protokół - ${ref}`,
-    styles: { default: { document: { run: { font: FONT, size: SZ }, paragraph: { spacing: { after: 160, line: 259 } } } } },
+    styles: { default: { document: { run: { font: FONT, size: SZ }, paragraph: { spacing: { after: 160, line: 259 } } }, ...docxHeadingStyles(FONT, { before: 0, after: 160, line: 259 }) } },
     sections: [{
       properties: { titlePage: true, page: { margin: { top: 1417, bottom: 1417, left: 1417, right: 1417, header: 708, footer: 708 } } },
       footers: {

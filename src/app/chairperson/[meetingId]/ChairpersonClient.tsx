@@ -6,7 +6,7 @@ import { meetingNameWithDate } from "@/lib/meetingName";
 import { IconCheck, IconChevronRight, IconClose } from "@/components/ui/Icon";
 
 const C = {
-  ink: "#0F1115", ink2: "#3A3F49", ink3: "#7A8092",
+  ink: "#0F1115", ink2: "#3A3F49", ink3: "#6B7180",
   accent: "#1B4FB7", yes: "#1F7A3A", no: "#C8102E", abstain: "#B8860B",
   rule: "rgba(15,17,21,0.10)", ruleSoft: "rgba(15,17,21,0.06)",
   hlAccent: "rgba(27,79,183,0.08)", hlYes: "rgba(31,122,58,0.12)",

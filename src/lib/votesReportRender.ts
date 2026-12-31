@@ -4,6 +4,7 @@ import { withDateText } from "@/lib/meetingName";
 import { PRINT_FAMILY } from "@/lib/printFonts";
 import { FS, groupHeadText, listNonVoting, listNonVotingTables, listVoterBlocks, listVoters } from "@/lib/listTablesPdf";
 import type { ReportSection, ReportVote, VotesReport } from "@/lib/votesReport";
+import { docxHeadingStyles, H1, H2, H3, type DocxHeading } from "@/lib/docxHeadings";
 
 /**
  * Raport z głosowań: nagłówek z organem i posiedzeniem, potem kolejne głosowania - szary pas
@@ -129,8 +130,9 @@ const THICK = { style: BorderStyle.SINGLE, size: 8, color: "000000" };
 type Border = typeof HAIR;
 const t = (text: string, o: { bold?: boolean; size?: number; caps?: boolean } = {}) =>
   new TextRun({ text: o.caps ? text.toUpperCase() : text, bold: o.bold, size: o.size ?? 18, font: FONT, characterSpacing: o.caps ? 16 : undefined });
-const p = (runs: TextRun[], o: { right?: boolean; center?: boolean; before?: number; after?: number; keepNext?: boolean; bottom?: Border } = {}) =>
+const p = (runs: TextRun[], o: { right?: boolean; center?: boolean; before?: number; after?: number; keepNext?: boolean; bottom?: Border; heading?: DocxHeading } = {}) =>
   new Paragraph({
+    heading: o.heading,
     alignment: o.right ? AlignmentType.RIGHT : o.center ? AlignmentType.CENTER : undefined,
     keepNext: o.keepNext ?? true, keepLines: true, spacing: { before: o.before ?? 0, after: o.after ?? 0 },
     border: o.bottom ? { bottom: { ...o.bottom, space: 6 } } : undefined,
@@ -151,7 +153,7 @@ const tbl = (rows: TableRow[], cols: number[]) => new Table({
 const TW = 9638; // szerokość tekstu przy marginesach 1134
 // Szary pas nagłówka głosowania: komórka z marginesami (cieniowanie akapitu jest za niskie).
 const BLEED_DXA = 120;
-const band = (text: string) => new Table({
+const band = (text: string, heading: DocxHeading = H2) => new Table({
   width: { size: TW + 2 * BLEED_DXA, type: WidthType.DXA }, columnWidths: [TW + 2 * BLEED_DXA], indent: { size: -BLEED_DXA, type: WidthType.DXA },
   borders: { top: NONE, bottom: NONE, left: NONE, right: NONE, insideHorizontal: NONE, insideVertical: NONE },
   rows: [new TableRow({ cantSplit: true, children: [new TableCell({
@@ -159,14 +161,14 @@ const band = (text: string) => new Table({
     borders: { top: NONE, bottom: NONE, left: NONE, right: NONE },
     shading: { type: ShadingType.CLEAR, color: "auto", fill: "E6E6E6" },
     margins: { left: BLEED_DXA, right: BLEED_DXA, top: 70, bottom: 70 },
-    children: [p([t(text, { bold: true, size: 21 })])],
+    children: [p([t(text, { bold: true, size: 21 })], { heading })],
   })] })],
 });
 const spacer = (before = 120) => new Paragraph({ keepNext: true, spacing: { before, after: 0 }, children: [] });
 
 function docxSection(s: ReportSection): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
-  if (s.heading) out.push(p([t(s.heading, { bold: true, size: 18 })], { before: 160, after: 60 }));
+  if (s.heading) out.push(p([t(s.heading, { bold: true, size: 18 })], { before: 160, after: 60, heading: H3 }));
   else out.push(spacer(100));
   const half = Math.floor((TW - 300) / 2);
   const n = Math.max(s.left.length, s.right.length);
@@ -197,7 +199,7 @@ function docxListNamed(v: ReportVote): (Paragraph | Table)[] {
   let titled = false;
   for (const g of d.groups ?? []) {
     const voters = listVoters(g);
-    if (!titled) { out.push(p([t("Wyniki imienne", { bold: true })], { before: 200, after: 60 })); titled = true; }
+    if (!titled) { out.push(p([t("Wyniki imienne", { bold: true })], { before: 200, after: 60, heading: H3 })); titled = true; }
     if (showClub) out.push(p([t(groupHeadText(g, true, d.isQuorum || d.isSecret), { bold: true })], { before: 120, after: 60 }));
     if (!voters.length) continue;
     const idx = Array.from({ length: nCand }, (_, i) => i);
@@ -222,7 +224,7 @@ function docxListNamed(v: ReportVote): (Paragraph | Table)[] {
   }
   const nv = listNonVoting(d);
   if (nv.length) {
-    out.push(p([t("Niegłosujący i nieobecni", { bold: true })], { before: 160, after: 60 }));
+    out.push(p([t("Niegłosujący i nieobecni", { bold: true })], { before: 160, after: 60, heading: H3 }));
     const ws = [560, TW - 560 - 800, 800];
     out.push(tbl([
       head([[p([t("Lp.", { bold: true })])], [p([t("Nazwisko i imię", { bold: true })])], [p([])]], ws),
@@ -256,7 +258,7 @@ function docxVote(v: ReportVote, first: boolean): (Paragraph | Table)[] {
 export async function votesReportDocx(r: VotesReport): Promise<Buffer> {
   const body: (Paragraph | Table)[] = [];
   if (r.organization) body.push(p([t(r.organization, { bold: true, size: 16, caps: true })]));
-  body.push(p([t(titleOf(r), { bold: true, size: 29 })], { before: 60, after: 320, bottom: THICK }));
+  body.push(p([t(titleOf(r), { bold: true, size: 29 })], { before: 60, after: 320, bottom: THICK, heading: H1 }));
   if (!r.votes.length) body.push(p([t("Brak zamkniętych głosowań w wybranym zakresie.")]));
   r.votes.forEach((v, i) => body.push(...docxVote(v, i === 0)));
   for (const pt of r.participation) {
@@ -274,7 +276,7 @@ export async function votesReportDocx(r: VotesReport): Promise<Buffer> {
   const pageNo = () => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], font: FONT, size: 15 })] });
   const doc = new Document({
     creator: "iOBRADY", title: `Raport z głosowań - ${shortRef(r)}`,
-    styles: { default: { document: { run: { font: FONT, size: 18 } } } },
+    styles: { default: { document: { run: { font: FONT, size: 18 } }, ...docxHeadingStyles(FONT) } },
     sections: [{
       properties: { page: { margin: { top: 1000, bottom: 1000, left: 1134, right: 1134, header: 500, footer: 520 } } },
       footers: { default: new Footer({ children: [pageNo()] }), first: new Footer({ children: [pageNo()] }) },

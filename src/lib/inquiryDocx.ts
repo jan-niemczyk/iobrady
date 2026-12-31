@@ -1,4 +1,5 @@
 import { AlignmentType, Document, Footer, LevelFormat, Packer, PageNumber, Paragraph, TextRun } from "docx";
+import { docxHeadingStyles, H1, H2, H3, type DocxHeading } from "@/lib/docxHeadings";
 import { parseBlocks } from "@/lib/noticeText";
 import { INQUIRY_KIND_LABEL, LETTER_KIND_LABEL } from "@/lib/inquiryLabels";
 import type { PdfCase } from "@/lib/inquiryPdf";
@@ -7,8 +8,8 @@ const FONT = "Arial";
 const SIZE = 22;
 const TZ = "Europe/Warsaw";
 const d = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pl-PL", { day: "numeric", month: "long", year: "numeric", timeZone: TZ }) : null);
-const p = (text: string, o: { bold?: boolean; size?: number; after?: number; color?: string; italics?: boolean } = {}) =>
-  new Paragraph({ spacing: { after: o.after ?? 80 }, children: [new TextRun({ text, bold: o.bold, size: o.size ?? SIZE, font: FONT, color: o.color, italics: o.italics })] });
+const p = (text: string, o: { bold?: boolean; size?: number; after?: number; color?: string; italics?: boolean; heading?: DocxHeading } = {}) =>
+  new Paragraph({ heading: o.heading, spacing: { after: o.after ?? 80 }, children: [new TextRun({ text, bold: o.bold, size: o.size ?? SIZE, font: FONT, color: o.color, italics: o.italics })] });
 
 /** Edytowalny DOCX korespondencji sprawy (te same dane i kolejność co zbiorczy PDF). */
 export async function caseDocx(c: PdfCase, org: string): Promise<Buffer> {
@@ -17,7 +18,7 @@ export async function caseDocx(c: PdfCase, org: string): Promise<Buffer> {
   const body: Paragraph[] = [
     p(org, { size: 18, color: "000000" }),
     p(ref, { size: 20 }),
-    p(c.title, { bold: true, size: 30, after: 160 }),
+    p(c.title, { bold: true, size: 30, after: 160, heading: H1 }),
     p(`Autorzy: ${authors}`),
     p(`Adresaci: ${c.addressees.map((a) => [a.name, a.institution].filter(Boolean).join(", ")).join("; ")}`),
     ...(c.receivedAt ?? c.submittedAt ? [p(`Złożono / wpływ: ${d(c.receivedAt ?? c.submittedAt)}`)] : []),
@@ -26,7 +27,7 @@ export async function caseDocx(c: PdfCase, org: string): Promise<Buffer> {
   c.letters.forEach((l, i) => {
     const addressee = c.addressees.find((a) => a.id === l.addresseeId);
     const refL = l.refLetterId ? c.letters.findIndex((x) => x.id === l.refLetterId) : -1;
-    body.push(new Paragraph({ spacing: { before: 280, after: 120 }, keepNext: true, children: [new TextRun({ text: `Pismo ${i + 1} z ${c.letters.length} - ${LETTER_KIND_LABEL[l.kind]}${l.state === "DRAFT" ? " (PROJEKT - niezłożone)" : ""}`, bold: true, size: 26, font: FONT })] }));
+    body.push(new Paragraph({ heading: H2, spacing: { before: 280, after: 120 }, keepNext: true, children: [new TextRun({ text: `Pismo ${i + 1} z ${c.letters.length} - ${LETTER_KIND_LABEL[l.kind]}${l.state === "DRAFT" ? " (PROJEKT - niezłożone)" : ""}`, bold: true, size: 26, font: FONT })] }));
     if (l.title && l.kind !== "SUBMISSION") body.push(p(l.title, { bold: true }));
     if (l.authorName) body.push(p(`${l.kind === "SUBMISSION" ? "Autorzy" : "Autor / podmiot"}: ${l.authorName}`));
     if (addressee) body.push(p(`${l.kind === "ANSWER" ? "Odpowiedź od" : "Adresat"}: ${[addressee.name, addressee.institution].filter(Boolean).join(", ")}`));
@@ -44,13 +45,13 @@ export async function caseDocx(c: PdfCase, org: string): Promise<Buffer> {
       }));
     }
     if (l.attachments.length) {
-      body.push(p("Załączniki:", { bold: true }));
+      body.push(p("Załączniki:", { bold: true, heading: H3 }));
       l.attachments.forEach((a, k) => body.push(p(`${k + 1}. ${a.fileName}`)));
     }
   });
   const doc = new Document({
     creator: "iOBRADY", title: `${ref} - korespondencja`,
-    styles: { default: { document: { run: { font: FONT, size: SIZE } } } },
+    styles: { default: { document: { run: { font: FONT, size: SIZE } }, ...docxHeadingStyles(FONT) } },
     numbering: { config: [
       { reference: "q", levels: [{ level: 0, format: LevelFormat.DECIMAL, text: "%1.", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 567, hanging: 360 } } } }] },
       { reference: "b", levels: [{ level: 0, format: LevelFormat.BULLET, text: "-", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 567, hanging: 283 } } } }] },

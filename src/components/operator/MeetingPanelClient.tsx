@@ -1373,7 +1373,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                 title="Głosowanie"
                 right={
                   state.status !== "CLOSED" && (
-                    <div className="d-flex align-items-center gap-3">
+                    <div className="d-flex flex-wrap align-items-center gap-2 column-gap-3">
                       {autoCloseSwitch}
                       <button
                         className="btn btn-sm"
@@ -2026,8 +2026,8 @@ function VotePlannerCard({
               onChange={(e) => setText(e.target.value)}
             />
             <div className="mb-3">
-              <label className="form-label">Przypisz do punktu porządku (opcjonalnie)</label>
-              <select className="form-select" value={linkAgendaItemId} onChange={(e) => setLinkAgendaItemId(e.target.value)}>
+              <label className="form-label" htmlFor="vp-item">Przypisz do punktu porządku (opcjonalnie)</label>
+              <select id="vp-item" className="form-select" value={linkAgendaItemId} onChange={(e) => setLinkAgendaItemId(e.target.value)}>
                 <option value="">- poza porządkiem (ad hoc) -</option>
                 {agenda.map((a) => (
                   <option key={a.id} value={a.id}>{a.unnumbered ? "" : `${a.number}. `}{a.title.length > 90 ? a.title.slice(0, 90) + "…" : a.title}</option>
@@ -2038,22 +2038,22 @@ function VotePlannerCard({
         )}
         <div className="row g-3 mb-3">
           <div className="col-6 col-md-3">
-            <label className="form-label">Rodzaj</label>
-            <select className="form-select" value={voteType} onChange={(e) => setVoteType(e.target.value as "STANDARD" | "QUORUM")}>
+            <label className="form-label" htmlFor="vp-type">Rodzaj</label>
+            <select id="vp-type" className="form-select" value={voteType} onChange={(e) => setVoteType(e.target.value as "STANDARD" | "QUORUM")}>
               <option value="STANDARD">Zwykłe</option>
               <option value="QUORUM">Kworum</option>
             </select>
           </div>
           <div className="col-6 col-md-3">
-            <label className="form-label">Jawność</label>
-            <select className="form-select" value={visibility} onChange={(e) => setVisibility(e.target.value as "OPEN" | "SECRET")}>
+            <label className="form-label" htmlFor="vp-vis">Jawność</label>
+            <select id="vp-vis" className="form-select" value={visibility} onChange={(e) => setVisibility(e.target.value as "OPEN" | "SECRET")}>
               <option value="OPEN">Jawne</option>
               <option value="SECRET">Tajne</option>
             </select>
           </div>
           <div className="col-6 col-md-3">
-            <label className="form-label">Większość</label>
-            <select className="form-select" value={majorityKind} onChange={(e) => setMajorityKind(e.target.value as MajorityKind)}>
+            <label className="form-label" htmlFor="vp-maj">Większość</label>
+            <select id="vp-maj" className="form-select" value={majorityKind} onChange={(e) => setMajorityKind(e.target.value as MajorityKind)}>
               <option value="SIMPLE">Zwykła</option>
               <option value="ABSOLUTE">Bezwzględna</option>
               <option value="QUALIFIED_TWO_THIRDS">Kwalifikowana 2/3</option>
@@ -2061,8 +2061,8 @@ function VotePlannerCard({
             </select>
           </div>
           <div className="col-6 col-md-3">
-            <label className="form-label">Podstawa</label>
-            <select className="form-select" value={majorityBase} onChange={(e) => setMajorityBase(e.target.value as MajorityBase)} disabled={majorityKind === "SIMPLE"}>
+            <label className="form-label" htmlFor="vp-base">Podstawa</label>
+            <select id="vp-base" className="form-select" value={majorityBase} onChange={(e) => setMajorityBase(e.target.value as MajorityBase)} disabled={majorityKind === "SIMPLE"}>
               <option value="OF_VOTERS">Głosujących</option>
               <option value="OF_PRESENT">Obecnych</option>
               <option value="OF_FULL_BODY">Ustawowego składu</option>
@@ -3366,7 +3366,8 @@ function OnlineList({ participants }: { participants: { userId: string; name: st
         <div className="mt-1 d-flex flex-wrap gap-1">
           {sorted.map((p) => (
             <span key={p.userId} className={`badge text-bg-light border fw-normal d-inline-flex align-items-center gap-1${p.online ? "" : " opacity-50"}`}>
-              <span className={`d-inline-block rounded-circle ${p.online ? "bg-success" : "bg-secondary"}`} style={{ width: 6, height: 6 }} />
+              <span className={`d-inline-block rounded-circle ${p.online ? "bg-success" : "bg-secondary"}`} style={{ width: 6, height: 6 }} aria-hidden="true" />
+              {!p.online && <span className="visually-hidden">(bez połączenia)</span>}
               {p.name}{p.groupShort ? ` (${p.groupShort})` : ""}
             </span>
           ))}
@@ -3382,7 +3383,7 @@ function SeatsList({ participants }: { participants: MeetingClientState["partici
   // Miejsca członków z przypiętym zastępcą lub upoważnionym (seat.ownerUserId z serwera).
   const owners = [...new Set(participants.map((p) => p.seat?.ownerUserId).filter((x): x is string => !!x && byUser.has(x)))];
   if (!owners.length) return null;
-  const dot = (p: { online?: boolean }) => <span className={`d-inline-block rounded-circle ${p.online ? "bg-success" : "bg-secondary"}`} style={{ width: 6, height: 6 }} title={p.online ? "połączony" : "rozłączony"} />;
+  const dot = (p: { online?: boolean }) => <><span className={`d-inline-block rounded-circle ${p.online ? "bg-success" : "bg-secondary"}`} style={{ width: 6, height: 6 }} title={p.online ? "połączenie" : "bez połączenia"} aria-hidden="true" />{!p.online && <span className="visually-hidden">(bez połączenia)</span>}</>;
   return (
     <div className="mb-3 small">
       <div className="text-body-secondary mb-1">Miejsca z zastępcami i upoważnionymi</div>

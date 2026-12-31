@@ -54,14 +54,14 @@ export function RecomputeMajority({
         </p>
         <div className="d-flex flex-wrap align-items-end gap-3">
           <div>
-            <label className="form-label">Rodzaj większości</label>
-            <select className="form-select" value={kind} onChange={(e) => setKind(e.target.value)}>
+            <label className="form-label" htmlFor="rm-f1">Rodzaj większości</label>
+            <select id="rm-f1" className="form-select" value={kind} onChange={(e) => setKind(e.target.value)}>
               {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </div>
           <div>
-            <label className="form-label">Podstawa</label>
-            <select className="form-select" value={base} onChange={(e) => setBase(e.target.value)}>
+            <label className="form-label" htmlFor="rm-f2">Podstawa</label>
+            <select id="rm-f2" className="form-select" value={base} onChange={(e) => setBase(e.target.value)}>
               <option value="OF_VOTERS">głosujących</option>
               <option value="OF_PRESENT">obecnych</option>
               <option value="OF_FULL_BODY">ustawowego składu</option>

@@ -37,7 +37,7 @@ export function InfoListOperatorClient() {
       <PageHeader title="Informacje" />
       <div className="d-flex flex-wrap gap-2 mb-3">
         <Link className="btn btn-primary" href="/info/nowa">Nowa informacja</Link>
-        <div className="btn-group" role="group" aria-label="Status">
+        <div className="btn-group flex-wrap" role="group" aria-label="Status">
           {TABS.map(([k, l]) => <button key={k} type="button" className={`btn btn-outline-secondary${status === k ? " active" : ""}`} aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>)}
         </div>
       </div>

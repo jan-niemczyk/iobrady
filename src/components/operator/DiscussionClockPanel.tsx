@@ -94,15 +94,15 @@ export function DiscussionClockPanel({ meetingId }: { meetingId: string }) {
           {/* Konfiguracja */}
           <div className="row g-3">
             <div className="col-6">
-              <label className="form-label">Tryb</label>
-              <select className="form-select" value={state.mode} onChange={(e) => patch({ mode: e.target.value })}>
+              <label className="form-label" htmlFor="dc-f1">Tryb</label>
+              <select id="dc-f1" className="form-select" value={state.mode} onChange={(e) => patch({ mode: e.target.value })}>
                 <option value="COUNT_UP">Licz w górę</option>
                 <option value="COUNT_DOWN">Odliczaj w dół</option>
               </select>
             </div>
             <div className="col-6">
-              <label className="form-label">Zakres</label>
-              <select className="form-select" value={state.scope} onChange={(e) => patch({ scope: e.target.value })}>
+              <label className="form-label" htmlFor="dc-f2">Zakres</label>
+              <select id="dc-f2" className="form-select" value={state.scope} onChange={(e) => patch({ scope: e.target.value })}>
                 <option value="PER_AGENDA_ITEM">Per punkt</option>
                 <option value="WHOLE_MEETING">Całe posiedzenie</option>
               </select>

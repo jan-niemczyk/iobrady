@@ -219,7 +219,7 @@ export function ParticipantsManagerClient({
                     <tr><td colSpan={7} className="text-center text-body-secondary py-4">Brak kont.</td></tr>
                   )}
                   {users.map((u) => (
-                    <tr key={u.id} className={!u.active ? "opacity-50" : undefined}>
+                    <tr key={u.id}>
                       <td>
                         {u.role !== "OPERATOR" && (
                           <input className="form-check-input"
@@ -237,6 +237,7 @@ export function ParticipantsManagerClient({
                       <td style={{ minWidth: 140 }}>
                         <div className="fw-medium">{u.firstName} {u.lastName}</div>
                         <div className="small text-body-secondary d-md-none" style={{ overflowWrap: "anywhere" }}>{u.email}</div>
+                        {!u.active && <div className="small text-body-secondary d-sm-none">konto nieaktywne</div>}
                       </td>
                       <td className="d-none d-md-table-cell small text-body-secondary text-nowrap">{u.email}{u.contactEmail && <div>{u.contactEmail}</div>}</td>
                       <td className="d-none d-sm-table-cell">
