@@ -245,6 +245,8 @@ enum AuditAction {
 model User {
   id                 String   @id @default(cuid())
   email              String   @unique
+  /// Adres do wiadomości, gdy login nie jest adresem e-mail (null = wiadomości na login, jeśli jest adresem).
+  contactEmail   String?
   passwordHash       String
   firstName          String
   lastName           String

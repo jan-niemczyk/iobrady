@@ -19,3 +19,13 @@ export function isValidLogin(v: string): boolean {
 export const LOGIN_RULE = "Login: adres e-mail albo nazwa z małych liter, cyfr, kropek, podkreśleń i myślników (do 64 znaków).";
 
 export const loginSchema = z.string().trim().toLowerCase().min(1).max(254).refine(isValidLogin, LOGIN_RULE);
+
+/** Adres do wysyłki wiadomości: osobny adres konta albo login, jeśli jest adresem e-mail. */
+export function mailAddressOf(u: { email: string; contactEmail?: string | null }): string | null {
+  if (isEmailAddress(u.contactEmail)) return u.contactEmail;
+  return isEmailAddress(u.email) ? u.email : null;
+}
+
+/** Osobny adres do wiadomości (pusty = brak). */
+export const contactEmailSchema = z.union([z.literal(""), z.string().trim().toLowerCase().max(254).email("Nieprawidłowy adres e-mail.")]).nullable().optional()
+  .transform((v) => (v === undefined ? undefined : v ? v : null));

@@ -8,7 +8,7 @@ import { ask, notify, notifyFailure, readUserError } from "@/lib/feedback";
 import { IconCheck, IconClose } from "@/components/ui/Icon";
 
 interface User {
-  id: string; email: string;
+  id: string; email: string; contactEmail?: string | null;
   firstName: string; lastName: string;
   functionTitle?: string | null;
   femaleForms?: boolean;
@@ -238,7 +238,7 @@ export function ParticipantsManagerClient({
                         <div className="fw-medium">{u.firstName} {u.lastName}</div>
                         <div className="small text-body-secondary d-md-none" style={{ overflowWrap: "anywhere" }}>{u.email}</div>
                       </td>
-                      <td className="d-none d-md-table-cell small text-body-secondary text-nowrap">{u.email}</td>
+                      <td className="d-none d-md-table-cell small text-body-secondary text-nowrap">{u.email}{u.contactEmail && <div>{u.contactEmail}</div>}</td>
                       <td className="d-none d-sm-table-cell">
                         <span className={`badge ${u.role === "OPERATOR" ? "text-bg-primary" : "text-bg-light border"}`}>{u.role === "OPERATOR" ? "Operator" : "Uczestnik"}</span>
                       </td>
@@ -642,6 +642,7 @@ function UserModal({ user, groups, onClose, onSave, onDelete, pending }: {
   pending: boolean;
 }) {
   const [email, setEmail] = useState(user?.email ?? "");
+  const [contactEmail, setContactEmail] = useState(user?.contactEmail ?? "");
   const [firstName, setFirstName] = useState(user?.firstName ?? "");
   const [lastName, setLastName] = useState(user?.lastName ?? "");
   const [functionTitle, setFunctionTitle] = useState(user?.functionTitle ?? "");
@@ -660,6 +661,8 @@ function UserModal({ user, groups, onClose, onSave, onDelete, pending }: {
     e.preventDefault();
     const payload: Record<string, unknown> = {
       email, firstName, lastName, role,
+      // Adres do wiadomości tylko przy loginie bez „@”.
+      contactEmail: email.includes("@") ? null : contactEmail.trim() || null,
       functionTitle: functionTitle.trim() || null,
       femaleForms,
       groupId: groupId || null, active,
@@ -708,6 +711,12 @@ function UserModal({ user, groups, onClose, onSave, onDelete, pending }: {
           <label className="form-label" htmlFor="um-email">Login lub e-mail</label>
           <input id="um-email" type="text" autoCapitalize="none" spellCheck={false} className="form-control" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
+        {email.trim() && !email.includes("@") && (
+          <div className="col-12">
+            <label className="form-label" htmlFor="um-contact">Adres e-mail do wiadomości</label>
+            <input id="um-contact" type="email" className="form-control" value={contactEmail} maxLength={254} onChange={(e) => setContactEmail(e.target.value)} />
+          </div>
+        )}
         <div className="col-12">
           <label className="form-label" htmlFor="um-func">Funkcja domyślna <span className="fw-normal text-body-secondary">(gdy grupa posiedzenia nie określa funkcji)</span></label>
           <input id="um-func" className="form-control" placeholder="np. Przewodniczący, Wiceprzewodnicząca" value={functionTitle} onChange={(e) => setFunctionTitle(e.target.value)} />

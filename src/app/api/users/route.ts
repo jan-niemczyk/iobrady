@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { loginSchema } from "@/lib/login";
+import { contactEmailSchema, loginSchema, mailAddressOf } from "@/lib/login";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -13,6 +13,7 @@ import { audit } from "@/lib/audit";
 
 const schema = z.object({
   email: loginSchema,
+  contactEmail: contactEmailSchema,
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   functionTitle: z.string().max(120).nullable().optional(),
@@ -38,7 +39,7 @@ export async function GET() {
     orderBy: [{ role: "asc" }, { lastName: "asc" }],
   });
   return NextResponse.json(users.map((u) => ({
-    id: u.id, email: u.email,
+    id: u.id, email: u.email, contactEmail: u.contactEmail,
     firstName: u.firstName, lastName: u.lastName,
     role: u.role, active: u.active,
     groupId: u.groupId, groupName: u.group?.name ?? null,
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
   const u = await prisma.user.create({
     data: {
       email: parsed.data.email,
+      contactEmail: parsed.data.contactEmail ?? null,
       firstName: parsed.data.firstName,
       lastName: parsed.data.lastName,
       functionTitle: parsed.data.functionTitle ?? null,
@@ -90,7 +92,7 @@ export async function POST(req: Request) {
         firstName: u.firstName, lastName: u.lastName, email: u.email, password,
         loginUrl: `${appOrigin(req)}/login`,
       });
-      await sendMail({ to: u.email, subject, html, kind: "welcome", sentByUserId: session.user.id });
+      await sendMail({ to: mailAddressOf(u) ?? u.email, subject, html, kind: "welcome", sentByUserId: session.user.id });
     } catch (e) {
       emailError = e instanceof MailNotConfiguredError || e instanceof NoEmailAddressError ? e.message : "Nie udało się wysłać e-maila powitalnego.";
     }

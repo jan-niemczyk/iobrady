@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { mailAddressOf } from "@/lib/login";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
@@ -32,7 +33,7 @@ export async function POST(req: Request) {
 
   const users = await prisma.user.findMany({
     where: { id: { in: parsed.data.userIds } },
-    select: { id: true, email: true, firstName: true, lastName: true },
+    select: { id: true, email: true, contactEmail: true, firstName: true, lastName: true },
   });
 
   const cards: { name: string; email: string; password: string }[] = [];
@@ -51,7 +52,7 @@ export async function POST(req: Request) {
         orgName: settings?.organizationName ?? "iOBRADY",
         firstName: u.firstName, lastName: u.lastName, email: u.email, password, loginUrl,
       });
-      await sendMail({ to: u.email, subject, html, kind: "password_reset", sentByUserId: session.user.id }).catch(() => {});
+      await sendMail({ to: mailAddressOf(u) ?? u.email, subject, html, kind: "password_reset", sentByUserId: session.user.id }).catch(() => {});
     }
   }
 

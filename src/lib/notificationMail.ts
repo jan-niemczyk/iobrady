@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { sendMail } from "@/lib/mail";
-import { isEmailAddress } from "@/lib/login";
+import { mailAddressOf } from "@/lib/login";
 import { notificationsEmail } from "@/lib/mailTemplates";
 import { safeErrorText } from "@/lib/logSafe";
 import { isEnabled } from "@/lib/features";
@@ -42,7 +42,7 @@ export async function processNotificationMail(origin: string): Promise<{ sent: n
   if (!settings?.smtpHost) return { sent: 0, skipped: 0 };
   const pending = await prisma.notification.findMany({
     where: { emailedAt: null, emailSkipped: false, createdAt: { gte: new Date(Date.now() - WINDOW_MS) } },
-    include: { user: { select: { id: true, email: true, active: true, notifyEmail: true, notifyDigest: true } } },
+    include: { user: { select: { id: true, email: true, contactEmail: true, active: true, notifyEmail: true, notifyDigest: true } } },
     orderBy: { createdAt: "asc" },
     take: 2000,
   });
@@ -61,7 +61,8 @@ export async function processNotificationMail(origin: string): Promise<{ sent: n
   for (const list of byUser.values()) {
     const ids = list.map((n) => n.id);
     // Konto z loginem bez adresu e-mail: powiadomienia tylko w aplikacji.
-    if (!isEmailAddress(list[0].user.email)) {
+    const to = mailAddressOf(list[0].user);
+    if (!to) {
       await prisma.notification.updateMany({ where: { id: { in: ids } }, data: { emailSkipped: true } });
       continue;
     }
@@ -71,7 +72,7 @@ export async function processNotificationMail(origin: string): Promise<{ sent: n
     const u = list[0].user;
     const { subject, html } = notificationsEmail({ orgName: settings.organizationName || "iOBRADY", origin, digest: u.notifyDigest, items: list.map((n) => ({ title: n.title, link: n.link, at: n.createdAt })) });
     try {
-      await sendMail({ to: u.email, subject, html, kind: "notification" });
+      await sendMail({ to, subject, html, kind: "notification" });
       sent++;
     } catch (e) {
       // Ponowna próba przy kolejnym przebiegu.

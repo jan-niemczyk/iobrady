@@ -67,6 +67,22 @@ test("login bez adresu e-mail: konto, import, logowanie, walidacja, bez wysyłki
   const mail = await op.req("POST", "/api/email/send", { userIds: [created.json.id], subject: "Test", body: "Treść" });
   expect(mail.status).toBe(400);
   expect(mail.text).toContain("nie mają adresu e-mail");
+  // Osobny adres do wiadomości dla loginu bez „@”: zapis, walidacja, wysyłka trafia na ten adres.
+  expect((await op.req("PATCH", `/api/users/${created.json.id}`, { contactEmail: "zly adres" })).status).toBe(400);
+  expect((await op.req("PATCH", `/api/users/${created.json.id}`, { contactEmail: ` Jan.K.${RUN}@Test.Local ` })).status).toBe(200);
+  expect((await prisma.user.findUniqueOrThrow({ where: { id: created.json.id } })).contactEmail).toBe(`jan.k.${RUN}@test.local`);
+  const list = (await op.req("GET", "/api/users")).json as { id: string; contactEmail: string | null }[];
+  expect(list.find((x) => x.id === created.json.id)?.contactEmail).toBe(`jan.k.${RUN}@test.local`);
+  const mail2 = await op.req("POST", "/api/email/send", { userIds: [created.json.id], subject: "Test", body: "Treść" });
+  expect(mail2.text).not.toContain("nie mają adresu e-mail");
+  // Formularz konta pokazuje pole adresu tylko dla loginu bez „@”.
+  await op.page.goto("/participants");
+  await op.page.locator("tr", { hasText: LOGIN }).first().getByRole("button", { name: "Edytuj" }).click();
+  await expect(op.page.locator("#um-contact")).toHaveValue(`jan.k.${RUN}@test.local`);
+  await op.page.fill("#um-email", `jan.k.${RUN}@test.local`);
+  await expect(op.page.locator("#um-contact")).toHaveCount(0);
+  expect((await op.req("PATCH", `/api/users/${created.json.id}`, { contactEmail: "" })).status).toBe(200);
+  expect((await prisma.user.findUniqueOrThrow({ where: { id: created.json.id } })).contactEmail).toBeNull();
   await p.ctx.close();
   await op.ctx.close();
 });

@@ -15,7 +15,7 @@ export default async function ParticipantsPage() {
   return (
     <ParticipantsManagerClient
       initialUsers={users.map((u) => ({
-        id: u.id, email: u.email,
+        id: u.id, email: u.email, contactEmail: u.contactEmail,
         firstName: u.firstName, lastName: u.lastName,
         functionTitle: u.functionTitle,
         femaleForms: u.femaleForms,

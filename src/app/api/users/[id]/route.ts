@@ -1,5 +1,5 @@
 import { auth } from "@/lib/auth";
-import { loginSchema } from "@/lib/login";
+import { contactEmailSchema, loginSchema } from "@/lib/login";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -11,6 +11,7 @@ import { validationError } from "@/lib/http";
 
 const patchSchema = z.object({
   email: loginSchema.optional(),
+  contactEmail: contactEmailSchema,
   firstName: z.string().min(1).max(100).optional(),
   lastName: z.string().min(1).max(100).optional(),
   functionTitle: z.string().max(120).nullable().optional(),
@@ -43,6 +44,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   const data: Record<string, unknown> = {};
   if (parsed.data.email !== undefined) data.email = parsed.data.email;
+  if (parsed.data.contactEmail !== undefined) data.contactEmail = parsed.data.contactEmail;
   if (parsed.data.firstName !== undefined) data.firstName = parsed.data.firstName;
   if (parsed.data.lastName !== undefined) data.lastName = parsed.data.lastName;
   if (parsed.data.functionTitle !== undefined) data.functionTitle = parsed.data.functionTitle;

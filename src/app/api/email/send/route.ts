@@ -2,7 +2,7 @@ import { featureGate } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MailNotConfiguredError, sendMail } from "@/lib/mail";
-import { isEmailAddress } from "@/lib/login";
+import { mailAddressOf } from "@/lib/login";
 import { meetingAdHocEmail } from "@/lib/mailTemplates";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -28,10 +28,10 @@ export async function POST(req: Request) {
 
   const [settings, users] = await Promise.all([
     prisma.settings.findUnique({ where: { id: "singleton" } }),
-    prisma.user.findMany({ where: { id: { in: d.userIds } }, select: { email: true } }),
+    prisma.user.findMany({ where: { id: { in: d.userIds } }, select: { email: true, contactEmail: true } }),
   ]);
   if (users.length === 0) return new NextResponse("Brak odbiorców", { status: 400 });
-  const withAddress = users.filter((u) => isEmailAddress(u.email));
+  const withAddress = users.map(mailAddressOf).filter((a): a is string => !!a);
   if (withAddress.length === 0) return new NextResponse("Wybrane osoby nie mają adresu e-mail.", { status: 400 });
 
   const { subject, html } = meetingAdHocEmail({
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   });
 
   try {
-    await sendMail({ to: withAddress.map((u) => u.email), subject, html, kind: "custom", sentByUserId: session.user.id });
+    await sendMail({ to: withAddress, subject, html, kind: "custom", sentByUserId: session.user.id });
   } catch (e) {
     // Szczegóły błędu SMTP tylko w logu i EmailLog (diagnostyka: Ustawienia -> test e-mail).
     console.error(`[mail] ${safeErrorText(e)}`);

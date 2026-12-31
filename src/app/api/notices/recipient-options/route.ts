@@ -1,4 +1,5 @@
 import { featureGate } from "@/lib/features";
+import { mailAddressOf } from "@/lib/login";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -13,7 +14,7 @@ export async function GET(req: Request) {
   if (!session || session.user.role !== "OPERATOR") return new NextResponse("Unauthorized", { status: 401 });
   const meetingId = new URL(req.url).searchParams.get("meeting");
   const [users, guests, units, contacts, participants] = await Promise.all([
-    prisma.user.findMany({ where: { active: true, role: { not: "RESPONDER" } }, select: { id: true, email: true, firstName: true, lastName: true, functionTitle: true, group: { select: { shortName: true } } }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }] }),
+    prisma.user.findMany({ where: { active: true, role: { not: "RESPONDER" } }, select: { id: true, email: true, contactEmail: true, firstName: true, lastName: true, functionTitle: true, group: { select: { shortName: true } } }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }] }),
     prisma.guest.findMany({ select: { id: true, firstName: true, lastName: true, role: true }, orderBy: { lastName: "asc" } }),
     prisma.orgUnit.findMany({ where: { active: true }, select: { id: true, name: true, members: { select: { userId: true, functionName: true, validTo: true } } }, orderBy: { name: "asc" } }),
     prisma.contact.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
   const groups = await prisma.recipientGroup.findMany({ orderBy: { name: "asc" } });
   const now = Date.now();
   return NextResponse.json({
-    users: users.map((u) => ({ key: `user:${u.id}`, source: "user", name: `${u.firstName} ${u.lastName}`, functionTitle: u.functionTitle ?? "", institution: "", address: "", salutation: "", email: u.email, club: u.group?.shortName ?? null })),
+    users: users.map((u) => ({ key: `user:${u.id}`, source: "user", name: `${u.firstName} ${u.lastName}`, functionTitle: u.functionTitle ?? "", institution: "", address: "", salutation: "", email: mailAddressOf(u) ?? "", club: u.group?.shortName ?? null })),
     guests: guests.map((g) => ({ key: `guest:${g.id}`, source: "guest", name: `${g.firstName} ${g.lastName}`, functionTitle: g.role ?? "", institution: "", address: "", salutation: "" })),
     contacts: contacts.map((c) => ({ key: `contact:${c.id}`, source: "contact", name: c.name, functionTitle: c.functionTitle ?? "", institution: c.institution ?? "", address: c.address ?? "", salutation: c.salutation ?? "", email: c.email ?? undefined })),
     groups: groups.map((g) => ({ id: g.id, name: g.name, members: Array.isArray(g.members) ? g.members : [] })),
