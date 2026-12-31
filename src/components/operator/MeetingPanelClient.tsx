@@ -45,8 +45,15 @@ interface VoteOptionState {
   packageYes?: number | null; packageNo?: number | null; packageAbstain?: number | null;
 }
 
+interface VoteCorrectionState { id: string; kind: string; before: Record<string, unknown>; after: Record<string, unknown>; userName: string | null; createdAt: string }
 interface VoteState {
   id: string;
+  /** Etap 5: reasumpcja / ponowienie (źródło) i skuteczność w łańcuchu reasumpcji. */
+  sourceVoteId?: string | null;
+  sourceKind?: string | null;
+  sourceNumber?: number | null;
+  resumption?: { effective: boolean; effectiveNumber: number | null; conflict: { sourceNumber: number | null; numbers: (number | null)[] } | null } | null;
+  corrections?: VoteCorrectionState[];
   title: string;
   createdAt?: string;
   description?: string | null;
@@ -236,8 +243,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   const [opinionVote, setOpinionVote] = useState<{ id: string; number: number | null; title: string } | null>(null);
   const [votesReportOpen, setVotesReportOpen] = useState(false);
   const [resultsModal, setResultsModal] = useState<VoteState | null>(null);
-  // Reasumpcja: przechowuje głosowanie, z którego kopiujemy ustawienia do nowego (ad hoc).
-  const [reasumpcjaFrom, setReasumpcjaFrom] = useState<VoteState | null>(null);
+  // Kopia / reasumpcja / ponowienie: po utworzeniu pozycji przygotowanej otwiera się jej edycja.
+  const [editAfterDerive, setEditAfterDerive] = useState<string | null>(null);
   // Zmiana punktu porządku obrad zakończonego głosowania.
   const [itemVote, setItemVote] = useState<VoteState | null>(null);
   const [recomputeVote, setRecomputeVote] = useState<VoteState | null>(null);
@@ -398,6 +405,25 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
       if (r.ok) setState(await r.json());
     } catch { /* ignore */ }
   }
+
+  // Kopia, reasumpcja, ponowienie: jedna ścieżka serwera, nowa pozycja przygotowana do edycji.
+  function deriveVote(v: VoteState, kind: "COPY" | "RESUMPTION" | "RETRY") {
+    startTransition(async () => {
+      const r = await fetch(`/api/votes/${v.id}/derive`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind }) });
+      if (!r.ok) { await notifyFailure(r); return; }
+      const d = await r.json() as { voteId: string; differences: string[] };
+      const what = kind === "COPY" ? "Utworzono kopię głosowania." : kind === "RESUMPTION" ? "Przygotowano reasumpcję." : "Przygotowano ponowienie głosowania.";
+      if (d.differences.length) notify.warning(what, d.differences.join("\n"));
+      else notify.success(what);
+      setEditAfterDerive(d.voteId);
+      await refetch();
+    });
+  }
+  useEffect(() => {
+    if (!editAfterDerive) return;
+    const nv = state.votes.find((x) => x.id === editAfterDerive);
+    if (nv) { setEditComposerVote(nv); setEditAfterDerive(null); }
+  }, [editAfterDerive, state.votes]);
 
   // Po zamknięciu głosowania (justClosedId) pokaż wyniki w wyskakującym oknie.
   useEffect(() => {
@@ -594,6 +620,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                         {v.description && (
                           <div className="small text-body-secondary mt-1" style={{ overflowWrap: "anywhere" }}>{v.description}</div>
                         )}
+                        <VoteLineage v={v} />
                         <div className="small text-body-secondary mt-1">
                           {v.visibility === "OPEN" ? "Jawne" : "Tajne"}{v.boothMode ? " - tryb kotarkowy" : ""} - {v.pollMode ? "ankieta" : labelForType(v.type)} - {VOTE_STATUS_LABEL[v.status]}
                           {v.status === "CLOSED" && v.type !== "LIST" && v.type !== "QUORUM" && v.type !== "PACKAGE" && (
@@ -646,14 +673,16 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                           {pdfBusy === v.id ? "…" : "Raport PDF"}
                         </button>
                       )}
-                      <button
-                        className="btn btn-sm"
-                        disabled={pending}
-                        onClick={() => { setReasumpcjaFrom(v); setComposerMode("adhoc"); }}
-                        title="Reasumpcja - utwórz nowe głosowanie z takimi samymi ustawieniami"
-                      >
-                        Reasumpcja
-                      </button>
+                      {v.status === "CLOSED" && (
+                        <button className="btn btn-sm" disabled={pending} onClick={() => deriveVote(v, "RESUMPTION")}>
+                          Reasumpcja
+                        </button>
+                      )}
+                      {v.status === "INTERRUPTED" && (
+                        <button className="btn btn-sm" disabled={pending} onClick={() => deriveVote(v, "RETRY")}>
+                          Ponów
+                        </button>
+                      )}
                       {v.status === "READY" && (
                         <button
                           className="btn btn-sm"
@@ -707,6 +736,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                                 Zmień punkt porządku obrad
                               </button>
                             </li>
+                          )}
+                          {v.status !== "OPEN" && (
+                            <li><button type="button" className="dropdown-item" disabled={pending} onClick={() => deriveVote(v, "COPY")}>Kopiuj głosowanie</button></li>
                           )}
                           <li>
                             <button type="button" className="dropdown-item" disabled={pending} onClick={() => renameVote(v.id, v.title, v.adHoc, v.contextLabel)}>
@@ -1556,9 +1588,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
           participants={state.participants.filter((p) => p.hasVotingRight).map((p) => ({
             id: p.id, name: p.name, groupShort: p.groupShort,
           }))}
-          prefill={reasumpcjaFrom}
-          onClose={() => { setComposerMode(null); setPlanningItem(null); setReasumpcjaFrom(null); }}
-          onCreated={() => { setComposerMode(null); setPlanningItem(null); setReasumpcjaFrom(null); refetch(); }}
+          onClose={() => { setComposerMode(null); setPlanningItem(null); }}
+          onCreated={() => { setComposerMode(null); setPlanningItem(null); refetch(); }}
         />
       )}
 
@@ -2375,7 +2406,7 @@ function ScopeCheckModal({ voteId, onClose }: { voteId: string; onClose: () => v
 }
 
 function VoteComposerModal({
-  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, prefill, editVote, onClose, onCreated, orgUnits = [], features,
+  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, editVote, onClose, onCreated, orgUnits = [], features,
 }: {
   features?: FeatureMap;
   /** Grupy posiedzenia: wybór uprawnionych (rozdz. 3). */
@@ -2388,26 +2419,25 @@ function VoteComposerModal({
   /** Punkty porządku obrad do wyboru przypisania głosowania. */
   agenda: { id: string; number: string; title: string; unnumbered?: boolean }[];
   participants: { id: string; name: string; groupShort: string | null }[];
-  prefill?: VoteState | null;
   editVote?: VoteState | null;
   onClose: () => void;
   onCreated: () => void;
 }) {
   const isEdit = !!editVote;
-  const src = editVote ?? prefill ?? null;
+  const src = editVote ?? null;
   // Zakres: przy kilku grupach domyślnie osobne rozstrzygnięcia komisji (wspólne posiedzenie).
   type ScopeMode = "ALL" | "SINGLE" | "SEPARATE" | "JOINT";
   const [scopeMode, setScopeMode] = useState<ScopeMode>(orgUnits.length >= 2 ? "SEPARATE" : "ALL");
   const [scopeUnits, setScopeUnits] = useState<string[]>(orgUnits.length >= 2 ? orgUnits.map((u) => u.id) : orgUnits.slice(0, 1).map((u) => u.id));
   // Default title: dla item/plan - tytuł punktu, dla adhoc - nazwa posiedzenia (z możliwością edycji)
   const defaultTitle = (mode === "item" || mode === "plan") ? (agendaItemTitle ?? "") : meetingName;
-  const [title, setTitle] = useState(editVote ? editVote.title : (prefill ? `Reasumpcja: ${prefill.title}` : defaultTitle));
+  const [title, setTitle] = useState(editVote ? editVote.title : defaultTitle);
   const [description, setDescription] = useState(editVote?.description ?? "");
   const [contextLabel, setContextLabel] = useState(editVote?.contextLabel ?? "");
   // Punkt porządku obrad: edycja - obecny; reasumpcja - punkt głosowania pierwotnego (także brak punktu);
   // nowe - punkt z kontekstu (bieżący / planowany), ad hoc - bez punktu.
   const [itemId, setItemId] = useState<string>(
-    (editVote ? editVote.agendaItemId : prefill ? prefill.agendaItemId : mode === "adhoc" ? null : agendaItemId) ?? "",
+    (editVote ? editVote.agendaItemId : mode === "adhoc" ? null : agendaItemId) ?? "",
   );
   const [type, setType] = useState<VoteType>(src?.type ?? "STANDARD");
   const [visibility, setVisibility] = useState<VoteVisibility>(src?.visibility ?? "OPEN");
@@ -2416,9 +2446,7 @@ function VoteComposerModal({
   const [options, setOptions] = useState<string[]>(
     src?.options && src.options.length > 0 && (src.type === "LIST")
       ? src.options.map((o) => o.label)
-      : (prefill?.options && prefill.options.length > 0 && prefill.type === "LIST")
-        ? prefill.options.map((o) => o.label)
-        : ["", ""],
+      : ["", ""],
   );
   const [minSel, setMinSel] = useState<number>(src?.minSelections ?? 0);
   const [maxSel, setMaxSel] = useState<number>(src?.maxSelections ?? 1);
@@ -2435,16 +2463,15 @@ function VoteComposerModal({
   const on = (k: FeatureKey) => (features ? features[k] : true);
   const boothAvailable = visibility === "SECRET" && type !== "QUORUM" && (on("booth") || !!editVote?.boothMode);
   // Pakiet: pozycje (etykieta + opcjonalny numer/opis) i wymóg wszystkich pozycji.
-  // Źródłem pozycji jest edytowane głosowanie (edit) LUB głosowanie kopiowane przy reasumpcji (prefill).
+  // Źródłem pozycji jest edytowane głosowanie (także kopia i reasumpcja - przygotowane po stronie serwera).
   const packageSource = (editVote?.type === "PACKAGE" && editVote.options.length > 0) ? editVote
-    : (prefill?.type === "PACKAGE" && prefill.options.length > 0) ? prefill
     : null;
   const [packageItems, setPackageItems] = useState<{ label: string; description: string }[]>(
     packageSource
       ? packageSource.options.map((o) => ({ label: o.label, description: o.description ?? "" }))
       : [{ label: "", description: "" }, { label: "", description: "" }],
   );
-  const [requireAllPositions, setRequireAllPositions] = useState(editVote?.requireAllPositions ?? prefill?.requireAllPositions ?? true);
+  const [requireAllPositions, setRequireAllPositions] = useState(editVote?.requireAllPositions ?? true);
   // Tryb planowania domyślnie NIE otwiera od razu - operator uruchamia ręcznie
   const [openImmediately, setOpenImmediately] = useState(mode !== "plan" && !isEdit);
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
@@ -4063,4 +4090,28 @@ function FiguresLine({ f }: { f: VoteFigures }) {
       {f.quorumMet === false && <span className="text-warning-emphasis"> - brak kworum</span>}
     </div>
   );
+}
+
+const MAJ_KIND: Record<string, string> = { SIMPLE: "zwykła", ABSOLUTE: "bezwzględna", QUALIFIED_TWO_THIRDS: "kwalifikowana 2/3", QUALIFIED_THREE_FIFTHS: "kwalifikowana 3/5" };
+const MAJ_BASE: Record<string, string> = { OF_VOTERS: "głosujących", OF_PRESENT: "obecnych", OF_FULL_BODY: "pełnego składu" };
+const decisionWord = (p: unknown) => (p === true ? "przyjęto" : p === false ? "odrzucono" : "bez rozstrzygnięcia");
+const majWords = (x: Record<string, unknown>) => `${MAJ_KIND[String(x.majorityKind)] ?? x.majorityKind} ${MAJ_BASE[String(x.majorityBase)] ?? ""}`.trim();
+const when = (iso: string) => new Date(iso).toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/** Powiązania i historia korekt głosowania (panel operatora - z rozstrzygnięciem). */
+function VoteLineage({ v }: { v: VoteState }) {
+  const r = v.resumption;
+  const lines: React.ReactNode[] = [];
+  if (v.sourceKind && v.sourceVoteId) lines.push(<span key="src">{v.sourceKind === "RESUMPTION" ? "Reasumpcja" : "Ponowienie"} głosowania nr {v.sourceNumber ?? "-"}</span>);
+  if (r?.conflict) lines.push(<span key="cf" className="text-warning-emphasis fw-semibold">Konflikt reasumpcji: głosowanie nr {r.conflict.sourceNumber ?? "-"} ma kilka skutecznych reasumpcji (nr {r.conflict.numbers.map((n) => n ?? "-").join(", ")}) - wynik nie został zmieniony.</span>);
+  else if (r && v.status === "CLOSED") lines.push(r.effective
+    ? <span key="ef" className="fw-semibold">Wynik stosowany</span>
+    : <span key="ef">{r.effectiveNumber != null ? `Wynik stosowany: głosowanie nr ${r.effectiveNumber}` : "Bez skutecznego rozstrzygnięcia"}</span>);
+  for (const c of v.corrections ?? []) {
+    const head = `${when(c.createdAt)}${c.userName ? ` (${c.userName})` : ""}`;
+    if (c.kind === "MAJORITY") lines.push(<span key={c.id}>Korekta większości {head}: {majWords(c.before)} → {majWords(c.after)}; {decisionWord(c.before.resultPassed)} → {decisionWord(c.after.resultPassed)}</span>);
+    else lines.push(<span key={c.id}>Korekta opisu {head}: {Object.keys(c.after).map((k) => (k === "title" ? "tytuł" : k === "description" ? "opis" : "kontekst")).join(", ")}</span>);
+  }
+  if (!lines.length) return null;
+  return <div className="small mt-1 d-flex flex-column">{lines}</div>;
 }

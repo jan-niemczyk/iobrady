@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth";
+import { refreshResumptionDependents } from "@/lib/resumption";
 import { prisma } from "@/lib/db";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
@@ -48,16 +49,26 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   // Kworum oceniane osobno: bez kworum korekta większości zmienia tylko wynik arytmetyczny.
   const passed = vote.resultQuorumMet === false ? null : m.passed;
-  await prisma.vote.update({
-    where: { id },
-    data: { majorityKind, majorityBase, resultArithmetic: m.passed, resultPassed: passed },
+  // Historia korekt: poprzednie i nowe parametry oraz wynik (głosowanie nie jest nadpisywane bez śladu).
+  const actor = await prisma.user.findUnique({ where: { id: session.user.id }, select: { firstName: true, lastName: true } });
+  await prisma.$transaction(async (tx) => {
+    await tx.vote.update({
+      where: { id },
+      data: { majorityKind, majorityBase, resultArithmetic: m.passed, resultPassed: passed },
+    });
+    await tx.voteCorrection.create({ data: {
+      voteId: id, kind: "MAJORITY", userId: session.user.id, userName: actor ? `${actor.firstName} ${actor.lastName}`.trim() : null,
+      before: { majorityKind: vote.majorityKind, majorityBase: vote.majorityBase, resultPassed: vote.resultPassed, resultArithmetic: vote.resultArithmetic },
+      after: { majorityKind, majorityBase, resultPassed: passed, resultArithmetic: m.passed, base: { ...bases } },
+    } });
   });
+  await refreshResumptionDependents(prisma, id, session.user.id);
 
   await audit({
     action: "VOTE_MAJORITY_RECOMPUTED",
     description: `Przeliczono większość głosowania (${majorityKind})`,
     meetingId: vote.meetingId, userId: session.user.id,
-    metadata: { voteId: id, majorityKind, majorityBase, passed, arithmetic: m.passed },
+    metadata: { voteId: id, majorityKind, majorityBase, passed, arithmetic: m.passed, previous: { majorityKind: vote.majorityKind, majorityBase: vote.majorityBase, passed: vote.resultPassed } },
   });
 
   publishToMeeting(vote.meetingId, { type: "meeting.updated" });

@@ -46,6 +46,8 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
       return { ok: false, status: 400, message: `${prefix(vote)}Nie można otworzyć - głosowanie w statusie ${vote.status}` };
     if (!(VOTING_MEETING_STATUSES as readonly string[]).includes(vote.meeting.status))
       return { ok: false, status: 400, message: MEETING_STATUS_ERROR };
+    // Kopia i reasumpcja nie przenoszą kodu PIN - nowy kod przed otwarciem.
+    if (vote.pinRequired && !vote.pinCode) return { ok: false, status: 400, message: `${prefix(vote)}Ustaw PIN przed otwarciem.` };
     // Funkcje wyłączone w ustawieniach (np. pakiet skopiowany z innego posiedzenia): bez otwarcia.
     const featureError = await voteFeatureError(vote);
     if (featureError) return { ok: false, status: 403, message: `${prefix(vote)}${featureError}` };

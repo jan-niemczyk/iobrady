@@ -1,4 +1,5 @@
 import { voteFeatureGate } from "@/lib/voteFeatures";
+import { refreshResumptionDependents } from "@/lib/resumption";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -115,6 +116,19 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (d.agendaItemId !== undefined && cur.status === "OPEN")
       throw new HttpError(409, "Punktu nie można zmienić w trakcie głosowania.");
     if (Object.keys(data).length > 0) await tx.vote.update({ where: { id }, data });
+    // Korekta opisu przeprowadzonego głosowania: poprzedni i nowy tekst w historii.
+    if (cur.status !== "READY" && cur.status !== "DRAFT") {
+      const keys = ["title", "description", "contextLabel"] as const;
+      const changed = keys.filter((k) => k in data && (data[k] ?? null) !== (vote[k] ?? null));
+      if (changed.length) {
+        const actor = await tx.user.findUnique({ where: { id: session.user.id }, select: { firstName: true, lastName: true } });
+        await tx.voteCorrection.create({ data: {
+          voteId: id, kind: "DESCRIPTION", userId: session.user.id, userName: actor ? `${actor.firstName} ${actor.lastName}`.trim() : null,
+          before: Object.fromEntries(changed.map((k) => [k, vote[k] ?? null])),
+          after: Object.fromEntries(changed.map((k) => [k, (data[k] as string | null) ?? null])),
+        } });
+      }
+    }
     // Wymiana opcji (lista/pakiet) - usuń stare, utwórz nowe.
     if (d.options !== undefined && vote.status === "READY") {
       await tx.voteOption.deleteMany({ where: { voteId: id } });
@@ -161,6 +175,11 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
       const cur = await tx.vote.findUnique({ where: { id }, select: { status: true } });
       if (!cur) throw new HttpError(404, "Not found");
       if (cur.status === "OPEN") throw new HttpError(409, "Głosowanie zostało właśnie otwarte - najpierw je zamknij lub przerwij.");
+      // Historia reasumpcji: źródła nie usuwa się, dopóki ma reasumpcję albo ponowienie.
+      if (await tx.vote.count({ where: { sourceVoteId: id } })) throw new HttpError(409, "Głosowanie ma reasumpcję lub ponowienie - nie można go usunąć.");
+      // Projekt wskazujący usuwaną reasumpcję wraca do głosowania źródłowego (odświeżane niżej).
+      if (vote.sourceKind === "RESUMPTION" && vote.sourceVoteId)
+        await tx.resolutionDraft.updateMany({ where: { finalVoteId: id }, data: { finalVoteId: vote.sourceVoteId } });
       await tx.vote.delete({ where: { id } });
     });
   } catch (e) {
@@ -175,6 +194,8 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     userId: session.user.id,
     metadata: { voteId: id, title: vote.title, number: vote.number },
   });
+  // Usunięta reasumpcja przestaje zmieniać wynik stosowany w zależnościach.
+  if (vote.sourceKind === "RESUMPTION" && vote.sourceVoteId) await refreshResumptionDependents(prisma, vote.sourceVoteId, session.user.id);
 
   publishToMeeting(vote.meetingId, { type: "meeting.updated" });
   return NextResponse.json({ ok: true });

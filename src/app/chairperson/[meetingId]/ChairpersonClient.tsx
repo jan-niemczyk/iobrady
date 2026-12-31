@@ -39,7 +39,7 @@ interface ChairData {
     liveCastCount: number; liveOptions: { label: string; count: number }[];
     notVoted: { name: string; groupShort: string | null }[];
   } | null;
-  lastClosedVote: { id: string; number: number | null; title: string; type: string; visibility: string; resultYes: number; resultNo: number; resultAbstain: number; resultCastCount: number; resultPassed: boolean | null; resultQuorumMet?: boolean | null; closedAt: string | null; options: { label: string; count: number; positionNumber?: string | null; yes: number; no: number; abstain: number }[]; named: { yes: (string | null)[]; no: (string | null)[]; abstain: (string | null)[] } | null } | null;
+  lastClosedVote: { id: string; number: number | null; title: string; type: string; visibility: string; resultYes: number; resultNo: number; resultAbstain: number; resultCastCount: number; resultPassed: boolean | null; resultQuorumMet?: boolean | null; resumptionOf?: number | null; closedAt: string | null; options: { label: string; count: number; positionNumber?: string | null; yes: number; no: number; abstain: number }[]; named: { yes: (string | null)[]; no: (string | null)[]; abstain: (string | null)[] } | null } | null;
   messages: { id: string; content: string; publishedAt: string }[];
 }
 
@@ -195,6 +195,7 @@ function ResultsHoldView({ vote }: { vote: NonNullable<ChairData["lastClosedVote
       <div style={{ background: "#FFFFFF", border: `1px solid ${C.rule}`, borderRadius: 8, padding: "18px 24px" }}>
         <div className="small" style={{ color: C.ink3, fontWeight: 600 }}>
           Wynik - głosowanie nr {vote.number ?? "-"} {isList ? "(lista)" : isPackage ? "(pakiet)" : isQuorum ? "(kworum)" : ""}
+          {vote.resumptionOf != null && <> - reasumpcja głosowania nr {vote.resumptionOf}</>}
         </div>
         <div style={{ fontSize: "clamp(1.375rem, 2.8vw, 2.125rem)", fontWeight: 700, marginTop: 6, lineHeight: 1.2, overflowWrap: "anywhere" }}>{vote.title}</div>
 

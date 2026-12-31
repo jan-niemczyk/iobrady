@@ -1,4 +1,5 @@
 import type { DraftStatus, Prisma } from "@prisma/client";
+import { resumptionState } from "@/lib/resumption";
 import { isEnabled } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { HttpError } from "@/lib/booth";
@@ -145,8 +146,10 @@ export async function opinionView(db: Db, o: {
   content: string | null; opinionDate: Date; targetAgendaItemId: string | null; supersededById: string | null; supersededAt: Date | null; createdAt: Date;
 }) {
   const unit = await db.orgUnit.findUnique({ where: { id: o.orgUnitId }, select: { name: true } });
-  const vote = o.voteId ? await db.vote.findUnique({
-    where: { id: o.voteId },
+  // Wynik stosowany: skuteczna reasumpcja głosowania źródłowego zastępuje jego rozstrzygnięcie.
+  const effId = o.voteId ? ((await resumptionState(db, o.voteId)).effectiveId ?? o.voteId) : null;
+  const vote = effId ? await db.vote.findUnique({
+    where: { id: effId },
     select: { id: true, number: true, title: true, status: true, closedAt: true, resultYes: true, resultNo: true, resultAbstain: true, resultPassed: true, visibility: true, meeting: { select: { id: true, name: true, number: true, scheduledAt: true } } },
   }) : null;
   const target = o.targetAgendaItemId ? await db.agendaItem.findUnique({ where: { id: o.targetAgendaItemId }, select: { id: true, number: true, title: true, unnumbered: true, meeting: { select: { id: true, name: true, number: true } } } }) : null;

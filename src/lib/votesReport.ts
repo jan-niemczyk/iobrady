@@ -118,6 +118,8 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     prisma.committeeOpinion.findMany({ where: { voteId: { in: ids }, supersededAt: null }, include: { draft: { select: { number: true } }, orgUnit: { select: { name: true } } } }),
     prisma.auditLog.findMany({ where: { meetingId, action: { in: ["VOTE_MAJORITY_RECOMPUTED", "VOTE_OPENED"] } }, include: { user: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: "asc" } }),
   ]);
+  const srcIds = [...new Set(votes.map((v) => v.sourceVoteId).filter((x): x is string => !!x))];
+  const srcNumber = new Map((srcIds.length ? await prisma.vote.findMany({ where: { id: { in: srcIds } }, select: { id: true, number: true } }) : []).map((x) => [x.id, x.number]));
   const auditFor = (voteId: string, action: string) => audits.filter((a) => a.action === action && (a.metadata as { voteId?: string } | null)?.voteId === voteId);
   const draftByItem = new Map(meeting.agenda.map((a) => [a.id, a.resolutionDraft?.number ?? null]));
 
@@ -198,6 +200,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     const draftNo = v.agendaItemId ? draftByItem.get(v.agendaItemId) : null;
     if (draftNo) notes.push(`Projekt uchwały nr ${draftNo}.`);
     for (const o of opinions.filter((x) => x.voteId === v.id)) notes.push(`Wynik dołączony jako opinia: ${o.orgUnit.name}, projekt nr ${o.draft.number}.`);
+    if (v.sourceKind && v.sourceVoteId) notes.push(`${v.sourceKind === "RESUMPTION" ? "Reasumpcja" : "Ponowienie"} głosowania nr ${srcNumber.get(v.sourceVoteId) ?? "-"}.`);
     for (const a of auditFor(v.id, "VOTE_MAJORITY_RECOMPUTED")) notes.push(`Korekta: przeliczono większość ${dmy(a.createdAt)} ${hms(a.createdAt)}${a.user ? ` (${a.user.firstName} ${a.user.lastName})` : ""}.`);
     const opener = auditFor(v.id, "VOTE_OPENED")[0]?.user;
 

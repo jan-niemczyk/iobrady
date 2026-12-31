@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { refreshResumptionDependents } from "@/lib/resumption";
 import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { QuorumRule, VoteStatus, VoteType, VoteVisibility } from "@prisma/client";
@@ -278,6 +279,8 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
     data: { displayPinnedVoteId: vote.id },
   });
 
+  // Reasumpcja: skuteczne rozstrzygnięcie zmienia wynik stosowany w zależnościach (projekt uchwały).
+  if (vote.sourceKind === "RESUMPTION") await refreshResumptionDependents(prisma, vote.id, actorUserId);
   publishToMeeting(vote.meetingId, { type: "vote.closed", voteId: vote.id });
   publishToMeeting(vote.meetingId, { type: "display.changed" });
   return { passed: resultPassed };

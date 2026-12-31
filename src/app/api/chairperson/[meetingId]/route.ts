@@ -66,6 +66,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
   const nameOf = (uid: string | null) => (uid ? nameByUserId.get(uid) ?? null : null);
   const quorum = evaluateQuorum(m, eligible.length, presentEligible.length);
 
+  // Reasumpcja (etap 5): numer głosowania źródłowego na ekranie przewodniczącego.
+  const srcIds = [...new Set(m.votes.map((v) => v.sourceKind === "RESUMPTION" ? v.sourceVoteId : null).filter((x): x is string => !!x))];
+  const srcNumbers = new Map((srcIds.length ? await prisma.vote.findMany({ where: { id: { in: srcIds } }, select: { id: true, number: true } }) : []).map((x) => [x.id, x.number]));
+  const resumptionOf = (v: { sourceKind: string | null; sourceVoteId: string | null }) => (v.sourceKind === "RESUMPTION" && v.sourceVoteId ? srcNumbers.get(v.sourceVoteId) ?? null : null);
   const activeVote = m.votes.find((v) => v.status === "OPEN") ?? null;
   const lastClosedVote = m.votes.find((v) => v.status === "CLOSED") ?? null;
 
@@ -253,6 +257,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
           resultCastCount: lastClosedVote.resultCastCount ?? 0,
           resultPassed: lastClosedVote.resultPassed,
           resultQuorumMet: lastClosedVote.resultQuorumMet,
+          resumptionOf: resumptionOf(lastClosedVote),
           closedAt: lastClosedVote.closedAt?.toISOString() ?? null,
           options: lastClosedVote.options.map((o) => ({
             label: o.label, count: o.resultCount ?? 0,
@@ -284,6 +289,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
         resultAbstain: abstain,
         resultCastCount: cast,
         resultPassed: v.resultPassed,
+        resumptionOf: resumptionOf(v),
       };
     }),
     messages: m.messages.map((msg) => ({ id: msg.id, content: msg.content, publishedAt: msg.publishedAt.toISOString() })),

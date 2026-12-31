@@ -1,4 +1,5 @@
 import { voteFigures } from "@/lib/voteFigures";
+import { resumptionState } from "@/lib/resumption";
 import { getFeatures } from "@/lib/features";
 import { ensureDisplayToken } from "@/lib/displayAccess";
 import { currentSeats } from "@/lib/seatsServer";
@@ -27,7 +28,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     include: {
       agenda: { orderBy: { order: "asc" }, include: { resolutionDraft: { select: { id: true, number: true } }, opinionsHere: { where: { supersededById: null, supersededAt: null }, select: { id: true } } } },
       participants: { include: { user: { include: { group: true } }, attendance: true }, orderBy: { user: { lastName: "asc" } } },
-      votes: { orderBy: { openedAt: "desc" }, include: { options: { orderBy: { order: "asc" } }, _count: { select: { ballots: true, secretMarkers: true } }, roster: { where: { hasVotingRight: true }, select: { userId: true } } } },
+      votes: { orderBy: { openedAt: "desc" }, include: { options: { orderBy: { order: "asc" } }, _count: { select: { ballots: true, secretMarkers: true } }, roster: { where: { hasVotingRight: true }, select: { userId: true } }, corrections: { orderBy: { createdAt: "asc" } } } },
       orgUnits: { include: { orgUnit: { select: { id: true, name: true, shortName: true } } } },
       speakerLists: {
         include: {
@@ -158,7 +159,21 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         return { id: o.orgUnitId, name: o.orgUnit.name, members: members.length, voting: voting.length, present, required: q.requiredCount, met: q.met };
       }).sort((a, b) => a.name.localeCompare(b.name, "pl"));
     })(),
-    votes: meeting.votes.map(v => ({
+    votes: await (async () => {
+      // Reasumpcje (etap 5): powiązanie, skuteczne rozstrzygnięcie łańcucha i konflikt - tylko panel operatora.
+      const inChain = meeting.votes.filter((v) => v.sourceKind === "RESUMPTION" || meeting.votes.some((x) => x.sourceVoteId === v.id && x.sourceKind === "RESUMPTION"));
+      const chains = new Map<string, Awaited<ReturnType<typeof resumptionState>>>();
+      for (const v of inChain) if (![...chains.values()].some((c) => c.ids.includes(v.id))) { const st = await resumptionState(prisma, v.id); chains.set(st.rootId, st); }
+      const chainOf = (id: string) => [...chains.values()].find((c) => c.ids.includes(id)) ?? null;
+      const numberOf = (id: string | null) => meeting.votes.find((x) => x.id === id)?.number ?? null;
+      return meeting.votes.map(v => ({
+      sourceVoteId: v.sourceVoteId, sourceKind: v.sourceKind, sourceNumber: numberOf(v.sourceVoteId),
+      resumption: (() => {
+        const c = chainOf(v.id);
+        if (!c) return null;
+        return { effective: c.effectiveId === v.id, effectiveNumber: numberOf(c.effectiveId), conflict: c.conflict };
+      })(),
+      corrections: v.corrections.map((c) => ({ id: c.id, kind: c.kind, before: c.before, after: c.after, userName: c.userName, createdAt: c.createdAt.toISOString() })),
       // Zakres grup (rozdz. 3): komisja, partia jednoczesnych głosowań, uprawnieni z migawki.
       scopeLabel: v.scopeLabel, batchId: v.batchId, orgUnitIds: v.orgUnitIds, scopeJoint: v.scopeJoint,
       seriesId: v.seriesId, seriesPos: v.seriesPos, roundKind: v.roundKind,
@@ -188,8 +203,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       autoCloseAt: v.status === "OPEN" ? v.autoCloseAt?.toISOString() ?? null : null,
       figures: v.status === "CLOSED" ? voteFigures(v) : null,
       resultYes: v.resultYes, resultNo: v.resultNo, resultAbstain: v.resultAbstain,
-      options: v.options.map(o => ({ id: o.id, order: o.order, label: o.label, resultCount: o.resultCount, positionNumber: o.positionNumber, packageYes: o.resultYes, packageNo: o.resultNo, packageAbstain: o.resultAbstain })),
-    })),
+      requireAllPositions: v.requireAllPositions, exclusionsReduceBase: v.exclusionsReduceBase,
+      options: v.options.map(o => ({ id: o.id, order: o.order, label: o.label, description: o.description, resultCount: o.resultCount, positionNumber: o.positionNumber, packageYes: o.resultYes, packageNo: o.resultNo, packageAbstain: o.resultAbstain })),
+    }));
+    })(),
     messages: meeting.messages.map(m => ({
       id: m.id, content: m.content, publishedAt: m.publishedAt.toISOString(),
       hidden: !!m.hiddenAt,
