@@ -1,17 +1,20 @@
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { addresseeAnswered } from "@/lib/inquiries";
+import { termWhere } from "@/lib/terms";
 
 export type InquiryFilters = {
   kind?: string; status?: string; q?: string; number?: string; author?: string; addressee?: string;
   from?: string; to?: string; period?: string; pending?: boolean; overdue?: boolean; newAnswers?: boolean;
+  /** Kadencja organu (Prompt 1A): id, "none" - bez przypisania; brak - wszystkie. */
+  organTerm?: string;
 };
 
 export function filtersFromParams(sp: URLSearchParams): InquiryFilters {
   const g = (k: string) => sp.get(k)?.trim() || undefined;
   return {
     kind: g("rodzaj"), status: g("status"), q: g("q"), number: g("numer"), author: g("autor"), addressee: g("adresat"),
-    from: g("od"), to: g("do"), period: g("okres"), pending: sp.get("oczekujace") === "1", overdue: sp.get("po_terminie") === "1", newAnswers: sp.get("nowe_odpowiedzi") === "1",
+    from: g("od"), to: g("do"), period: g("okres"), organTerm: g("kadencja_organu"), pending: sp.get("oczekujace") === "1", overdue: sp.get("po_terminie") === "1", newAnswers: sp.get("nowe_odpowiedzi") === "1",
   };
 }
 
@@ -29,6 +32,7 @@ export async function listInquiries(viewer: { id: string; role: string }, f: Inq
   if (f.status) and.push({ status: f.status as never });
   if (f.number) and.push({ number: { contains: f.number, mode: "insensitive" } });
   if (f.period) and.push({ period: f.period });
+  if (f.organTerm) and.push(termWhere(f.organTerm));
   if (f.author) and.push({ authors: { some: { name: { contains: f.author, mode: "insensitive" }, confirmation: { not: "PENDING" } } } });
   if (f.addressee) and.push({ addressees: { some: { OR: [{ name: { contains: f.addressee, mode: "insensitive" } }, { institution: { contains: f.addressee, mode: "insensitive" } }] } } });
   if (f.q) and.push({ OR: [{ title: { contains: f.q, mode: "insensitive" } }, { letters: { some: { state: "FINAL", body: { contains: f.q, mode: "insensitive" } } } }] });
@@ -52,7 +56,7 @@ export async function listInquiries(viewer: { id: string; role: string }, f: Inq
     const lastAnswer = Math.max(0, ...c.letters.filter((l) => l.kind === "ANSWER" && l.state === "FINAL").map((l) => (l.receivedAt ?? l.createdAt).getTime()));
     const nearestDue = c.addressees.filter((a) => a.forwardedAt && a.dueDate && !addresseeAnswered(c, a.id)).map((a) => a.dueDate!.getTime()).sort()[0];
     return {
-      id: c.id, kind: c.kind, status: c.status, number: c.number, title: c.title, published: c.published,
+      id: c.id, kind: c.kind, status: c.status, number: c.number, title: c.title, published: c.published, termId: c.termId,
       submittedAt: c.submittedAt?.toISOString() ?? null, receivedAt: c.receivedAt?.toISOString() ?? null, registeredAt: c.registeredAt?.toISOString() ?? null,
       authors: c.authors.map((a) => a.name), addressees: c.addressees.map((a) => [a.name, a.institution].filter(Boolean).join(", ")),
       overdue, newAnswer: lastAnswer > now - NEW_ANSWER_DAYS * 24 * 3600 * 1000,

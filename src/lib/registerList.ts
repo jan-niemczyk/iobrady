@@ -1,12 +1,13 @@
+import { termWhere } from "@/lib/terms";
 import type { DraftStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
 /** Filtry spisów: organ ("main" - organ główny), rok, kadencja, stan, tekst. */
-export interface RegisterFilters { organ?: string; year?: string; term?: string; status?: string; q?: string }
+export interface RegisterFilters { organ?: string; year?: string; term?: string; status?: string; q?: string; organTerm?: string }
 
 export function filtersFrom(sp: URLSearchParams): RegisterFilters {
   const g = (k: string) => sp.get(k)?.trim().slice(0, 200) || undefined;
-  return { organ: g("organ"), year: g("rok"), term: g("kadencja"), status: g("stan"), q: g("q") };
+  return { organ: g("organ"), year: g("rok"), term: g("kadencja"), status: g("stan"), q: g("q"), organTerm: g("kadencja_organu") };
 }
 
 function common(f: RegisterFilters) {
@@ -14,6 +15,7 @@ function common(f: RegisterFilters) {
   if (f.organ) w.orgUnitId = f.organ === "main" ? null : f.organ;
   if (f.year && /^\d{4}$/.test(f.year)) w.year = Number(f.year);
   if (f.term) w.term = f.term;
+  if (f.organTerm) Object.assign(w, termWhere(f.organTerm));
   return w;
 }
 

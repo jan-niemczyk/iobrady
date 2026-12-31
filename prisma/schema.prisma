@@ -196,6 +196,7 @@ enum AuditAction {
   SETTINGS_CHANGED
   FEATURE_CHANGED
   SEAT_CHANGED
+  TERM_CHANGED // kadencje organu: dodanie, zmiana, usunięcie, przypisanie wpisów
   MESSAGE_PUBLISHED
   EMAIL_SENT
   ATTACHMENT_UPLOADED
@@ -1431,6 +1432,9 @@ model OrgUnit {
   proxyGrantors    String[]    @default(["MEMBER"])
   /// Automatyczne przekazanie osobie upoważnionej (po członku i zastępcy).
   proxyAuto        Boolean     @default(false)
+  /// Prompt 1A: serie numerowane od 1 w każdej kadencji tego organu (INTERPELLATION, QUESTION,
+  /// DRAFT, RESOLUTION). Puste - dotychczasowy schemat numeracji z Ustawień.
+  termNumbering    String[]    @default([])
   /// Mapowanie z dawnego szablonu składu (MeetingTemplate.id), jeśli grupa powstała przy migracji.
   legacyTemplateId String?     @unique
   createdAt        DateTime    @default(now())
@@ -1445,8 +1449,27 @@ model OrgUnit {
   resolutions      Resolution[]
   referrals        ResolutionReferral[]
   opinions         CommitteeOpinion[]
+  terms            OrgUnitTerm[]
 
   @@index([active])
+}
+
+/// Kadencja organu (opcjonalna, Prompt 1A): okres do rozdzielenia wpisów w rejestrach, numeracji
+/// i ograniczenia w czasie wybranych uprawnień. Nie wpływa na skład, prawo głosu ani obrady.
+/// Daty to dni kalendarzowe w strefie instalacji (Europe/Warsaw); koniec włącznie, pusty = otwarta.
+model OrgUnitTerm {
+  id          String    @id @default(cuid())
+  orgUnitId   String
+  orgUnit     OrgUnit   @relation(fields: [orgUnitId], references: [id], onDelete: Cascade)
+  label       String
+  startsOn    DateTime  @db.Date
+  endsOn      DateTime? @db.Date
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([orgUnitId, label])
+  @@index([orgUnitId])
 }
 
 /// Członkostwo w grupie: funkcja w tej grupie, domyślne prawo głosu przy wczytywaniu składu
@@ -1730,6 +1753,8 @@ model InquiryGrant {
   orgUnitId   String?
   orgUnit     OrgUnit? @relation(fields: [orgUnitId], references: [id], onDelete: Cascade)
   grantedById String?
+  /// Prompt 1A: prawo ograniczone do kadencji organu (wymaga orgUnitId); null - bezterminowe.
+  termId      String?
   createdAt   DateTime @default(now())
 
   @@unique([userId, orgUnitId])
@@ -1779,6 +1804,10 @@ model InquiryCase {
   published      Boolean       @default(false)
   publishedAt    DateTime?
   publicTitle    String?
+  /// Prompt 1A: kadencja organu ustalona z daty złożenia albo wpływu i utrwalona przy sprawie.
+  termId         String?
+  /// Klucz żądania (ponowienie wprowadzenia pisma przez operatora nie tworzy duplikatu).
+  requestKey     String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -1788,6 +1817,8 @@ model InquiryCase {
 
   @@unique([kind, period, seq])
   @@index([status])
+  @@index([requestKey])
+  @@index([termId])
 }
 
 model InquiryAuthor {
@@ -1982,6 +2013,10 @@ model ResolutionDraft {
   /// Głosowanie końcowe (rozstrzygające o przyjęciu).
   finalVoteId   String?
   withdrawnAt   DateTime?
+  /// Prompt 1A: kadencja organu z daty złożenia projektu, utrwalona przy wpisie.
+  termId        String?
+  /// Klucz żądania rejestracji (ponowienie nie tworzy duplikatu i nie zużywa numeru).
+  requestKey    String?
   createdById   String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
@@ -1998,6 +2033,8 @@ model ResolutionDraft {
   @@unique([period, seq])
   @@unique([period, number])
   @@index([status])
+  @@index([requestKey])
+  @@index([termId])
 }
 
 model ResolutionDraftVersion {
@@ -2047,6 +2084,8 @@ model Resolution {
   publication    String           @default("UNPUBLISHED")
   publishedAt    DateTime?
   publicationRef String?
+  /// Prompt 1A: kadencja organu z daty podjęcia, utrwalona przy wpisie.
+  termId         String?
   createdById    String?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt

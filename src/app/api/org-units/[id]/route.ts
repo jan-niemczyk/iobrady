@@ -19,6 +19,8 @@ const patchSchema = z.object({
   allowProxies: z.boolean().optional(),
   proxyGrantors: z.array(z.enum(["MEMBER", "DEPUTY", "ENTITY"])).min(1).max(3).optional(),
   proxyAuto: z.boolean().optional(),
+  /** Prompt 1A: serie numerowane od 1 w każdej kadencji organu. */
+  termNumbering: z.array(z.enum(["INTERPELLATION", "QUESTION", "DRAFT", "RESOLUTION"])).max(4).optional(),
 });
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {

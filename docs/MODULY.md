@@ -139,6 +139,42 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
 - Trasy z `operatorRead` przepuszczają `GET` operatora także przy wyłączonej funkcji, dzięki czemu dawne dane, historia i raporty pozostają dostępne.
 - Menu operatora pokazuje Informator, Uchwały i Interpelacje także wtedy, gdy istnieją dane.
 
+## 2A. Wspólne ustawienia organu i ich wykorzystanie przez moduły
+
+Ustawienia organu (edytor grupy w „Grupy”) nie są modułem i nie mają przełącznika. Katalog 13 modułów pozostaje bez zmian. Zasady miejsc (karta „Zastępstwa i upoważnienia”) opisuje wpis `deputies`.
+
+### Kadencje (Prompt 1A)
+
+- **Konfiguracja:** sekcja „Kadencje” z nazwą lub oznaczeniem, datą rozpoczęcia i opcjonalną datą zakończenia (`OrgUnitTerm`, API `/api/org-units/[id]/terms`).
+  - Domyślnie lista jest pusta. Organ bez kadencji działa jak dotychczas: bez pól, komunikatów i filtrów.
+  - Bieżąca kadencja wynika z dat w strefie instalacji (Europe/Warsaw, koniec włącznie). Okresy jednego organu nie mogą się nakładać; kolejną kadencję można dodać z wyprzedzeniem. Różne organy mają własne kadencje.
+  - Dodanie kadencji nie resetuje numeracji, nie zmienia praw i nie uruchamia wysyłek.
+  - Kadencji użytej we wpisach lub uprawnieniach nie można usunąć. Korekta dat nie przenosi wpisów już przypisanych.
+  - Kadencja nie wpływa na konta, grupy, składy, okresy członkostwa, skład posiedzenia, prawo głosu, zastępstwa, obecność, kworum ani wyniki.
+- **Przypisanie wpisów** (`termId` przy wpisie, utrwalane, kod: `src/lib/terms.ts`):
+  - interpelacje i zapytania: data złożenia w aplikacji albo data wpływu pisma wprowadzonego przez operatora;
+  - projekty uchwał: data złożenia projektu; uchwały: data podjęcia (zamknięcie głosowania końcowego).
+  - Późniejsza edycja, odpowiedź, załącznik, import ani dzisiejsza data nie przenoszą sprawy. Szkic interpelacji nie zużywa numeru.
+  - Starsze wpisy pozostają „bez przypisania”. Przycisk „Przypisz starsze wpisy” przypisuje je według dat dopiero po potwierdzeniu operatora (`/api/org-units/[id]/terms/assign`, najpierw podgląd liczb).
+- **Numeracja:** dotychczasowy schemat z Ustawień zostaje. W sekcji „Kadencje” można osobno dla serii (interpelacje, zapytania, projekty uchwał, uchwały) włączyć numerację od 1 w każdej kadencji organu (`OrgUnit.termNumbering`).
+  - Zakres licznika: organ, seria i kadencja (`OT:<id>`); w numerze nazwa kadencji (interpelacje `1/III`, rejestr uchwał przez `{kadencja}` w schemacie).
+  - Brak kadencji dla daty wpisu w serii kadencyjnej wstrzymuje tylko nadanie numeru (409 ze wskazaniem, co uzupełnić). Interpelacja zostaje złożona bez numeru; projekt nie jest rejestrowany, formularz pozostaje wypełniony. Inne funkcje działają.
+  - Równoczesne nadanie: blokada transakcyjna zakresu i unikalny indeks. Ponowienie żądania: klucz żądania (`requestKey`) w formularzach rejestracji projektu i wprowadzenia pisma; ponowienie zwraca ten sam wpis i numer.
+  - Istniejące numery, identyfikatory i adresy nie są zmieniane.
+- **Filtry, liczniki i eksporty:** filtr „Kadencja organu” (Wszystkie, Bez przypisania, kadencje organów) w rejestrze interpelacji i zapytań oraz w rejestrach projektów i uchwał; parametr `kadencja_organu` działa też w eksportach XLSX, PDF i DOCX. Liczba spraw w eksporcie liczy sprawy, nie pisma. Filtr jest ukryty, gdy żaden organ nie ma kadencji. Dotychczasowy filtr tekstowy „kadencja” (oznaczenie z Ustawień) działa bez zmian.
+- **Uprawnienia:** w miejscu nadawania prawa „Składanie interpelacji i zapytań” można ograniczyć je do kadencji organu z zakresu prawa (pole „Okres”).
+  - Prawo kadencyjne obowiązuje tylko, gdy ta kadencja jest bieżąca; nie przechodzi na następną. Konto, członkostwo, istnienie kadencji ani filtr archiwalny nie nadają i nie przywracają prawa.
+  - Sprawdzane na serwerze przy każdym żądaniu (`activeGrants()` w `src/lib/inquiryAccess.ts`), także w otwartej sesji i przez API. Prawa bezterminowe i prawa w innych organach pozostają.
+  - Zakończenie kadencji nie zamyka spraw: operator i odpowiadający dopisują odpowiedzi i kończą obsługę; terminy, powiązania, historia i publikacja bez zmian.
+- **Historia:** wpisy `TERM_CHANGED` (dodanie, zmiana, usunięcie, przypisanie wpisów).
+- **Ograniczenie:** organ główny z Ustawień (wpisy bez organu) nie ma kadencji; kadencje dotyczą organów zdefiniowanych w „Grupy”.
+
+### Integracje oczekujące na brakujące funkcje
+
+- **Rejestr druków:** druki są plikami projektu (`RegisterFile.role = PRINT`) bez własnej numeracji. Po dodaniu numerowanego rejestru druków: seria `PRINT` w `TERM_SERIES`, zakres licznika przez `termNumberingScope()` i `termIdFor()` z datą wpływu druku, kolumna `termId` przy wpisie i filtr przez `termWhere()`.
+- **Wysyłka w imieniu organu:** wiadomości i zawiadomienia wysyła dziś wyłącznie operator (moduły `notices` i `dispatch`); nie ma prawa wysyłki nadawanego uczestnikom ani wysyłki zaplanowanej. Po dodaniu takiego prawa: osobne uprawnienie z opcjonalnym `termId`, sprawdzanie jak w `activeGrants()` przy wykonaniu i ponownie tuż przed wysłaniem zaplanowanej wiadomości (wygasłe prawo: wstrzymanie i status u nadawcy i obsługi, bez automatycznej wysyłki po przywróceniu prawa). Adresaci zapisywani przy wiadomości (aktualny skład z okresów członkostwa w chwili przygotowania), bez podmiany przy zmianie kadencji. Powiadomienia systemowe niezależne od tego prawa.
+- **Zgłaszanie projektów przez uczestników:** projekty rejestruje operator; brak prawa zgłaszania nadawanego uczestnikom. Po dodaniu: ten sam wzorzec co prawo składania interpelacji.
+
 ## 3. Mapa zależności
 
 ```

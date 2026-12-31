@@ -8,7 +8,8 @@ import { guarded } from "@/lib/routeGuard";
 import { HttpError } from "@/lib/booth";
 import { requireModuleEnabled, requireSubmitRight } from "@/lib/inquiryAccess";
 import { filtersFromParams, listInquiries } from "@/lib/inquiryList";
-import { formatNumber, nextSeq, notify, numberPeriod, refreshStatus } from "@/lib/inquiries";
+import { formatNumber, inquiryScope, nextSeq, notify, refreshStatus } from "@/lib/inquiries";
+import { termIdFor } from "@/lib/terms";
 
 /** GET - rejestr (operator) albo własne sprawy (radny). Odczyt działa także przy wyłączonym module. */
 export async function GET(req: Request) {
@@ -31,6 +32,8 @@ const schema = z.object({
   receivedAt: date.optional(),
   letterDate: date.optional().nullable(),
   registerNow: z.boolean().optional(),
+  /** Klucz żądania (operator): ponowienie zwraca istniejącą sprawę. */
+  requestKey: z.string().min(8).max(64).optional(),
 });
 
 /**
@@ -58,19 +61,25 @@ export async function POST(req: Request) {
       if (!d.receivedAt) throw new HttpError(400, "Podaj datę wpływu.");
       const receivedAt = new Date(d.receivedAt);
       const c = await prisma.$transaction(async (tx) => {
+        if (d.requestKey) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`inquiry-request:${d.requestKey}`}))`;
+          const again = await tx.inquiryCase.findFirst({ where: { requestKey: d.requestKey } });
+          if (again) return again;
+        }
         const c = await tx.inquiryCase.create({
           data: {
             kind: d.kind, title: d.title, orgUnitId: d.orgUnitId || null, meetingId: d.meetingId || null,
             createdById: session.user.id, enteredById: session.user.id, receivedAt, status: "SUBMITTED",
+            termId: await termIdFor(tx, d.orgUnitId || null, receivedAt), requestKey: d.requestKey ?? null,
             authors: { create: d.authors!.map((a, i) => ({ userId: a.userId || null, name: a.name, isPrimary: i === 0, confirmation: "OPERATOR", confirmedAt: new Date() })) },
             addressees: { create: d.addressees.map((a, i) => ({ name: a.name, institution: a.institution || null, order: i })) },
             letters: { create: { seq: 1, kind: "SUBMISSION", authorName: d.authors!.map((a) => a.name).join(", "), title: d.title, body: d.body, letterDate: d.letterDate ? new Date(d.letterDate) : null, receivedAt, state: "FINAL", finalizedAt: new Date(), createdById: session.user.id } },
           },
         });
         if (d.registerNow) {
-          const period = await numberPeriod(receivedAt, tx);
+          const { period, label } = await inquiryScope(tx, d.kind, d.orgUnitId || null, receivedAt);
           const seq = await nextSeq(tx, d.kind, period);
-          await tx.inquiryCase.update({ where: { id: c.id }, data: { seq, period, number: formatNumber(seq, period), registeredAt: new Date(), registeredById: session.user.id } });
+          await tx.inquiryCase.update({ where: { id: c.id }, data: { seq, period, number: formatNumber(seq, label), registeredAt: new Date(), registeredById: session.user.id } });
         }
         await refreshStatus(tx, c.id);
         await audit({ action: "INQUIRY_CHANGED", description: `Wprowadzono pismo otrzymane poza aplikacją: „${d.title}”`, userId: session.user.id, metadata: { caseId: c.id, kind: d.kind } }, tx);

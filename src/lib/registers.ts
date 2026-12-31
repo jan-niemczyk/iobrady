@@ -47,7 +47,7 @@ export async function requireRegistersEnabled() {
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-interface Scope { period: string; year: number; term: string | null; counterKey: string }
+interface Scope { period: string; year: number; term: string | null; counterKey: string; termId: string | null }
 
 /** Systemy numeracji rejestru: od 1 co rok, od 1 w każdej kadencji albo ciągła bez zerowania. */
 export const NUMBER_SCOPE_LABEL: Record<string, string> = { YEAR: "roczna", TERM: "kadencyjna", CONTINUOUS: "ciągła" };
@@ -57,14 +57,23 @@ export async function scopeFor(db: Db, kind: RegisterKind, orgUnitId: string | n
   const s = await db.settings.findUnique({ where: { id: "singleton" }, select: { draftNumberScope: true, resolutionNumberScope: true, currentTermLabel: true } });
   const mode = (kind === "DRAFT" ? s?.draftNumberScope : s?.resolutionNumberScope) ?? "YEAR";
   const year = Number(new Intl.DateTimeFormat("en", { timeZone: "Europe/Warsaw", year: "numeric" }).format(date));
+  // Kadencja organu (Prompt 1A): utrwalana przy wpisie według daty; numeracja od 1 w kadencji
+  // tylko dla serii włączonych w ustawieniach organu (inaczej dotychczasowy schemat).
+  const termId = await termIdFor(db, orgUnitId, date);
+  const organTerm = await termNumberingScope(db, kind, orgUnitId, date);
+  if (organTerm) {
+    const period = `${orgUnitId}|OT:${organTerm.id}`;
+    return { period, year, term: organTerm.label, counterKey: `${kind}|${period}`, termId };
+  }
   const term = s?.currentTermLabel?.trim() || null;
   if (mode === "TERM" && !term) throw new HttpError(400, "Numeracja w kadencji wymaga oznaczenia bieżącej kadencji w Ustawieniach.");
   const periodPart = mode === "TERM" ? `T:${term}` : mode === "CONTINUOUS" ? "C" : `Y:${year}`;
   const period = `${orgUnitId ?? "main"}|${periodPart}`;
-  return { period, year, term, counterKey: `${kind}|${period}` };
+  return { period, year, term, counterKey: `${kind}|${period}`, termId };
 }
 
 export { formatRegisterNumber } from "@/lib/registerNumber";
+import { termIdFor, termNumberingScope } from "@/lib/terms";
 import { formatRegisterNumber } from "@/lib/registerNumber";
 
 /**

@@ -1,5 +1,6 @@
 "use client";
 
+import { TermFilter } from "@/components/operator/TermFilter";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -40,7 +41,7 @@ export function RegistersClient({ enabled, mainOrgan, term, bodies, committees }
   );
 }
 
-type F = { organ?: string; rok?: string; kadencja?: string; stan?: string; q?: string };
+type F = { organ?: string; rok?: string; kadencja?: string; stan?: string; q?: string; kadencja_organu?: string };
 function useList<T>(url: string, f: F, tick: number) {
   const [rows, setRows] = useState<T[] | null>(null);
   const qs = useMemo(() => new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString(), [f]);
@@ -69,6 +70,7 @@ function Filters({ organs, term, states, f, setF }: { organs: Unit[]; term: stri
           <input id="rg-year" className="form-control form-control-sm" inputMode="numeric" maxLength={4} value={v.rok ?? ""} onChange={(e) => set("rok", e.target.value.replace(/\D/g, ""))} /></div>
         <div className="col-6 col-md-1"><label className="form-label small" htmlFor="rg-term">Kadencja</label>
           <input id="rg-term" className="form-control form-control-sm" maxLength={40} placeholder={term ?? ""} value={v.kadencja ?? ""} onChange={(e) => set("kadencja", e.target.value)} /></div>
+        <TermFilter id="rg-organ-term" className="col-6 col-md-2" value={v.kadencja_organu ?? ""} onChange={(x) => set("kadencja_organu", x)} />
         <div className="col-6 col-md-2"><label className="form-label small" htmlFor="rg-state">Stan</label>
           <select id="rg-state" className="form-select form-select-sm" value={v.stan ?? ""} onChange={(e) => set("stan", e.target.value)}>
             <option value="">Wszystkie</option>{Object.entries(states).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -135,10 +137,12 @@ function NewDraft({ organs, committees }: { organs: Unit[]; committees: Unit[] }
   const [busy, setBusy] = useState(false);
   const [print, setPrint] = useState<File | null>(null);
   const [withText, setWithText] = useState(false);
+  // Ponowienie tego samego zgłoszenia (np. po zerwanym połączeniu) zwraca ten sam wpis i numer.
+  const [requestKey] = useState(() => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
   const set = (k: keyof typeof v, x: string) => setV((p) => ({ ...p, [k]: x }));
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
-    const r = await fetch("/api/resolutions/drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...v, orgUnitId: v.orgUnitId === "main" ? null : v.orgUnitId, presenter: v.presenter || null, referTo: refer }) });
+    const r = await fetch("/api/resolutions/drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...v, orgUnitId: v.orgUnitId === "main" ? null : v.orgUnitId, presenter: v.presenter || null, referTo: refer, requestKey }) });
     setBusy(false);
     if (!r.ok) { await notifyFailure(r); return; }
     const j = await r.json();

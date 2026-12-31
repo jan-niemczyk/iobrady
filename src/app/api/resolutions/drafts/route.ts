@@ -25,6 +25,8 @@ const schema = z.object({
   content: z.string().max(500_000).default(""),
   justification: z.string().max(500_000).default(""),
   referTo: z.array(z.string().max(64)).max(30).default([]),
+  /** Klucz żądania z formularza: ponowienie zwraca istniejący wpis bez zużycia numeru. */
+  requestKey: z.string().min(8).max(64).optional(),
 });
 
 /** POST - rejestracja projektu: numer nadawany od razu, pierwsza wersja treści utrwalona. */
@@ -37,12 +39,18 @@ export async function POST(req: Request) {
     const d = parsed.data;
     const submittedAt = new Date(d.submittedAt);
     const draft = await prisma.$transaction(async (tx) => {
+      if (d.requestKey) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`draft-request:${d.requestKey}`}))`;
+        const again = await tx.resolutionDraft.findFirst({ where: { requestKey: d.requestKey } });
+        if (again) return again;
+      }
       const scope = await scopeFor(tx, "DRAFT", d.orgUnitId ?? null, submittedAt);
       const organ = await organName(tx, d.orgUnitId ?? null);
       const { seq, number } = await takeNumber(tx, "DRAFT", scope, { organ: organ.short ?? organ.name });
       const created = await tx.resolutionDraft.create({
         data: {
           orgUnitId: d.orgUnitId ?? null, number, seq, period: scope.period, year: scope.year, term: scope.term,
+          termId: scope.termId, requestKey: d.requestKey ?? null,
           title: d.title, proposer: d.proposer, submittedAt, presenter: d.presenter || null,
           content: d.content, justification: d.justification, createdById: session.user.id,
           status: d.referTo.length ? "REFERRED" : "REGISTERED",

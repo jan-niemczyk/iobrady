@@ -1,5 +1,6 @@
 "use client";
 
+import { TermsCard } from "./TermsCard";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { CardHeader, PageContainer, PageHeader } from "./ui";
@@ -235,6 +236,8 @@ function UnitEditor({ unit, units, users, pending, call, deputies }: {
       </div>
 
       {deputies && <SeatRulesCard unit={unit} pending={pending} call={call} />}
+
+      <TermsCard key={`terms-${unit.id}`} unitId={unit.id} />
 
       <div className="card">
         <CardHeader

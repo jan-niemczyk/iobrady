@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { isEnabled } from "@/lib/features";
 import { HttpError } from "@/lib/booth";
+import { localDay, termContains } from "@/lib/terms";
 
 /**
  * Moduł „Interpelacje i zapytania” - reguły dostępu sprawdzane po stronie serwera przy KAŻDYM
@@ -22,11 +23,24 @@ export async function requireModuleEnabled() {
   if (!(await moduleEnabled())) throw new HttpError(403, "Moduł interpelacji i zapytań jest wyłączony.");
 }
 
+/**
+ * Prawa obowiązujące teraz: bezterminowe oraz ograniczone do kadencji, która jest bieżąca
+ * (Prompt 1A). Prawo kadencyjne nie przechodzi na następną kadencję; filtr archiwalny ani
+ * członkostwo go nie przywracają. Sprawdzane przy każdym żądaniu, także w otwartej sesji.
+ */
+export async function activeGrants(userId: string) {
+  const grants = await prisma.inquiryGrant.findMany({ where: { userId }, select: { orgUnitId: true, termId: true } });
+  const today = localDay(new Date());
+  const termIds = grants.map((g) => g.termId).filter((x): x is string => !!x);
+  const terms = termIds.length ? await prisma.orgUnitTerm.findMany({ where: { id: { in: termIds } } }) : [];
+  return grants.filter((g) => !g.termId || terms.some((t) => t.id === g.termId && termContains(t, today)));
+}
+
 /** Czy osoba ma teraz prawo składania (w zakresie grupy sprawy albo całej jednostki). */
 export async function hasSubmitRight(userId: string, orgUnitId?: string | null): Promise<boolean> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { active: true, role: true } });
   if (!user?.active || user.role !== "PARTICIPANT") return false;
-  const grants = await prisma.inquiryGrant.findMany({ where: { userId }, select: { orgUnitId: true } });
+  const grants = (await activeGrants(userId));
   return grants.some((g) => g.orgUnitId === null || (orgUnitId != null && g.orgUnitId === orgUnitId) || orgUnitId === undefined);
 }
 
@@ -39,6 +53,6 @@ export async function requireSubmitRight(userId: string, orgUnitId?: string | nu
 
 /** Czy pokazać radnemu zakładkę modułu: prawo składania przy włączonym module albo własne sprawy. */
 export async function canSeeInquiries(userId: string): Promise<boolean> {
-  if ((await moduleEnabled()) && (await prisma.inquiryGrant.count({ where: { userId } })) > 0) return true;
+  if ((await moduleEnabled()) && (await activeGrants(userId)).length > 0) return true;
   return (await prisma.inquiryAuthor.count({ where: { userId } })) > 0;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { TermFilter } from "@/components/operator/TermFilter";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CardHeader, PageContainer, PageHeader } from "../ui";
@@ -15,11 +16,11 @@ type Row = {
   submittedAt: string | null; receivedAt: string | null; registeredAt: string | null;
   authors: string[]; addressees: string[]; overdue: boolean; newAnswer: boolean; nearestDue: string | null; answers: number;
 };
-type Grant = { id: string; userId: string; name: string; active: boolean; orgUnit: { id: string; name: string } | null; createdAt: string; grantedBy: string | null };
+type Grant = { id: string; userId: string; name: string; active: boolean; orgUnit: { id: string; name: string } | null; createdAt: string; grantedBy: string | null; term: { id: string; label: string; current: boolean } | null };
 type Tab = "registry" | "external" | "grants" | "responders";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw" }) : "-");
-const FILTER_KEYS = ["rodzaj", "status", "numer", "okres", "autor", "adresat", "q", "od", "do", "oczekujace", "po_terminie", "nowe_odpowiedzi"] as const;
+const FILTER_KEYS = ["rodzaj", "status", "numer", "okres", "kadencja_organu", "autor", "adresat", "q", "od", "do", "oczekujace", "po_terminie", "nowe_odpowiedzi"] as const;
 type Filters = Partial<Record<(typeof FILTER_KEYS)[number], string>>;
 
 /**
@@ -81,6 +82,7 @@ function Registry() {
             <select id="rf-status" className="form-select form-select-sm" value={f.status ?? ""} onChange={(e) => set("status", e.target.value)}><option value="">Wszystkie</option>{Object.entries(INQUIRY_STATUS_LABEL).filter(([k]) => k !== "DRAFT").map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
           <div className="col-4 col-md-1"><label className="form-label small" htmlFor="rf-num">Numer</label><input id="rf-num" className="form-control form-control-sm" value={f.numer ?? ""} onChange={(e) => set("numer", e.target.value)} /></div>
           <div className="col-4 col-md-1"><label className="form-label small" htmlFor="rf-per">Rok / kadencja</label><input id="rf-per" className="form-control form-control-sm" value={f.okres ?? ""} onChange={(e) => set("okres", e.target.value)} /></div>
+          <TermFilter id="rf-organ-term" className="col-4 col-md-2" value={f.kadencja_organu ?? ""} onChange={(x) => set("kadencja_organu", x)} />
           <div className="col-4 col-md-2"><label className="form-label small" htmlFor="rf-aut">Autor / współautor</label><input id="rf-aut" className="form-control form-control-sm" value={f.autor ?? ""} onChange={(e) => set("autor", e.target.value)} /></div>
           <div className="col-6 col-md-2"><label className="form-label small" htmlFor="rf-adr">Adresat</label><input id="rf-adr" className="form-control form-control-sm" value={f.adresat ?? ""} onChange={(e) => set("adresat", e.target.value)} /></div>
           <div className="col-6 col-md-2"><label className="form-label small" htmlFor="rf-q">Tytuł lub treść</label><input id="rf-q" className="form-control form-control-sm" value={f.q ?? ""} onChange={(e) => set("q", e.target.value)} /></div>
@@ -136,6 +138,7 @@ function ExternalForm({ enabled, units, users }: { enabled: boolean; units: { id
   const [letterDate, setLetterDate] = useState("");
   const [orgUnitId, setOrgUnitId] = useState("");
   const [registerNow, setRegisterNow] = useState(true);
+  const [requestKey] = useState(() => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
   const [busy, setBusy] = useState(false);
 
   async function submit() {
@@ -145,7 +148,7 @@ function ExternalForm({ enabled, units, users }: { enabled: boolean; units: { id
     setBusy(true);
     const r = await fetch("/api/inquiries", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
       kind, title, body, authors: au, addressees: ad, receivedAt: new Date(`${receivedAt}T12:00:00`).toISOString(),
-      letterDate: letterDate ? new Date(`${letterDate}T12:00:00`).toISOString() : null, orgUnitId: orgUnitId || null, registerNow,
+      letterDate: letterDate ? new Date(`${letterDate}T12:00:00`).toISOString() : null, orgUnitId: orgUnitId || null, registerNow, requestKey,
     }) });
     setBusy(false);
     if (!r.ok) { await notifyFailure(r); return; }
@@ -209,6 +212,10 @@ function Grants({ units, users }: { units: { id: string; name: string }[]; users
   const [grants, setGrants] = useState<Grant[] | null>(null);
   const [userId, setUserId] = useState("");
   const [orgUnitId, setOrgUnitId] = useState("");
+  const [termId, setTermId] = useState("");
+  const [terms, setTerms] = useState<{ id: string; orgUnitId: string; label: string }[]>([]);
+  useEffect(() => { fetch("/api/terms", { cache: "no-store" }).then(async (r) => { if (r.ok) setTerms(await r.json()); }); }, []);
+  const unitTerms = terms.filter((t) => t.orgUnitId === orgUnitId);
   const load = useCallback(async () => {
     const r = await fetch("/api/inquiries/grants", { cache: "no-store" });
     if (!r.ok) { await notifyFailure(r); return; }
@@ -217,7 +224,7 @@ function Grants({ units, users }: { units: { id: string; name: string }[]; users
   useEffect(() => { void load(); }, [load]);
   async function grant() {
     if (!userId) { notify.warning("Wybierz osobę."); return; }
-    const r = await fetch("/api/inquiries/grants", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId, orgUnitId: orgUnitId || null }) });
+    const r = await fetch("/api/inquiries/grants", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId, orgUnitId: orgUnitId || null, termId: termId || null }) });
     if (!r.ok) { await notifyFailure(r); return; }
     notify.success("Nadano prawo.");
     setUserId("");
@@ -236,7 +243,10 @@ function Grants({ units, users }: { units: { id: string; name: string }[]; users
       <div className="card-body">
         <div className="row g-2 align-items-end mb-3">
           <div className="col-12 col-md-5"><label className="form-label" htmlFor="gr-user">Osoba</label><select id="gr-user" className="form-select" value={userId} onChange={(e) => setUserId(e.target.value)}><option value="">Wybierz…</option>{users.map((u) => <option key={u.id} value={u.id}>{u.sortName}</option>)}</select></div>
-          <div className="col-12 col-md-4"><label className="form-label" htmlFor="gr-unit">Zakres (organ)</label><select id="gr-unit" className="form-select" value={orgUnitId} onChange={(e) => setOrgUnitId(e.target.value)}><option value="">Cała jednostka</option>{units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
+          <div className="col-12 col-md-4"><label className="form-label" htmlFor="gr-unit">Zakres (organ)</label><select id="gr-unit" className="form-select" value={orgUnitId} onChange={(e) => { setOrgUnitId(e.target.value); setTermId(""); }}><option value="">Cała jednostka</option>{units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
+          {unitTerms.length > 0 && (
+            <div className="col-12 col-md-3"><label className="form-label" htmlFor="gr-term">Okres</label><select id="gr-term" className="form-select" value={termId} onChange={(e) => setTermId(e.target.value)}><option value="">Bezterminowo</option>{unitTerms.map((t) => <option key={t.id} value={t.id}>Kadencja {t.label}</option>)}</select></div>
+          )}
           <div className="col-12 col-md-3"><button type="button" className="btn btn-primary" onClick={grant}>Nadaj prawo</button></div>
         </div>
         {grants === null ? <div className="text-body-secondary">Wczytywanie…</div> : grants.length === 0 ? <div className="text-body-secondary">Nikt nie ma nadanego prawa.</div> : (
@@ -244,6 +254,7 @@ function Grants({ units, users }: { units: { id: string; name: string }[]; users
             {grants.map((g) => (
               <li key={g.id} className="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div><span className="fw-medium">{g.name}</span>{!g.active && <span className="badge text-bg-secondary ms-1">konto nieaktywne</span>}
+                  {g.term && <span className={`badge fw-normal ms-1 ${g.term.current ? "text-bg-light border" : "text-bg-secondary"}`}>kadencja {g.term.label}{g.term.current ? "" : " - nie obowiązuje"}</span>}
                   <div className="small text-body-secondary">Zakres: {g.orgUnit?.name ?? "cała jednostka"} - nadano {fmt(g.createdAt)}{g.grantedBy ? ` (${g.grantedBy})` : ""}</div></div>
                 <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => revoke(g)}>Odbierz</button>
               </li>

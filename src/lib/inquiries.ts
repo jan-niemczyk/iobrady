@@ -1,3 +1,4 @@
+import { termNumberingScope } from "@/lib/terms";
 import { prisma } from "@/lib/db";
 import type { InquiryStatus, Prisma } from "@prisma/client";
 
@@ -82,6 +83,18 @@ export async function nextSeq(tx: Prisma.TransactionClient, kind: string, period
 }
 
 export const formatNumber = (seq: number, period: string) => `${seq}/${period}`;
+
+/**
+ * Zakres numeru sprawy (Prompt 1A): gdy organ sprawy numeruje ten rodzaj od 1 w każdej kadencji,
+ * okres to kadencja obejmująca datę złożenia lub wpływu (klucz wewnętrzny `OT:<id>`, w numerze
+ * nazwa kadencji). Inaczej dotychczasowy schemat z Ustawień (rok albo oznaczenie kadencji).
+ */
+export async function inquiryScope(db: Prisma.TransactionClient | typeof prisma, kind: "INTERPELLATION" | "QUESTION", orgUnitId: string | null, at: Date): Promise<{ period: string; label: string }> {
+  const t = await termNumberingScope(db, kind, orgUnitId, at);
+  if (t) return { period: `OT:${t.id}`, label: t.label };
+  const period = await numberPeriod(at, db);
+  return { period, label: period };
+}
 
 type DueRule = { days: number | null; start: "FORWARDED" | "RECEIVED" } | null | undefined;
 

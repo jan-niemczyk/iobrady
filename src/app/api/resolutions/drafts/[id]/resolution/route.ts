@@ -30,7 +30,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
       const { seq, number } = await takeNumber(tx, "RESOLUTION", scope, { organ: organ.short ?? organ.name, posiedzenie: sessionNumber(vote.meeting.number) });
       const res = await tx.resolution.create({
         data: {
-          draftId: id, orgUnitId: d.orgUnitId, number, seq, period: scope.period, year: scope.year, term: scope.term,
+          draftId: id, orgUnitId: d.orgUnitId, number, seq, period: scope.period, year: scope.year, term: scope.term, termId: scope.termId,
           title: d.title, adoptedAt: vote.closedAt, meetingId: vote.meeting.id, voteId: vote.id, createdById: session.user.id,
         },
       });

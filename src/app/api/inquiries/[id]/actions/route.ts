@@ -7,7 +7,8 @@ import { audit } from "@/lib/audit";
 import { guarded } from "@/lib/routeGuard";
 import { HttpError } from "@/lib/booth";
 import { requireModuleEnabled, requireSubmitRight } from "@/lib/inquiryAccess";
-import { confirmedAuthorIds, formatNumber, nextSeq, notify, numberPeriod, operatorIds, refreshStatus } from "@/lib/inquiries";
+import { confirmedAuthorIds, formatNumber, inquiryScope, nextSeq, notify, operatorIds, refreshStatus } from "@/lib/inquiries";
+import { termIdFor, termNumberingScope } from "@/lib/terms";
 import { INQUIRY_KIND_LABEL } from "@/lib/inquiryLabels";
 
 const schema = z.object({
@@ -70,7 +71,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           const now = new Date();
           // Złożenie utrwala datę i treść (wersja złożona); dalsze zmiany tylko jawnymi pismami.
           await tx.inquiryLetter.update({ where: { id: letter.id }, data: { state: "FINAL", finalizedAt: now, letterDate: letter.letterDate ?? now, authorName: c.authors.filter((a) => a.confirmation !== "PENDING").map((a) => a.name).join(", ") } });
-          await tx.inquiryCase.update({ where: { id }, data: { submittedAt: now } });
+          await tx.inquiryCase.update({ where: { id }, data: { submittedAt: now, termId: c.termId ?? await termIdFor(tx, c.orgUnitId, now) } });
           await notify(tx, await operatorIds(tx), `Złożono: ${label}`, link(true));
           await notify(tx, c.authors.filter((a) => a.confirmation === "PENDING" && a.userId).map((a) => a.userId!), `Prośba o potwierdzenie współautorstwa: ${label}`, link(false));
           return "Złożono";
@@ -90,15 +91,24 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           if (!c.submittedAt && !c.receivedAt) throw new HttpError(409, "Sprawa nie została złożona.");
           if (c.withdrawnAt) throw new HttpError(409, "Sprawa została wycofana.");
           let period: string;
-          try { period = d.manualPeriod ?? await numberPeriod(c.receivedAt ?? c.submittedAt!, tx); } catch { throw new HttpError(400, "Numeracja według kadencji wymaga oznaczenia bieżącej kadencji w Ustawieniach."); }
+          let label: string;
+          const at = c.receivedAt ?? c.submittedAt!;
+          // Numer wpisany ręcznie w serii kadencyjnej organu trafia do zakresu tej kadencji.
+          const organTerm = d.manualPeriod ? await termNumberingScope(tx, c.kind, c.orgUnitId, at) : null;
+          if (organTerm) { period = `OT:${organTerm.id}`; label = organTerm.label; }
+          else if (d.manualPeriod) { period = d.manualPeriod; label = d.manualPeriod; }
+          else {
+            try { ({ period, label } = await inquiryScope(tx, c.kind, c.orgUnitId, at)); }
+            catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, "Numeracja według kadencji wymaga oznaczenia bieżącej kadencji w Ustawieniach."); }
+          }
           let seq: number;
           if (d.manualSeq) {
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`inquiry:${c.kind}:${period}`}))`;
-            if (await tx.inquiryCase.count({ where: { kind: c.kind, period, seq: d.manualSeq } })) throw new HttpError(409, `Numer ${formatNumber(d.manualSeq, period)} jest już zajęty.`);
+            if (await tx.inquiryCase.count({ where: { kind: c.kind, period, seq: d.manualSeq } })) throw new HttpError(409, `Numer ${formatNumber(d.manualSeq, label)} jest już zajęty.`);
             seq = d.manualSeq;
           } else seq = await nextSeq(tx, c.kind, period);
-          const number = formatNumber(seq, period);
-          await tx.inquiryCase.update({ where: { id }, data: { seq, period, number, registeredAt: new Date(), registeredById: session!.user.id, receivedAt: c.receivedAt ?? c.submittedAt } });
+          const number = formatNumber(seq, label);
+          await tx.inquiryCase.update({ where: { id }, data: { seq, period, number, registeredAt: new Date(), registeredById: session!.user.id, receivedAt: c.receivedAt ?? c.submittedAt, termId: c.termId ?? await termIdFor(tx, c.orgUnitId, at) } });
           await notify(tx, await confirmedAuthorIds(tx, id), `Zarejestrowano pod numerem ${number}: ${label}`, link(false));
           return `Zarejestrowano pod numerem ${number}${d.manualSeq ? " (numer wpisany ręcznie)" : ""}`;
         }
