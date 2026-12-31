@@ -103,7 +103,7 @@ function route(req: AuthedRequest, next: () => NextResponse): NextResponse | Res
 
   // Widok publiczny bez logowania: dane raportów (/api/public) i pobieranie załączników.
   // Same trasy sprawdzają Meeting.publicEnabled (i visibleToPublic dla załącznika).
-  if (path.startsWith("/api/public/") || /^\/api\/attachments\/[A-Za-z0-9_-]{1,64}\/download$/.test(path)) {
+  if (path.startsWith("/api/public/") || path.startsWith("/api/print-font/") || /^\/api\/attachments\/[A-Za-z0-9_-]{1,64}\/download$/.test(path)) {
     return next();
   }
 

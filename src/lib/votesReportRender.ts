@@ -1,74 +1,109 @@
-import { AlignmentType, BorderStyle, VerticalMergeType, Document, Footer, Header, Packer, PageNumber, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, VerticalAlign, WidthType } from "docx";
+import { AlignmentType, BorderStyle, Document, Footer, Packer, PageNumber, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, VerticalAlign, WidthType } from "docx";
 import { renderPdf } from "@/lib/serverPdf";
-import type { ReportVote, VotesReport } from "@/lib/votesReport";
+import { withDateText } from "@/lib/meetingName";
+import { PRINT_FAMILY } from "@/lib/printFonts";
+import { FS, listNonVotingTables, listVoterBlocks } from "@/lib/listTablesPdf";
+import type { ReportSection, ReportVote, VotesReport } from "@/lib/votesReport";
 
 /**
- * Raport z głosowań: każde głosowanie oddzielone czarną kreską - „Głosowanie nr N”, pod nim linia
- * kontekstu jak w raporcie indywidualnym, przedmiot, data i godzina zakończenia, tabela wyniku
- * z pełnym zestawem kolumn (za, przeciw, wstrzymało się, nie głosowało, nieobecni - także zera),
- * przy jawnych wyniki imienne. Bez oceny wyniku. Linie czarne. PDF Lato, DOCX Arial.
+ * Raport z głosowań: nagłówek z organem i posiedzeniem, potem kolejne głosowania - szary pas
+ * „Głosowanie nr N”, kontekst, przedmiot, rodzaj z datą i godziną, dwie kolumny liczb (skład
+ * i obecność | głosy) i wiersze imienne w pełnym zestawie (puste z „-”). Lista jawna: wyniki
+ * imienne z kolumnami kandydatur. Pakiet: blok dla każdej pozycji. Bez oceny wyniku.
+ * Linie czarne, wypełnienia szare. PDF: czcionka wydruków z ustawień, DOCX: Arial.
  */
 
-const M = { l: 56, r: 56, t: 56, b: 52 };
+const M = { l: 50, r: 50, t: 48, b: 50 };
 const W = 595.28 - M.l - M.r;
+const GAP = 16;
 const shortRef = (r: VotesReport) => `${r.meetingNumber ? `${r.meetingNumber} - ` : ""}${r.meetingName}`;
-const caps = (t: string, o: Record<string, unknown> = {}) => ({ text: t.toUpperCase(), fontSize: 6.8, bold: true, characterSpacing: 0.7, ...o });
-const none = { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 };
-const hair = (n: { table: { body: unknown[] } }, i: number) => (i === 0 || i === n.table.body.length ? 0 : 0.3);
-const marks = (v: ReportVote) => [v.scopeLabel ? `Głosuje: ${v.scopeLabel}` : null, v.secret ? "Głosowanie tajne" : null].filter(Boolean).join("   ");
-const grid = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, hLineColor: () => "#000", vLineColor: () => "#000" };
+const titleOf = (r: VotesReport) => (!r.dateText ? r.meetingName : /^część|,/.test(r.dateText) ? `${r.meetingName}, ${r.dateText}` : withDateText(r.meetingName, r.dateText));
+const caps = (t: string) => t.toUpperCase();
+const LINE = "#000000";
 
-function pdfVote(v: ReportVote, first: boolean): unknown[] {
-  const head = { stack: [
-    ...(first ? [] : [{ canvas: [{ type: "line", x1: 0, y1: 0, x2: W, y2: 0, lineWidth: 0.8, lineColor: "#000" }], margin: [0, 0, 0, 8] }]),
-    { text: `Głosowanie nr ${v.number ?? "-"}`, bold: true, fontSize: 12 },
-    { text: v.context, fontSize: 9.5, margin: [0, 3, 0, 0] },
-    { text: v.when, fontSize: 9.5, margin: [0, 1, 0, 0] },
-    ...(v.title && v.title !== v.context ? [{ text: v.title, bold: true, fontSize: 10.5, margin: [0, 4, 0, 0] }] : []),
-    ...(v.description ? [{ text: v.description, fontSize: 8.5, margin: [0, 2, 0, 0] }] : []),
-    ...(marks(v) ? [{ text: marks(v), fontSize: 8.5, bold: true, margin: [0, 3, 0, 0] }] : []),
-    { table: { widths: v.table.map(() => "*"), body: [
-      v.table.map(([l]) => caps(l, { fontSize: 6.6, characterSpacing: 0.4, alignment: "center" })),
-      v.table.map(([, n]) => ({ text: String(n), bold: true, fontSize: 13, alignment: "center" })),
-    ] }, layout: { ...grid, paddingLeft: () => 3, paddingRight: () => 3, paddingTop: () => 3, paddingBottom: () => 3 }, margin: [0, 8, 0, 0] },
-  ], unbreakable: true, margin: [0, first ? 0 : 16, 0, 0] };
-  const out: unknown[] = [head];
+// ─── PDF ───────────────────────────────────────────────────────────────
 
-  if (v.rows?.length && v.rowHeader) {
+// Szary pas wystaje poza szerokość tekstu o własne wcięcie: napis zaczyna się w linii reszty tekstu.
+const BLEED = 6;
+const pdfBand = (text: string) => ({
+  table: { widths: [W + 2 * BLEED], body: [[{ text, bold: true, fontSize: 10.5, fillColor: "#e6e6e6", margin: [BLEED, 3.5, BLEED, 3.5] }]] },
+  layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 },
+  margin: [-BLEED, 0, -BLEED, 0],
+});
+
+const ruled = (rows: number) => ({
+  hLineWidth: (i: number) => (i <= rows ? 0.6 : 0), vLineWidth: () => 0, hLineColor: () => LINE,
+  paddingLeft: () => 2, paddingRight: () => 2, paddingTop: () => 2.2, paddingBottom: () => 0.6,
+});
+
+function statTable(rows: [string, number][]) {
+  if (!rows.length) return { text: "" };
+  return {
+    table: { widths: ["*", 40], body: rows.map(([l, n]) => [
+      { text: caps(l), fontSize: 7, bold: true, characterSpacing: 0.8, margin: [0, 1.6, 0, 0] },
+      { text: String(n), bold: true, fontSize: 9, alignment: "right" },
+    ]) },
+    layout: ruled(rows.length),
+  };
+}
+
+function pdfSection(s: ReportSection): unknown[] {
+  const out: unknown[] = [];
+  if (s.heading) out.push({ text: s.heading, bold: true, fontSize: 9, margin: [0, 8, 0, 3] });
+  out.push({ columns: [{ width: (W - GAP) / 2, stack: [statTable(s.left)] }, { width: (W - GAP) / 2, stack: [statTable(s.right)] }], columnGap: GAP, margin: [0, s.heading ? 0 : 6, 0, 0] });
+  if (s.names.length) {
     out.push({
-      table: { headerRows: 1, keepWithHeaderRows: 1, dontBreakRows: true, widths: ["*", ...v.rowHeader.slice(1).map(() => 50)], body: [
-        v.rowHeader.map((h, i) => caps(h, { alignment: i ? "center" : "left" })),
-        ...v.rows.map((x) => [x.label, ...x.cells.map((c) => ({ text: c, alignment: "center", bold: true }))]),
-      ] },
-      layout: { ...grid, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 2.5, paddingBottom: () => 2.5 },
-      fontSize: 9, margin: [0, 6, 0, 0],
+      table: { widths: [128, "*"], dontBreakRows: true, body: s.names.map((g) => [
+        { text: `${g.label} (${g.names.length})`, bold: true },
+        { text: g.names.length ? g.names.join(", ") : "-" },
+      ]) },
+      layout: { hLineWidth: (i: number) => (i === 0 ? 0 : 0.6), vLineWidth: () => 0, hLineColor: () => LINE, paddingLeft: () => 0, paddingRight: () => 4, paddingTop: () => 3.4, paddingBottom: () => 2.6 },
+      fontSize: 8.8, margin: [0, 12, 0, 0],
     });
   }
-  if (v.names.length) {
-    out.push({ stack: v.names.map((g) => ({ text: [{ text: `${g.label} (${g.names.length}): `, bold: true }, g.names.join(", ")], margin: [0, 0, 0, 2.5] })), fontSize: 8.8, alignment: "justify", margin: [0, 7, 0, 0] });
-  }
-  if (v.notes.length) out.push({ stack: v.notes.map((n) => ({ text: n })), fontSize: 8, margin: [0, 4, 0, 0] });
+  return out;
+}
+
+// Lista jawna: dosłownie tabele z raportu jednostkowego (wspólny kod).
+function pdfListNamed(v: ReportVote): unknown[] {
+  if (!v.listData) return [];
+  return [{ text: "Wyniki imienne", bold: true, fontSize: FS, margin: [0, 12, 0, 3] }, ...listVoterBlocks(v.listData), ...listNonVotingTables(v.listData)];
+}
+
+function pdfVote(v: ReportVote, first: boolean): unknown[] {
+  const [s0, ...rest] = v.sections;
+  const head = { stack: [
+    pdfBand(`Głosowanie nr ${v.number ?? "-"}`),
+    ...(v.contextLine ? [{ text: v.contextLine, fontSize: 8, margin: [0, 7, 0, 0] }] : [{ text: "", margin: [0, 3, 0, 0] }]),
+    { text: v.title, bold: true, fontSize: 11.5, margin: [0, 2, 0, 0] },
+    ...(v.description ? [{ text: v.description, fontSize: 8.5, margin: [0, 2, 0, 0] }] : []),
+    { text: `${v.kindLine}${v.scopeLabel ? `. Głosuje: ${v.scopeLabel}` : ""}`, fontSize: 8, margin: [0, 3, 0, 0] },
+    ...(s0 ? pdfSection(s0) : []),
+  ], unbreakable: true, margin: [0, first ? 0 : 20, 0, 0] };
+  const out: unknown[] = [head];
+  for (const s of rest) out.push({ stack: pdfSection(s), unbreakable: true });
+  out.push(...pdfListNamed(v));
+  if (v.notes.length) out.push({ stack: v.notes.map((n) => ({ text: n })), fontSize: 8, margin: [0, 6, 0, 0] });
   return out;
 }
 
 function pdfParticipation(r: VotesReport): unknown[] {
   return r.participation.flatMap((t) => [
-    { text: `Udział w głosowaniach jawnych: ${t.organ}`, bold: true, fontSize: 12, margin: [0, 22, 0, 2], headlineLevel: 1 },
-    { text: `Głosowań jawnych w zakresie raportu: ${t.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, fontSize: 8.5, margin: [0, 0, 0, 6] },
-    { table: { headerRows: 1, dontBreakRows: true, widths: [20, "*", 64, 64, 50], body: [
-      ["Lp.", "Nazwisko i imię", "Głosował(a)", "Uprawniony(a)", "Udział"].map((h, i) => caps(h, { alignment: i >= 2 ? "right" : "left" })),
-      ...t.rows.map((x, i) => [{ text: `${i + 1}.`, alignment: "right" }, x.name, { text: String(x.voted), alignment: "right" }, { text: String(x.eligible), alignment: "right" },
+    { ...pdfBand(`Udział w głosowaniach jawnych: ${t.organ}`), margin: [-BLEED, 22, -BLEED, 0], headlineLevel: 1 },
+    { text: `Głosowań jawnych w zakresie raportu: ${t.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, fontSize: 8, margin: [0, 6, 0, 6] },
+    { table: { headerRows: 1, dontBreakRows: true, widths: [22, "*", 60, 60, 46], body: [
+      ["Lp.", "Nazwisko i imię", "Głosowało", "Uprawnione", "Udział"].map((h, i) => ({ text: h, bold: true, alignment: i >= 2 ? "right" : "left" })),
+      ...t.rows.map((x, i) => [{ text: String(i + 1), alignment: "right" }, x.name, { text: String(x.voted), alignment: "right" }, { text: String(x.eligible), alignment: "right" },
         { text: x.eligible ? `${Math.round((x.voted / x.eligible) * 100)}%` : "-", alignment: "right", bold: true }]),
-    ] }, layout: { ...none, hLineColor: () => "#000", hLineWidth: (i: number, n: { table: { body: unknown[] } }) => (i === 1 ? 0.8 : hair(n, i)), paddingTop: () => 2.5, paddingBottom: () => 2.5, paddingRight: () => 4 }, fontSize: 9 },
+    ] }, layout: { hLineWidth: (i: number) => (i <= 1 ? 0.8 : 0.4), vLineWidth: () => 0, hLineColor: () => LINE, paddingLeft: () => 3, paddingRight: () => 3, paddingTop: () => 2.4, paddingBottom: () => 2 }, fontSize: 8.8 },
   ]);
 }
 
 export async function votesReportPdf(r: VotesReport): Promise<Buffer> {
   const content: unknown[] = [
-    { text: r.organization, fontSize: 9.5 },
-    { text: "Raport z głosowań", bold: true, fontSize: 16, margin: [0, 2, 0, 1] },
-    { text: `${shortRef(r)}${r.dateText ? `, ${r.dateText}` : ""}`, fontSize: 9.5 },
-    { canvas: [{ type: "line", x1: 0, y1: 0, x2: W, y2: 0, lineWidth: 1.4, lineColor: "#000" }], margin: [0, 8, 0, 14] },
+    ...(r.organization ? [{ text: caps(r.organization), fontSize: 8, bold: true, characterSpacing: 1.2 }] : []),
+    { text: titleOf(r), bold: true, fontSize: 14.5, margin: [0, 4, 0, 0] },
+    { canvas: [{ type: "line", x1: 0, y1: 0, x2: W, y2: 0, lineWidth: 1.2, lineColor: LINE }], margin: [0, 9, 0, 16] },
   ];
   if (!r.votes.length) content.push({ text: "Brak zamkniętych głosowań w wybranym zakresie." });
   r.votes.forEach((v, i) => content.push(...pdfVote(v, i === 0)));
@@ -77,111 +112,159 @@ export async function votesReportPdf(r: VotesReport): Promise<Buffer> {
     info: { title: `Raport z głosowań - ${shortRef(r)}` },
     pageSize: "A4",
     pageMargins: [M.l, M.t, M.r, M.b],
-    defaultStyle: { font: "Lato", fontSize: 9, lineHeight: 1.1 },
-    header: (page: number) => (page > 1 ? { text: `${shortRef(r)} - raport z głosowań`, fontSize: 7.5, margin: [M.l, 26, M.r, 0] } : null),
-    footer: (cp: number, pc: number) => ({ text: `Strona ${cp} z ${pc}`, alignment: "right", fontSize: 7.5, margin: [M.l, 20, M.r, 0] }),
+    defaultStyle: { font: PRINT_FAMILY, fontSize: 9, lineHeight: 1.12 },
+    footer: (cp: number, pc: number) => ({ text: `Strona ${cp} z ${pc}`, alignment: "right", fontSize: 7.5, margin: [M.l, 22, M.r, 0] }),
     pageBreakBefore: (node: { headlineLevel?: number; startPosition: { top: number; pageInnerHeight: number } }) =>
       node.headlineLevel === 1 && node.startPosition.top > node.startPosition.pageInnerHeight - 90,
     content,
   });
 }
 
-// ─── DOCX: te same tabele jako rzeczywiste tabele Worda ─────────────────
+// ─── DOCX: ten sam układ w tabelach Worda ─────────────────────────────
 
 const FONT = "Arial";
-const LINE = { style: BorderStyle.SINGLE, size: 4, color: "000000" };
-const BORDERS = { top: LINE, bottom: LINE, left: LINE, right: LINE };
-const run = (text: string, o: { bold?: boolean; size?: number } = {}) => new TextRun({ text, bold: o.bold, size: o.size ?? 17, font: FONT });
-const para = (text: string, o: { bold?: boolean; size?: number; center?: boolean; keepNext?: boolean } = {}) =>
-  new Paragraph({ alignment: o.center ? AlignmentType.CENTER : undefined, keepNext: o.keepNext, keepLines: true, spacing: { before: 30, after: 30 }, children: text.split("\n").flatMap((t, i) => (i ? [new TextRun({ break: 1 }), run(t, o)] : [run(t, o)])) });
-function c(text: string, o: { span?: number; grey?: boolean; bold?: boolean; center?: boolean; size?: number; w?: number; keepNext?: boolean; merge?: "start" | "cont"; paras?: Paragraph[] } = {}) {
-  return new TableCell({
-    columnSpan: o.span,
-    verticalMerge: o.merge === "start" ? VerticalMergeType.RESTART : o.merge === "cont" ? VerticalMergeType.CONTINUE : undefined, borders: BORDERS, verticalAlign: VerticalAlign.CENTER,
-    width: o.w ? { size: o.w, type: WidthType.DXA } : undefined,
-    shading: o.grey ? { type: ShadingType.CLEAR, color: "auto", fill: "E6E6E6" } : undefined,
-    margins: { left: 80, right: 80 },
-    children: o.paras ?? [para(text, { bold: o.bold, center: o.center, size: o.size, keepNext: o.keepNext })],
-  });
-}
-const row = (cells: TableCell[], o: { header?: boolean } = {}) => new TableRow({ cantSplit: true, tableHeader: o.header, children: cells });
-const table = (rows: TableRow[], cols: number[]) => new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: cols, rows });
-
 const NONE = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-const HAIR = { style: BorderStyle.SINGLE, size: 2, color: "000000" };
-const RULE = { style: BorderStyle.SINGLE, size: 6, color: "000000" };
-const nb = { top: NONE, bottom: NONE, left: NONE, right: NONE };
-function cell(children: Paragraph[], o: { span?: number; fill?: boolean; bottom?: typeof HAIR; left?: typeof HAIR; w?: number } = {}) {
+const HAIR = { style: BorderStyle.SINGLE, size: 4, color: "000000" };
+const THICK = { style: BorderStyle.SINGLE, size: 8, color: "000000" };
+type Border = typeof HAIR;
+const t = (text: string, o: { bold?: boolean; size?: number; caps?: boolean } = {}) =>
+  new TextRun({ text: o.caps ? text.toUpperCase() : text, bold: o.bold, size: o.size ?? 18, font: FONT, characterSpacing: o.caps ? 16 : undefined });
+const p = (runs: TextRun[], o: { right?: boolean; center?: boolean; before?: number; after?: number; keepNext?: boolean; bottom?: Border } = {}) =>
+  new Paragraph({
+    alignment: o.right ? AlignmentType.RIGHT : o.center ? AlignmentType.CENTER : undefined,
+    keepNext: o.keepNext ?? true, keepLines: true, spacing: { before: o.before ?? 0, after: o.after ?? 0 },
+    border: o.bottom ? { bottom: { ...o.bottom, space: 6 } } : undefined,
+    children: runs,
+  });
+function cell(children: Paragraph[], o: { w: number; top?: Border; bottom?: Border }) {
   return new TableCell({
-    columnSpan: o.span, verticalAlign: VerticalAlign.CENTER,
-    width: o.w ? { size: o.w, type: WidthType.DXA } : undefined,
-    borders: { ...nb, bottom: o.bottom ?? NONE, left: o.left ?? NONE },
-    shading: o.fill ? { type: ShadingType.CLEAR, color: "auto", fill: "E3E3E3" } : undefined,
-    margins: { left: 100, right: 100, top: 30, bottom: 30 },
+    width: { size: o.w, type: WidthType.DXA }, verticalAlign: VerticalAlign.CENTER,
+    borders: { top: o.top ?? NONE, bottom: o.bottom ?? NONE, left: NONE, right: NONE },
+    margins: { left: 60, right: 60, top: 40, bottom: 30 },
     children,
   });
 }
-const p2 = (runs: TextRun[], o: { right?: boolean; keepNext?: boolean; after?: number; before?: number } = {}) =>
-  new Paragraph({ alignment: o.right ? AlignmentType.RIGHT : undefined, keepNext: o.keepNext ?? true, keepLines: true, spacing: { before: o.before ?? 0, after: o.after ?? 0 }, children: runs });
-const t = (text: string, o: { bold?: boolean; size?: number; white?: boolean; caps?: boolean } = {}) =>
-  new TextRun({ text: o.caps ? text.toUpperCase() : text, bold: o.bold, size: o.size ?? 17, font: FONT, color: o.white ? "FFFFFF" : undefined, characterSpacing: o.caps ? 14 : undefined });
-const plainTable = (rows: TableRow[], cols: number[]) => new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: cols, borders: { ...nb, insideHorizontal: NONE, insideVertical: NONE }, rows });
+const tbl = (rows: TableRow[], cols: number[]) => new Table({
+  width: { size: cols.reduce((a, b) => a + b, 0), type: WidthType.DXA }, columnWidths: cols,
+  borders: { top: NONE, bottom: NONE, left: NONE, right: NONE, insideHorizontal: NONE, insideVertical: NONE }, rows,
+});
+const TW = 9638; // szerokość tekstu przy marginesach 1134
+// Szary pas nagłówka głosowania: komórka z marginesami (cieniowanie akapitu jest za niskie).
+const BLEED_DXA = 120;
+const band = (text: string) => new Table({
+  width: { size: TW + 2 * BLEED_DXA, type: WidthType.DXA }, columnWidths: [TW + 2 * BLEED_DXA], indent: { size: -BLEED_DXA, type: WidthType.DXA },
+  borders: { top: NONE, bottom: NONE, left: NONE, right: NONE, insideHorizontal: NONE, insideVertical: NONE },
+  rows: [new TableRow({ cantSplit: true, children: [new TableCell({
+    width: { size: TW + 2 * BLEED_DXA, type: WidthType.DXA }, verticalAlign: VerticalAlign.CENTER,
+    borders: { top: NONE, bottom: NONE, left: NONE, right: NONE },
+    shading: { type: ShadingType.CLEAR, color: "auto", fill: "E6E6E6" },
+    margins: { left: BLEED_DXA, right: BLEED_DXA, top: 70, bottom: 70 },
+    children: [p([t(text, { bold: true, size: 21 })])],
+  })] })],
+});
+const spacer = (before = 120) => new Paragraph({ keepNext: true, spacing: { before, after: 0 }, children: [] });
+
+function docxSection(s: ReportSection): (Paragraph | Table)[] {
+  const out: (Paragraph | Table)[] = [];
+  if (s.heading) out.push(p([t(s.heading, { bold: true, size: 18 })], { before: 160, after: 60 }));
+  else out.push(spacer(100));
+  const half = Math.floor((TW - 300) / 2);
+  const n = Math.max(s.left.length, s.right.length);
+  const side = (x: [string, number] | undefined, i: number) => x
+    ? [cell([p([t(x[0], { bold: true, size: 14, caps: true })])], { w: half - 800, top: i === 0 ? HAIR : undefined, bottom: HAIR }),
+      cell([p([t(String(x[1]), { bold: true, size: 19 })], { right: true })], { w: 800, top: i === 0 ? HAIR : undefined, bottom: HAIR })]
+    : [cell([p([])], { w: half - 800 }), cell([p([])], { w: 800 })];
+  out.push(tbl(Array.from({ length: n }, (_, i) => new TableRow({ cantSplit: true, children: [...side(s.left[i], i), cell([p([])], { w: 300 }), ...side(s.right[i], i)] })),
+    [half - 800, 800, 300, half - 800, 800]));
+  if (s.names.length) {
+    out.push(spacer(160));
+    out.push(tbl(s.names.map((g) => new TableRow({ cantSplit: true, children: [
+      cell([p([t(`${g.label} (${g.names.length})`, { bold: true })])], { w: 2600, bottom: HAIR }),
+      cell([p([t(g.names.length ? g.names.join(", ") : "-")], { keepNext: false })], { w: TW - 2600, bottom: HAIR }),
+    ] })), [2600, TW - 2600]));
+  }
+  return out;
+}
+
+function docxListNamed(v: ReportVote): (Paragraph | Table)[] {
+  const ln = v.listNamed;
+  if (!ln) return [];
+  const out: (Paragraph | Table)[] = [];
+  const k = ln.candidates.length;
+  const cw = k > 10 ? 420 : 600;
+  const nameW = TW - 500 - k * cw;
+  const sz = k > 10 ? 15 : 18;
+  if (ln.rows.length) {
+    out.push(p([t("Wyniki imienne", { bold: true, size: 16 })], { before: 200, after: 60 }));
+    out.push(tbl([
+      new TableRow({ tableHeader: true, cantSplit: true, children: [
+        cell([p([t("Lp.", { bold: true, size: sz })])], { w: 500, top: THICK, bottom: THICK }),
+        cell([p([t("Nazwisko i imię", { bold: true, size: sz })])], { w: nameW, top: THICK, bottom: THICK }),
+        ...ln.candidates.map((_, i) => cell([p([t(String(i + 1), { bold: true, size: sz })], { center: true })], { w: cw, top: THICK, bottom: THICK })),
+      ] }),
+      ...ln.rows.map((r, i) => new TableRow({ cantSplit: true, children: [
+        cell([p([t(String(i + 1), { size: sz })], { right: true })], { w: 500, bottom: HAIR }),
+        cell([p([t(r.name.toUpperCase(), { size: sz })])], { w: nameW, bottom: HAIR }),
+        ...r.marks.map((m) => cell([p([t(m, { size: sz })], { center: true })], { w: cw, bottom: HAIR })),
+      ] })),
+    ], [500, nameW, ...ln.candidates.map(() => cw)]));
+  }
+  if (ln.missing.length) {
+    out.push(p([t("Niegłosujący i nieobecni", { bold: true, size: 16 })], { before: 200, after: 60 }));
+    out.push(tbl([
+      new TableRow({ tableHeader: true, cantSplit: true, children: [
+        cell([p([t("Lp.", { bold: true, size: sz })])], { w: 500, top: THICK, bottom: THICK }),
+        cell([p([t("Nazwisko i imię", { bold: true, size: sz })])], { w: TW - 1300, top: THICK, bottom: THICK }),
+        cell([p([])], { w: 800, top: THICK, bottom: THICK }),
+      ] }),
+      ...ln.missing.map((r, i) => new TableRow({ cantSplit: true, children: [
+        cell([p([t(String(i + 1), { size: sz })], { right: true })], { w: 500, bottom: HAIR }),
+        cell([p([t(r.name.toUpperCase(), { size: sz })])], { w: TW - 1300, bottom: HAIR }),
+        cell([p([t(r.mark, { size: sz })], { center: true })], { w: 800, bottom: HAIR }),
+      ] })),
+    ], [500, TW - 1300, 800]));
+  }
+  return out;
+}
 
 function docxVote(v: ReportVote, first: boolean): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
-  out.push(new Paragraph({
-    keepNext: true, keepLines: true, spacing: { before: first ? 0 : 280, after: 0 },
-    border: first ? undefined : { top: { style: BorderStyle.SINGLE, size: 6, color: "000000", space: 8 } },
-    children: [t(`Głosowanie nr ${v.number ?? "-"}`, { bold: true, size: 24 })],
-  }));
-  out.push(p2([t(v.context, { size: 19 })], { before: 60 }));
-  out.push(p2([t(v.when, { size: 19 })], { before: 20 }));
-  if (v.title && v.title !== v.context) out.push(p2([t(v.title, { bold: true, size: 21 })], { before: 80 }));
-  if (v.description) out.push(p2([t(v.description, { size: 17 })], { before: 40 }));
-  if (marks(v)) out.push(p2([t(marks(v), { bold: true, size: 17 })], { before: 60 }));
-  out.push(new Paragraph({ keepNext: true, spacing: { before: 120, after: 0 }, children: [] }));
-  const w = Math.floor(9600 / v.table.length);
-  out.push(table([
-    row(v.table.map(([l]) => c(l.toUpperCase(), { center: true, bold: true, size: 13, w, keepNext: true }))),
-    row(v.table.map(([, n]) => c(String(n), { center: true, bold: true, size: 26, w }))),
-  ], v.table.map(() => w)));
-  if (v.rows?.length && v.rowHeader) {
-    out.push(new Paragraph({ keepNext: true, spacing: { before: 100 }, children: [] }));
-    out.push(table([
-      row(v.rowHeader.map((h, i) => c(h.toUpperCase(), { bold: true, size: 13, center: i > 0 })), { header: true }),
-      ...v.rows.map((x) => row([c(x.label), ...x.cells.map((cc) => c(cc, { center: true, bold: true }))])),
-    ], [5800, ...v.rowHeader.slice(1).map(() => Math.floor(3800 / (v.rowHeader!.length - 1)))]));
-  }
-  if (v.names.length) {
-    out.push(new Paragraph({ spacing: { before: 100 }, children: [] }));
-    for (const g of v.names) out.push(new Paragraph({ alignment: AlignmentType.JUSTIFIED, spacing: { after: 50 }, children: [t(`${g.label} (${g.names.length}): `, { bold: true, size: 17 }), t(g.names.join(", "), { size: 17 })] }));
-  }
-  for (const n of v.notes) out.push(p2([t(n, { size: 15 })], { before: 60, keepNext: false }));
+  if (!first) out.push(spacer(360));
+  out.push(band(`Głosowanie nr ${v.number ?? "-"}`));
+  out.push(p([t(v.contextLine, { size: 16 })], { before: 120 }));
+  out.push(p([t(v.title, { bold: true, size: 23 })], { before: 30 }));
+  if (v.description) out.push(p([t(v.description, { size: 17 })], { before: 30 }));
+  out.push(p([t(`${v.kindLine}${v.scopeLabel ? `. Głosuje: ${v.scopeLabel}` : ""}`, { size: 16 })], { before: 50 }));
+  for (const s of v.sections) out.push(...docxSection(s));
+  out.push(...docxListNamed(v));
+  for (const n of v.notes) out.push(p([t(n, { size: 16 })], { before: 80, keepNext: false }));
   return out;
 }
 
 export async function votesReportDocx(r: VotesReport): Promise<Buffer> {
-  const body: (Paragraph | Table)[] = [
-    new Paragraph({ children: [run(r.organization, { size: 19 })] }),
-    new Paragraph({ spacing: { before: 40, after: 20 }, children: [run("Raport z głosowań", { bold: true, size: 32 })] }),
-    new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: "000000", space: 8 } }, spacing: { after: 280 }, children: [run(`${shortRef(r)}${r.dateText ? `, ${r.dateText}` : ""}`, { size: 19 })] }),
-  ];
+  const body: (Paragraph | Table)[] = [];
+  if (r.organization) body.push(p([t(r.organization, { bold: true, size: 16, caps: true })]));
+  body.push(p([t(titleOf(r), { bold: true, size: 29 })], { before: 60, after: 320, bottom: THICK }));
+  if (!r.votes.length) body.push(p([t("Brak zamkniętych głosowań w wybranym zakresie.")]));
   r.votes.forEach((v, i) => body.push(...docxVote(v, i === 0)));
-  for (const t of r.participation) {
-    body.push(new Paragraph({ keepNext: true, spacing: { before: 280, after: 40 }, children: [run(`Udział w głosowaniach jawnych: ${t.organ}`, { bold: true, size: 22 })] }));
-    body.push(new Paragraph({ keepNext: true, spacing: { after: 80 }, children: [run(`Głosowań jawnych w zakresie raportu: ${t.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, { size: 16 })] }));
-    body.push(table([
-      row(["Lp.", "Nazwisko i imię", "Głosował(a)", "Uprawniony(a)", "Udział"].map((h, i) => c(h, { grey: true, center: i !== 1 })), { header: true }),
-      ...t.rows.map((x, i) => row([c(`${i + 1}.`, { center: true }), c(x.name), c(String(x.voted), { center: true }), c(String(x.eligible), { center: true }), c(x.eligible ? `${Math.round((x.voted / x.eligible) * 100)}%` : "-", { center: true, bold: true })])),
-    ], [600, 4400, 1400, 1400, 1200]));
+  for (const pt of r.participation) {
+    body.push(spacer(400), band(`Udział w głosowaniach jawnych: ${pt.organ}`));
+    body.push(p([t(`Głosowań jawnych w zakresie raportu: ${pt.total}. Udział oznacza oddanie głosu, także wstrzymującego się.`, { size: 16 })], { before: 100, after: 100 }));
+    const cols = [500, TW - 500 - 3 * 1100, 1100, 1100, 1100];
+    const hd = ["Lp.", "Nazwisko i imię", "Głosowało", "Uprawnione", "Udział"];
+    body.push(tbl([
+      new TableRow({ tableHeader: true, cantSplit: true, children: hd.map((h, i) => cell([p([t(h, { bold: true })], { right: i >= 2 })], { w: cols[i], top: THICK, bottom: THICK })) }),
+      ...pt.rows.map((x, i) => new TableRow({ cantSplit: true, children: [
+        `${i + 1}`, x.name, String(x.voted), String(x.eligible), x.eligible ? `${Math.round((x.voted / x.eligible) * 100)}%` : "-",
+      ].map((val, j) => cell([p([t(val, { bold: j === 4 })], { right: j !== 1, keepNext: false })], { w: cols[j], bottom: HAIR })) })),
+    ], cols));
   }
   const pageNo = () => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: ["Strona ", PageNumber.CURRENT, " z ", PageNumber.TOTAL_PAGES], font: FONT, size: 15 })] });
   const doc = new Document({
     creator: "iOBRADY", title: `Raport z głosowań - ${shortRef(r)}`,
-    styles: { default: { document: { run: { font: FONT, size: 17 } } } },
+    styles: { default: { document: { run: { font: FONT, size: 18 } } } },
     sections: [{
-      properties: { titlePage: true, page: { margin: { top: 1077, bottom: 1000, left: 900, right: 900, header: 520, footer: 520 } } },
-      headers: { default: new Header({ children: [new Paragraph({ children: [run(`${shortRef(r)} - raport z głosowań`, { size: 15 })] })] }), first: new Header({ children: [new Paragraph({ children: [] })] }) },
+      properties: { page: { margin: { top: 1000, bottom: 1000, left: 1134, right: 1134, header: 500, footer: 520 } } },
       footers: { default: new Footer({ children: [pageNo()] }), first: new Footer({ children: [pageNo()] }) },
       children: body,
     }],

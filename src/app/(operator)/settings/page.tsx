@@ -45,6 +45,7 @@ export default async function SettingsPage() {
         retentionLoginDays: s.retentionLoginDays,
         retentionEmailLogDays: s.retentionEmailLogDays,
         presentationFont: s.presentationFont,
+        printFont: s.printFont,
         presentationHeaderColor: s.presentationHeaderColor,
         presentationLogoUrl: s.presentationLogoUrl,
         presentationLogoLightUrl: s.presentationLogoLightUrl,

@@ -29,6 +29,10 @@ export interface VotesReportOptions {
 }
 
 export interface NameGroup { label: string; names: string[] }
+/** Blok wyniku: z lewej skład i obecność, z prawej głosy; pod spodem wiersze imienne (także puste). */
+export interface ReportSection { heading: string | null; left: [string, number][]; right: [string, number][]; names: NameGroup[] }
+/** Lista jawna: wyniki imienne (kolumny = kandydatury) oraz niegłosujący i nieobecni. */
+export interface ReportListNamed { candidates: string[]; rows: { name: string; marks: string[] }[]; missing: { name: string; mark: string }[] }
 export interface ReportVote {
   id: string;
   number: number | null;
@@ -38,6 +42,14 @@ export interface ReportVote {
   context: string;
   /** Data i godzina zakończenia jak w raporcie indywidualnym. */
   when: string;
+  /** Kontekst nad przedmiotem (pusty, gdy brak). */
+  contextLine: string;
+  /** „Głosowanie jawne, 31.12.2026, g. 15:23:45”. */
+  kindLine: string;
+  sections: ReportSection[];
+  listNamed: ReportListNamed | null;
+  /** Lista jawna: dane raportu jednostkowego (tabele głosujących rysuje ten sam kod). */
+  listData: ReportData | null;
   /** Tabela wyniku: zawsze pełny zestaw kolumn (także zera). */
   table: [string, number][];
   item: string;          // "Pkt 8." / "Pkt -" / "Poza porządkiem obrad"
@@ -210,8 +222,60 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
         ...(excluded ? [["Wyłączeni", excluded] as [string, number]] : []),
         ...(majorityStat ? [majorityStat] : []),
       ];
+    // Układ raportu: bloki wyniku (pakiet - osobno każda pozycja), wiersze imienne zawsze w pełnym zestawie.
+    const full = variant === "full";
+    const g = (label: string, arr: string[]): NameGroup => ({ label, names: arr });
+    const extraNames = (): NameGroup[] => (excluded ? [g("Wyłączeni z głosowania", by("wykl."))] : []);
+    const leftS: [string, number][] = [["Uprawnionych", v.resultEligibleCount ?? 0], ["Obecnych", v.type === "QUORUM" ? cast : presentEligible],
+      ["Nieobecnych", v.type === "QUORUM" ? Math.max(0, (v.resultEligibleCount ?? 0) - cast) : absent],
+      ...(majorityStat ? [majorityStat] : []), ...(excluded ? [["Wyłączonych", excluded] as [string, number]] : [])];
+    const sections: ReportSection[] = [];
+    let listNamed: ReportListNamed | null = null;
+    if (v.type === "QUORUM") {
+      sections.push({ heading: null, left: [["Uprawnionych", v.resultEligibleCount ?? 0]], right: [["Obecni", cast], ["Nieobecni", Math.max(0, (v.resultEligibleCount ?? 0) - cast)]],
+        names: full ? [g("Obecni", by("ob.")), g("Nieobecni", by("nb."))] : [] });
+    } else if (v.type === "STANDARD") {
+      sections.push({ heading: null, left: leftS,
+        right: [["Za", v.resultYes ?? 0], ["Przeciw", v.resultNo ?? 0], ["Wstrzymało się", v.resultAbstain ?? 0], ["Obecni niegłosujący", notVoted]],
+        names: !full ? [] : secret ? [g("Nieobecni", by("nb.")), ...extraNames()]
+          : [g("Za", by("za")), g("Przeciw", by("pr.")), g("Wstrzymało się", by("ws.")), g("Obecni niegłosujący", by("ng.")), g("Nieobecni", by("nb.")), ...extraNames()] });
+    } else if (v.type === "LIST") {
+      const cands = d.candidatesSummary ?? [];
+      sections.push({ heading: null, left: leftS,
+        right: [...cands.map((c, i) => [`${i + 1}. ${c.label}`, c.yesCount] as [string, number]),
+          ...(!secret && !d.isPoll ? [["Nie poparło żadnej kandydatury", d.againstAllCount ?? 0] as [string, number]] : []),
+          ...(secret ? [["Obecni niegłosujący", notVoted] as [string, number]] : [])],
+        names: !full ? [] : secret ? [g("Nieobecni", by("nb.")), ...extraNames()] : extraNames() });
+      if (full && !secret) {
+        const voters = all.filter((p) => p.perCandidate && p.mark !== "ng." && p.mark !== "nb." && p.mark !== "wykl.");
+        listNamed = {
+          candidates: cands.map((c) => c.label),
+          rows: voters.map((p) => ({ name: nm(p), marks: p.perCandidate ?? [] })).sort((a, b) => comparePl(a.name, b.name)),
+          // Jak w raporcie jednostkowym: najpierw niegłosujący, potem nieobecni (wyłączeni osobno).
+          missing: all.filter((p) => p.mark === "ng." || p.mark === "nb.").map((p) => ({ name: nm(p), mark: p.mark ?? "" }))
+            .sort((a, b) => (a.mark === "nb." ? 1 : 0) - (b.mark === "nb." ? 1 : 0) || comparePl(a.name, b.name)),
+        };
+      }
+    } else if (v.type === "PACKAGE") {
+      (d.packagePositions ?? []).forEach((pos, i) => {
+        const at = (m: string) => all.filter((p) => p.perPosition?.[i] === m).map(nm).sort(comparePl);
+        const ngHere = secret ? Math.max(0, presentEligible - pos.glosowalo) : all.filter((p) => p.mark !== "nb." && p.mark !== "wykl." && (p.perPosition?.[i] ?? "ng.") === "ng.").length;
+        sections.push({ heading: `${pos.positionNumber}. ${pos.label}`,
+          left: [["Uprawnionych", v.resultEligibleCount ?? 0], ["Obecnych", presentEligible], ["Nieobecnych", absent], ...(excluded ? [["Wyłączonych", excluded] as [string, number]] : [])],
+          right: [["Za", pos.yes], ["Przeciw", pos.no], ["Wstrzymało się", pos.abstain], ["Obecni niegłosujący", ngHere]],
+          names: !full ? [] : secret ? [g("Nieobecni", by("nb."))]
+            : [g("Za", at("za")), g("Przeciw", at("pr.")), g("Wstrzymało się", at("ws.")),
+              g("Obecni niegłosujący", all.filter((p) => p.mark !== "nb." && p.mark !== "wykl." && (p.perPosition?.[i] ?? "ng.") === "ng.").map(nm).sort(comparePl)),
+              g("Nieobecni", by("nb."))] });
+      });
+      if (full && excluded) sections[sections.length - 1]?.names.push(...extraNames());
+    }
+    const [dPart, tPart] = d.timestamp.split(", ");
+    const contextLine = !v.agendaItemId && !v.contextLabel?.trim() ? "" : (d.contextLabel === v.title ? "" : d.contextLabel);
     out.push({
       id: v.id, number: v.number, type: v.type, secret, context: d.contextLabel, when: d.timestamp, table,
+      contextLine, kindLine: `${secret ? "Głosowanie tajne" : "Głosowanie jawne"}, ${dPart ?? ""}${tPart ? `, g. ${tPart}` : ""}`,
+      sections, listNamed, listData: listNamed ? d : null,
       item: d.itemNumber ? `Pkt ${d.itemNumber}.` : d.itemTitle ? "Pkt -" : "Poza porządkiem obrad",
       itemTitle: d.itemTitle ?? (v.contextLabel?.trim() || null),
       title: v.title, description: v.description ?? null,

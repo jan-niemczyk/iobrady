@@ -3,6 +3,7 @@
 // Uwaga: hasła da się wydrukować tylko w momencie ich nadania/zresetowania (system trzyma hash).
 
 import QRCode from "qrcode";
+import { clientPrintFonts } from "@/lib/printFonts";
 
 export interface LoginCard {
   name: string;      // imię i nazwisko
@@ -14,15 +15,7 @@ async function loadPdfMake() {
   const mod = await import("pdfmake/build/pdfmake");
   const pdfMake = mod.default;
   const base = typeof window !== "undefined" ? window.location.origin : "";
-  const LATO = "/fonts";
-  pdfMake.fonts = {
-    Lato: {
-      normal: `${base}${LATO}/Lato-Regular.ttf`,
-      bold: `${base}${LATO}/Lato-Bold.ttf`,
-      italics: `${base}${LATO}/Lato-Italic.ttf`,
-      bolditalics: `${base}${LATO}/Lato-BoldItalic.ttf`,
-    },
-  };
+  pdfMake.fonts = clientPrintFonts(base);
   return pdfMake;
 }
 

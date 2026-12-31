@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { clientPrintFonts } from "@/lib/printFonts";
 import { BW_HORIZONTAL_LINES } from "@/lib/pdfLayouts";
 
 // Znacznik głosu w tabeli imiennej - krótkie oznaczenia (legenda pod wykazem).
@@ -50,7 +51,6 @@ export interface PdfReportData {
   noSupport?: number;           // „Żadnej kandydatury nie poparło: N osób" (lista)
 }
 
-const LATO = "/fonts";
 
 export function PrintButton({ fileName = "raport-glosowania", data }: { fileName?: string; data?: PdfReportData }) {
   const [busy, setBusy] = useState(false);
@@ -64,14 +64,7 @@ export function PrintButton({ fileName = "raport-glosowania", data }: { fileName
 
       // pdfmake wymaga absolutnego URL - budujemy z origin bieżącej strony.
       const base = typeof window !== "undefined" ? window.location.origin : "";
-      pdfMake.fonts = {
-        Lato: {
-          normal: `${base}${LATO}/Lato-Regular.ttf`,
-          bold: `${base}${LATO}/Lato-Bold.ttf`,
-          italics: `${base}${LATO}/Lato-Italic.ttf`,
-          bolditalics: `${base}${LATO}/Lato-BoldItalic.ttf`,
-        },
-      };
+      pdfMake.fonts = clientPrintFonts(base);
 
       const FS = 9; // jeden rozmiar czcionki w całym dokumencie
       const content: Record<string, unknown>[] = [];

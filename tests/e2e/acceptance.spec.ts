@@ -350,7 +350,7 @@ test("(5) odbiorcy: pozycje nieodbyte i ocena wyniku tylko u operatora i przewod
   const docXml = await (await JSZip.loadAsync(rep.body)).file("word/document.xml")!.async("string");
   const docText = docXml.replace(/<[^>]+>/g, "");
   noLeak("raport z głosowań", docText);
-  expect(docText).toContain("NIE GŁOSOWAŁO");
+  expect(docText).toContain("OBECNI NIEGŁOSUJĄCY");
   await pub.close();
 
   // Zmiana roli: y2 zostaje przewodniczącą - ekran przewodniczącego po odświeżeniu; po cofnięciu 403.

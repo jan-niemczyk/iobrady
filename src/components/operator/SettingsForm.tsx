@@ -7,6 +7,7 @@ import { CardHeader } from "./ui";
 import { RepresentationBoard } from "@/components/presentation/RepresentationBoard";
 import { resolveBoardLogo } from "@/lib/board";
 import { PRESENTATION_FONTS, fontStack } from "@/lib/presentationFonts";
+import { PRINT_FONTS } from "@/lib/printFonts";
 import { ask, notify, notifyFailure, readUserError } from "@/lib/feedback";
 import type { MajorityKind, MajorityBase, QuorumRule, AttendanceMode, VoteVisibility } from "@prisma/client";
 import { IconCheck } from "@/components/ui/Icon";
@@ -28,6 +29,7 @@ interface Settings {
   retentionLoginDays: number | null;
   retentionEmailLogDays: number | null;
   presentationFont: string;
+  printFont: string;
   presentationHeaderColor: string;
   /** Własny kolor planszy; null = kolor nagłówka. */
   boardColor: string | null;
@@ -163,6 +165,12 @@ export function SettingsForm({ initial, securityExtra, features }: { initial: Se
           <div className="col-12 col-sm-6">
             <label className="form-label" htmlFor="set-term">Oznaczenie bieżącej kadencji</label>
             <input id="set-term" className="form-control" maxLength={40} value={s.currentTermLabel ?? ""} placeholder="np. IX" onChange={(e) => update("currentTermLabel", e.target.value || null)} />
+          </div>
+          <div className="col-12 col-sm-6">
+            <label className="form-label" htmlFor="set-printfont">Czcionka wydruków</label>
+            <select id="set-printfont" className="form-select" value={s.printFont} onChange={(e) => update("printFont", e.target.value)}>
+              {PRINT_FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
           </div>
           <div className="col-12">
             <Check id="set-groups" checked={s.groupsEnabled} onChange={(v) => update("groupsEnabled", v)}

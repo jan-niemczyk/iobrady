@@ -1,5 +1,7 @@
 /** Wydruk porządku obrad (PDF i DOCX) z danych protocol-data. Protokół: lib/meetingProtocolRender. */
 
+import { clientPrintFonts } from "@/lib/printFonts";
+
 interface Point {
   number: string; title: string; isSubItem: boolean; unnumbered?: boolean; withdrawn?: { note: string | null; vote?: string | null } | null;
   presenter: string | null; proposer?: string | null; committee: string | null;
@@ -14,14 +16,7 @@ export interface ProtocolData {
 async function loadPdfMake() {
   const mod = await import("pdfmake/build/pdfmake");
   const pdfMake = mod.default;
-  pdfMake.fonts = {
-    Lato: {
-      normal: `${location.origin}/fonts/Lato-Regular.ttf`,
-      bold: `${location.origin}/fonts/Lato-Bold.ttf`,
-      italics: `${location.origin}/fonts/Lato-Italic.ttf`,
-      bolditalics: `${location.origin}/fonts/Lato-BoldItalic.ttf`,
-    },
-  };
+  pdfMake.fonts = clientPrintFonts(location.origin);
   return pdfMake;
 }
 

@@ -404,6 +404,7 @@ model Settings {
   retentionEmailLogDays            Int?
   retentionLastRunAt               DateTime?
   // Prezentacja - wygląd globalny
+  printFont                        String         @default("Lato") // czcionka wszystkich wydruków PDF (lib/printFonts)
   presentationFont                 String         @default("Outfit") // Inter/Lato/Roboto/DM Sans/Source Sans Pro
   presentationHeaderColor          String         @default("#0B2A4A") // ciemny morski granat (nagłówek prezentacji)
   presentationLogoUrl              String? // opcjonalne logo zamiast paska koloru (data URL lub ścieżka)

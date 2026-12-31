@@ -1,25 +1,32 @@
 import path from "path";
+import { prisma } from "@/lib/db";
+import { PRINT_FAMILY, PRINT_STYLES, printFontFile, printFontOf, type PrintFont, type PrintStyle } from "@/lib/printFonts";
 
 /**
- * Generowanie PDF po stronie serwera (pdfmake, czcionka Lato z public/fonts) - dla dokumentów,
+ * Generowanie PDF po stronie serwera (pdfmake, czcionka wydruków z ustawień, pliki w public/fonts) - dla dokumentów,
  * których bezpośredni adres pobrania musi egzekwować uprawnienia (raporty, interpelacje).
  */
 type DocDefinition = Record<string, unknown>;
+
+let fontCache: { at: number; font: PrintFont } | null = null;
+/** Czcionka wydruków z ustawień (pamiętana 10 s; zmiana w ustawieniach czyści pamięć). */
+export async function currentPrintFont(): Promise<PrintFont> {
+  if (fontCache && Date.now() - fontCache.at < 10_000) return fontCache.font;
+  const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { printFont: true } }).catch(() => null);
+  fontCache = { at: Date.now(), font: printFontOf(s?.printFont) };
+  return fontCache.font;
+}
+export function invalidatePrintFont() { fontCache = null; }
 
 export async function renderPdf(doc: DocDefinition): Promise<Buffer> {
   // pdfmake ładowany dynamicznie (pakiet zewnętrzny serwera - next.config serverExternalPackages).
   const mod = await import("pdfmake");
   const PdfPrinter = (mod as unknown as { default: new (fonts: unknown) => { createPdfKitDocument: (d: unknown) => NodeJS.ReadableStream & { end: () => void } } }).default;
   const dir = path.join(process.cwd(), "public", "fonts");
-  const printer = new PdfPrinter({
-    Lato: {
-      normal: path.join(dir, "Lato-Regular.ttf"),
-      bold: path.join(dir, "Lato-Bold.ttf"),
-      italics: path.join(dir, "Lato-Italic.ttf"),
-      bolditalics: path.join(dir, "Lato-BoldItalic.ttf"),
-    },
-  });
-  const pdf = printer.createPdfKitDocument({ defaultStyle: { font: "Lato", fontSize: 10 }, ...doc });
+  const font = await currentPrintFont();
+  const files = Object.fromEntries((Object.keys(PRINT_STYLES) as PrintStyle[]).map((k) => [k, path.join(dir, printFontFile(font, k))]));
+  const printer = new PdfPrinter({ [PRINT_FAMILY]: files });
+  const pdf = printer.createPdfKitDocument({ defaultStyle: { font: PRINT_FAMILY, fontSize: 10 }, ...doc });
   const chunks: Buffer[] = [];
   return new Promise((resolve, reject) => {
     pdf.on("data", (c: Buffer) => chunks.push(c));

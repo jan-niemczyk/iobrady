@@ -8,6 +8,8 @@ import { validationError } from "@/lib/http";
 import { encryptSecret } from "@/lib/secretBox";
 import { SMTP_PASSWORD_CONTEXT } from "@/lib/mail";
 import { invalidateSettingsCache } from "@/lib/sessions";
+import { PRINT_FONTS, type PrintFont } from "@/lib/printFonts";
+import { invalidatePrintFont } from "@/lib/serverPdf";
 
 const dueRule = z.object({ days: z.number().int().min(1).max(365).nullable(), start: z.enum(["FORWARDED", "RECEIVED"]) }).nullable().optional();
 /** Terminy odpowiedzi według rodzaju sprawy - konfigurowane przez jednostkę; brak reguły = termin ręczny albo nieustalony. */
@@ -29,6 +31,7 @@ const schema = z.object({
   retentionLoginDays: z.number().int().min(30).max(36500).nullable().optional(),
   retentionEmailLogDays: z.number().int().min(30).max(36500).nullable().optional(),
   presentationFont: z.string().max(50).optional(),
+  printFont: z.enum(PRINT_FONTS.map((f) => f.value) as [PrintFont, ...PrintFont[]]).optional(),
   presentationHeaderColor: z.string().max(20).optional(),
   presentationLogoUrl: z.string().max(500).nullable().optional(),
   // Plansza reprezentacyjna (pliki - osobno przez /api/settings/board-image)
@@ -105,6 +108,7 @@ export async function PATCH(req: Request) {
     update: data,
   });
   invalidateSettingsCache();
+  invalidatePrintFont();
 
   await audit({
     action: "SETTINGS_CHANGED",
