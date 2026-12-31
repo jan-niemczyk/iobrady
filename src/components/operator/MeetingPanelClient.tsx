@@ -33,6 +33,7 @@ import { AttachmentsManager } from "@/components/operator/AttachmentsManager";
 import { IconArrowLeft, IconArrowRight, IconChevronDown, IconChevronRight, IconChevronsRight, IconChevronUp, IconClose, IconDownload, IconTrash, IconUsers } from "@/components/ui/Icon";
 import { copyPublicLink } from "@/components/PublicViewActions";
 import { downloadFile } from "@/lib/download";
+import { fmtWeight, type ResultWeights } from "@/lib/weightedVotes";
 import Link from "next/link";
 import { groupOfItem, groupsOf, jointLabel, listMatches, type JointGroup } from "@/lib/jointLabel";
 import { ask, notify, notifyFailure, type ConfirmOptions, readUserError } from "@/lib/feedback";
@@ -49,6 +50,12 @@ interface VoteOptionState {
 interface VoteCorrectionState { id: string; kind: string; before: Record<string, unknown>; after: Record<string, unknown>; userName: string | null; createdAt: string }
 interface VoteState {
   id: string;
+  /** Rozdz. 24: głosowanie ważone, podstawy kworum i większości, podział głosów, wynik ważony. */
+  weighted?: boolean;
+  quorumByWeight?: boolean;
+  majorityByWeight?: boolean;
+  splitVoting?: boolean;
+  resultWeights?: ResultWeights | null;
   /** Etap 5: reasumpcja / ponowienie (źródło) i skuteczność w łańcuchu reasumpcji. */
   sourceVoteId?: string | null;
   sourceKind?: string | null;
@@ -670,10 +677,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                         <VoteLineage v={v} />
                         <IrrelevanceLine vote={blockVote(v)} />
                         <div className="small text-body-secondary mt-1">
-                          {v.visibility === "OPEN" ? "Jawne" : "Tajne"}{v.boothMode ? " - tryb kotarkowy" : ""} - {v.pollMode ? "ankieta" : labelForType(v.type)} - {VOTE_STATUS_LABEL[v.status]}
+                          {v.visibility === "OPEN" ? "Jawne" : "Tajne"}{v.boothMode ? " - tryb kotarkowy" : ""}{v.weighted ? ` - ważone${v.splitVoting ? " z podziałem głosów" : ""}` : ""} - {v.pollMode ? "ankieta" : labelForType(v.type)} - {VOTE_STATUS_LABEL[v.status]}
                           {v.status === "CLOSED" && v.type !== "LIST" && v.type !== "QUORUM" && v.type !== "PACKAGE" && (
                             <span className={`fw-semibold ${v.resultPassed == null ? "text-warning-emphasis" : v.resultPassed ? "text-success" : "text-danger"}`}>
-                              {" - "}{decisionText(v)} <span className="mono">{v.resultYes}/{v.resultNo}/{v.resultAbstain}</span>
+                              {" - "}{decisionText(v)} <span className="mono">{v.resultWeights?.majorityByWeight ? `${fmtWeight(v.resultWeights.yes)}/${fmtWeight(v.resultWeights.no)}/${fmtWeight(v.resultWeights.abstain)}` : `${v.resultYes}/${v.resultNo}/${v.resultAbstain}`}</span>
                             </span>
                           )}
                           {v.status === "CLOSED" && v.type === "PACKAGE" && (
@@ -1586,6 +1593,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                 {resultsModal.type === "QUORUM" ? "Potwierdziło" : "Głosowało"} {resultsModal.resultCastCount ?? 0} z {resultsModal.resultEligibleCount ?? 0} uprawnionych
               </div>
               {resultsModal.figures && resultsModal.type !== "QUORUM" && <FiguresLine f={resultsModal.figures} />}
+              {resultsModal.resultWeights && <WeightsLine w={resultsModal.resultWeights} />}
 
               {/* Przełączanie stron na PREZENTACJI - dostępne wprost w oknie wyników, bo gdy wynik
                   jest wpięty jako komunikat, strzałki panelu prezentacji bywają zasłonięte. */}
@@ -2573,7 +2581,14 @@ function VoteComposerModal({
   // Tryb kotarkowy (tylko tajne, bez kworum) - domyślnie wyłączony, ustalany przed otwarciem.
   const [boothMode, setBoothMode] = useState(editVote?.boothMode ?? false);
   const [pollMode, setPollMode] = useState(src?.pollMode ?? false);
+  // Rozdz. 24: głosowanie ważone (świadomie dla tego głosowania) i głosowanie odmienne z każdej akcji.
+  const [weighted, setWeighted] = useState(src?.weighted ?? false);
+  const [quorumByWeight, setQuorumByWeight] = useState(src?.quorumByWeight ?? true);
+  const [majorityByWeight, setMajorityByWeight] = useState(src?.majorityByWeight ?? true);
+  const [splitVoting, setSplitVoting] = useState(src?.splitVoting ?? false);
   const on = (k: FeatureKey) => (features ? features[k] : true);
+  const weightsAvailable = type === "STANDARD" && (on("weightedVotes") || !!src?.weighted);
+  const splitAvailable = weightsAvailable && weighted && (on("splitVoting") || !!src?.splitVoting);
   const boothAvailable = visibility === "SECRET" && type !== "QUORUM" && (on("booth") || !!editVote?.boothMode);
   // Pakiet: pozycje (etykieta + opcjonalny numer/opis) i wymóg wszystkich pozycji.
   // Źródłem pozycji jest edytowane głosowanie (także kopia i reasumpcja - przygotowane po stronie serwera).
@@ -2659,6 +2674,12 @@ function VoteComposerModal({
     payload.firstVoteFinal = firstVoteFinal === "" ? null : firstVoteFinal === "yes";
     payload.boothMode = boothAvailable && boothMode;
     payload.pollMode = type === "LIST" && pollMode;
+    if (weightsAvailable || src?.weighted) {
+      payload.weighted = weightsAvailable && weighted;
+      payload.quorumByWeight = quorumByWeight;
+      payload.splitVoting = splitAvailable && splitVoting;
+      payload.majorityByWeight = payload.splitVoting ? true : majorityByWeight;
+    }
 
     if (isEdit && editVote) {
       // Tryb edycji: PATCH pełnych pól (dozwolone tylko dla nieotwartych).
@@ -2935,6 +2956,38 @@ function VoteComposerModal({
                   </div>
                 )}
               </div>}
+
+              {weightsAvailable && (
+                <fieldset className="border-top pt-3">
+                  <legend className="visually-hidden">Wagi głosów</legend>
+                  <div className="form-check form-switch">
+                    <input className="form-check-input" type="checkbox" role="switch" id="vc-weighted" checked={weighted} onChange={(e) => setWeighted(e.target.checked)} />
+                    <label className="form-check-label" htmlFor="vc-weighted">Głosowanie ważone</label>
+                  </div>
+                  {weighted && (
+                    <div className="d-flex flex-column gap-2 mt-2 ms-4">
+                      <div className="d-flex flex-wrap gap-3 align-items-center">
+                        <label className="form-label mb-0" htmlFor="vc-wq">Kworum od</label>
+                        <select id="vc-wq" className="form-select form-select-sm w-auto" value={quorumByWeight ? "w" : "p"} onChange={(e) => setQuorumByWeight(e.target.value === "w")}>
+                          <option value="w">sumy wag</option>
+                          <option value="p">liczby osób</option>
+                        </select>
+                        <label className="form-label mb-0" htmlFor="vc-wm">Większość od</label>
+                        <select id="vc-wm" className="form-select form-select-sm w-auto" value={majorityByWeight || (splitAvailable && splitVoting) ? "w" : "p"} disabled={splitAvailable && splitVoting} onChange={(e) => setMajorityByWeight(e.target.value === "w")}>
+                          <option value="w">sumy wag</option>
+                          <option value="p">liczby osób</option>
+                        </select>
+                      </div>
+                      {splitAvailable && (
+                        <div className="form-check">
+                          <input className="form-check-input" type="checkbox" id="vc-split" checked={splitVoting} onChange={(e) => setSplitVoting(e.target.checked)} />
+                          <label className="form-check-label" htmlFor="vc-split">Głosowanie odmienne z każdej akcji (podział głosów)</label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </fieldset>
+              )}
 
               {boothAvailable && (
                 <div className="border-top pt-3">
@@ -4201,6 +4254,25 @@ function AutoCloseCountdown({ at }: { at: string }) {
 }
 
 /** Liczby głosowania (lib/voteFigures - te same co w dokumentach), każda osobno. */
+/** Rozdz. 24: wynik ważony (sumy wag) z podstawami kworum i większości. */
+function WeightsLine({ w }: { w: ResultWeights }) {
+  return (
+    <div className="small mt-2" data-weights>
+      <div className="row row-cols-3 g-0 border rounded-2 overflow-hidden text-center">
+        <div className="col py-1 border-end"><div className="num fw-semibold">{fmtWeight(w.yes)}</div><div className="text-body-secondary">głosy za</div></div>
+        <div className="col py-1 border-end"><div className="num fw-semibold">{fmtWeight(w.no)}</div><div className="text-body-secondary">głosy przeciw</div></div>
+        <div className="col py-1"><div className="num fw-semibold">{fmtWeight(w.abstain)}</div><div className="text-body-secondary">głosy wstrzym.</div></div>
+      </div>
+      <div className="text-body-secondary mt-1">
+        Oddane głosy {fmtWeight(w.cast)} z {fmtWeight(w.fullBodyPresent)} obecnych ({fmtWeight(w.fullBody)} w składzie)
+        {w.threshold != null ? `, próg ${fmtWeight(w.threshold)}` : ""}
+        {` - kworum od ${w.quorumByWeight ? "wag" : "osób"}, większość od ${w.majorityByWeight ? "wag" : "osób"}`}
+        {w.split > 0 ? ` - głosy podzielone: ${w.split}` : ""}
+      </div>
+    </div>
+  );
+}
+
 function FiguresLine({ f }: { f: VoteFigures }) {
   const items: [string, number | null][] = [
     ["pełny skład", f.fullBody], ["obecni", f.present], ["miejsca reprezentowane", f.represented || null],

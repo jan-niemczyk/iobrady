@@ -1,3 +1,4 @@
+import { readResultWeights } from "@/lib/weightedVotes";
 import { seatLabel } from "@/lib/seats";
 import { getFeatures } from "@/lib/features";
 import { prisma } from "@/lib/db";
@@ -328,6 +329,24 @@ async function buildDisplayPayload(meetingId: string) {
     // Wyniki ZA/PRZECIW/WSTRZ: snapshot result* (ustawiany przy zamknięciu). Jawne w trakcie
     // pokazują wyniki z ballotów po stronie klienta. Tajne: rozkład dopiero po zamknięciu (SA-01).
     const hidden = secretTallyHidden(v);
+    // Rozdz. 24: zamknięte głosowanie ważone - na ekranie sumy wag (liczba głosów), nie osób.
+    const rw = v.status === "CLOSED" && (v as { weighted?: boolean }).weighted && v.type === "STANDARD"
+      ? readResultWeights((v as { resultWeights?: unknown }).resultWeights) : null;
+    if (rw) {
+      return {
+        id: v.id, number: v.number, title: v.title,
+        scopeLabel: (v as { scopeLabel?: string | null }).scopeLabel ?? null,
+        description: (v as { description: string | null }).description ?? null,
+        type: v.type, visibility: v.visibility, status: v.status,
+        eligibleCount: rw.fullBody, presentCount: rw.fullBodyPresent,
+        resultYes: rw.yes, resultNo: rw.no, resultAbstain: rw.abstain, resultCastCount: rw.cast,
+        castHidden: false, weighted: true,
+        resultPassed: null,
+        majorityKind: v.majorityKind, majorityBase: v.majorityBase,
+        majorityThreshold: rw.majorityByWeight ? rw.threshold : null,
+        options: [], packagePositions: undefined, requireAllPositions: v.requireAllPositions,
+      };
+    }
     return {
       id: v.id,
       number: v.number,

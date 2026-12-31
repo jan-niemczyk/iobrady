@@ -10,6 +10,7 @@ import { validationError } from "@/lib/http";
 import { openVotesNow } from "@/lib/openVote";
 import { VOTING_MEETING_STATUSES } from "@/lib/meetingLock";
 import { randomUUID } from "node:crypto";
+import { resolveWeightConfig, weightConfigSchema } from "@/lib/weightedVotes";
 
 const optionSchema = z.object({
   label: z.string().min(1).max(2000),
@@ -50,6 +51,7 @@ const schema = z.object({
    */
   scopeMode: z.enum(["ALL", "SINGLE", "SEPARATE", "JOINT"]).optional().default("ALL"),
   orgUnitIds: z.array(z.string().max(64)).max(30).optional().default([]),
+  ...weightConfigSchema,
 });
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -67,7 +69,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!meeting) return new NextResponse("Meeting not found", { status: 404 });
 
   const d = parsed.data;
-  const fg = await voteFeatureGate(d); if (fg) return fg;
+  const wc = resolveWeightConfig(d.type, {}, d);
+  if (!wc.ok) return new NextResponse(wc.error, { status: 400 });
+  const fg = await voteFeatureGate({ ...d, ...wc.data }); if (fg) return fg;
 
   // Ad hoc nie ma agendaItemId
   const effectiveAgendaItemId = d.adHoc ? null : (d.agendaItemId ?? null);
@@ -147,6 +151,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       exclusionsReduceBase: d.exclusionsReduceBase === true,
       boothMode: d.boothMode ?? false,
       pollMode: d.type === VoteType.LIST && d.pollMode === true,
+      ...wc.data,
       status: VoteStatus.READY,
       options: (d.type === VoteType.LIST || d.type === VoteType.PACKAGE)
         ? { create: d.options.map((o, i) => ({ order: i + 1, label: o.label, positionNumber: o.positionNumber ?? String(i + 1), description: o.description ?? null })) }

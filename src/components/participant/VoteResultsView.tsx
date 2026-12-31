@@ -3,19 +3,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReportData, ReportMark, ReportPerson } from "@/lib/reportTypes";
 import { readUserError } from "@/lib/feedback";
+import { fmtWeight } from "@/lib/weightedVotes";
 import { ParticipantPdfButton } from "@/components/participant/ParticipantPdfButton";
 
 // Etykiety neutralne - bez zgadywania formy gramatycznej z imienia.
 const MARK_LABEL: Record<ReportMark, string> = {
   "za": "Za", "pr.": "Przeciw", "ws.": "Wstrzymał/a się", "ng.": "Brak głosu",
   "ob.": "Obecność", "nb.": "Nieobecność", "nieob.": "Nieobecność", "wykl.": "Wyłączenie",
-  "x": "Wskazanie", "-": "Brak wskazania",
+  "x": "Wskazanie", "-": "Brak wskazania", "dz.": "Głosy podzielone",
 };
 const MARK_COLOR: Record<ReportMark, string> = {
   "za": "var(--color-yes)", "pr.": "var(--color-no)", "ws.": "var(--color-abstain)",
   "ng.": "var(--color-ink-3)", "ob.": "var(--color-ink-2)", "nb.": "var(--color-ink-3)",
   "nieob.": "var(--color-ink-3)", "wykl.": "var(--color-ink-3)",
-  "x": "var(--color-ink-2)", "-": "var(--color-ink-3)",
+  "x": "var(--color-ink-2)", "-": "var(--color-ink-3)", "dz.": "var(--color-ink-2)",
 };
 
 const norm = (s: string) => s.toLocaleLowerCase("pl").replace(/ł/g, "l").normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -30,7 +31,7 @@ function MarkPill({ mark, quorum }: { mark?: ReportMark; quorum?: boolean }) {
   );
 }
 
-function StatTile({ label, value, color }: { label: string; value: number; color?: string }) {
+function StatTile({ label, value, color }: { label: string; value: number | string; color?: string }) {
   return (
     <div className="pt-result" style={{ minWidth: 88, flex: "1 1 0" }}>
       <div className="pt-result-value" style={{ fontSize: 28, color: color ?? "var(--color-ink)" }}>{value}</div>
@@ -82,6 +83,22 @@ export function VoteResultsBody({ data, headingLevel = 3 }: { data: ReportData; 
               <StatTile label="Wstrzymało się" value={total("abstain")} color="var(--color-abstain)" />
             </>
           )}
+        </div>
+      )}
+
+      {data.weights && (
+        <div data-weights>
+          <div className="pt-label mb-2">Głosy (suma wag)</div>
+          <div className="flex flex-wrap gap-2" style={{ textAlign: "center" }}>
+            <StatTile label="Za" value={fmtWeight(data.weights.yes)} color="var(--color-yes)" />
+            <StatTile label="Przeciw" value={fmtWeight(data.weights.no)} color="var(--color-no)" />
+            <StatTile label="Wstrzymujące się" value={fmtWeight(data.weights.abstain)} color="var(--color-abstain)" />
+          </div>
+          <dl className="pt-facts" style={{ marginTop: 8 }}>
+            <div><dt>Oddane głosy</dt><dd>{fmtWeight(data.weights.cast)}</dd></div>
+            <div><dt>Głosy obecnych</dt><dd>{fmtWeight(data.weights.present)}</dd></div>
+            {data.weights.split > 0 && <div><dt>Głosy podzielone (osoby)</dt><dd>{data.weights.split}</dd></div>}
+          </dl>
         </div>
       )}
 
@@ -159,8 +176,11 @@ export function VoteResultsBody({ data, headingLevel = 3 }: { data: ReportData; 
                   <tbody>
                     {ps.map((p, i) => (
                       <tr key={`${p.lastName}-${p.firstName}-${p.seq ?? i}`}>
-                        <td>{p.lastName} {p.firstName}</td>
-                        <td className="pt-r"><MarkPill mark={p.mark} quorum={data.isQuorum} /></td>
+                        <td>{p.lastName} {p.firstName}{p.weight != null && <span className="pt-muted num"> ({fmtWeight(p.weight)})</span>}</td>
+                        <td className="pt-r">
+                          <MarkPill mark={p.mark} quorum={data.isQuorum} />
+                          {p.split && <div className="pt-text-sm pt-muted num">za {fmtWeight(p.split.yes)}, przeciw {fmtWeight(p.split.no)}, wstrz. {fmtWeight(p.split.abstain)}</div>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -62,13 +62,14 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
 | `elections` | moduł | Wybory wieloturowe | działa | włączony |
 | `voteBlocks` | moduł | Bloki głosowań | działa | włączony |
 | `circulation` | moduł | Głosowania obiegowe | planowany | - |
-| `weightedVotes` | moduł | Głosy ważone | planowany | - |
+| `weightedVotes` | moduł | Głosy ważone | działa | wyłączony |
 | `preVoteQuestions` | opcja (Obrady) | Pytania przed głosowaniem | działa | wyłączona |
 | `jointDiscussion` | opcja (Obrady) | Dyskusja łączna | działa | włączona |
 | `packageVotes` | opcja (Obrady) | Głosowania pakietowe | działa | włączona |
 | `polls` | opcja (Obrady) | Ankiety i własne odpowiedzi | działa | włączona |
 | `booth` | opcja (Obrady) | Tryb kotarkowy | działa | włączona |
 | `votePin` | opcja (Obrady) | PIN głosowania | działa | włączona |
+| `splitVoting` | opcja (Obrady) | Głosowanie odmienne z każdej akcji | działa | wyłączona |
 | `proxyCast` | opcja (Obrady) | Głos przez operatora w imieniu uczestnika | działa | włączona |
 | `roomPlan` | opcja (Ekran sali) | Plan sali z projektantem | działa | włączona |
 
@@ -172,6 +173,16 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
   - `packageVotes` (`type = PACKAGE`), `polls` (`pollMode`), `booth` (`boothMode`), `votePin` (`pinRequired`).
   - Serwer: `voteFeatureGate()` przy tworzeniu (pojedynczo i zbiorczo) i edycji; `voteFeatureError()` przy otwarciu (`src/lib/openVote.ts`).
   - Interfejs: pola w kreatorze głosowania są ukryte. Przy edycji istniejącego głosowania z daną cechą pole zostaje widoczne.
+- **`weightedVotes`** (rozdz. 24: wagi głosów) - `src/lib/weightedVotes.ts`
+  - Model: `OrgUnitMember.voteWeight` i `MeetingParticipant.voteWeight` (domyślnie 1; waga miejsca, nie konta; przy dołączeniu organu do posiedzenia waga członkostwa trafia do uczestnika z wagą 1, przy kilku organach - największa); `Vote.weighted`, `quorumByWeight`, `majorityByWeight` (domyślnie od sum wag), `resultWeights` (sumy z zamknięcia), `secretYesW` / `secretNoW` / `secretAbstainW`; `VoteRoster.weight` (migawka otwarcia); `Ballot.weight`.
+  - Głosowanie ważone włącza się świadomie dla danego głosowania, tylko za/przeciw/wstrzymuję się (jawne i tajne). Zastępca i upoważniony głosują wagą miejsca. Zmiana wagi w trakcie nie zmienia otwartego głosowania; wynik historyczny zachowuje wagi z migawki.
+  - Kworum przy otwarciu i przy zamknięciu oraz większość: osobno od sumy wag albo liczby osób (`openParams.weights`: skład, obecni, uprawnieni). Korekta większości przelicza się z `resultWeights`.
+  - Wyniki: panel operatora (sumy wag, podstawy, próg), karta uczestnika („Liczba Twoich głosów”), ekran sali (sumy wag zamiast osób), ekran przewodniczącego, raport jednostkowy i raport z głosowań (PDF i DOCX: drugi wiersz sum, waga przy nazwisku, blok „Głosy (suma wag)”), protokół, CSV. Raporty rozróżniają liczbę osób i sumę wag.
+  - Interfejs: pole „Waga” w uczestnikach posiedzenia i „Waga głosu” w składzie organu, przełącznik i podstawy w kreatorze głosowania - tylko przy włączonym module. Bez modułu wszystkie głosowania liczą osoby.
+- **`splitVoting`** (art. 411³ KSH: głosowanie odmienne z każdej akcji; wymaga `weightedVotes`)
+  - `Vote.splitVoting`; `Ballot.splitYes` / `splitNo` / `splitAbstain` (jawne; `choice = null`); tajne - tylko liczniki `secret*W`, karta bez treści.
+  - Uczestnik dzieli swoją wagę na za, przeciw i wstrzymuję się (liczby całkowite, łącznie od 1 do wagi; głosy nierozdzielone nie są oddane). Podział całości na jedną odpowiedź zapisuje się jako zwykły głos. Pole podziału widzi tylko osoba z wagą większą niż 1.
+  - Głos podzielony liczy się do udziału (głosowało), nie do liczby osób za, przeciw i wstrzymujących się; w sumach wag - częściami. Większość zawsze od sumy wag. W wykazach imiennych znacznik „dz.” z rozkładem (jawne).
 - **`proxyCast`**
   - Serwer: `onBehalfUserId` w `/api/votes/[id]/cast`. Cofnięcie głosu (`reset`) zostaje dostępne.
   - Interfejs: panel głosu w imieniu uczestnika.
@@ -310,10 +321,7 @@ Pojedynczy plik uruchamiaj z `--no-deps`. Testy, które zmieniają ustawienia ca
   - Głosowanie z przedziałem czasu poza obradami na żywo.
   - Docelowo osobny rodzaj procedury w kreatorze głosowania i lista u uczestnika.
   - Zadanie cykliczne zamykające po terminie, wstrzymywane przy wyłączonym module.
-- **`weightedVotes` - Głosy ważone**
-  - Waga uczestnika w składzie organu.
-  - Obliczenia większości i kworum z wagami (`src/lib/quorum.ts`, obliczenia wyniku) oraz kolumna wagi w raportach.
-  - Bez modułu wszystkie wagi wynoszą 1.
+- **`weightedVotes`** - przeniesione do działających (sekcja 2), z opcją `splitVoting`.
 - **`preVoteQuestions`** - przeniesione do działających (sekcja 2).
 
 ## 7. Uzasadnienia

@@ -1,3 +1,4 @@
+import { readResultWeights } from "@/lib/weightedVotes";
 import { auth } from "@/lib/auth";
 import { currentSeats } from "@/lib/seatsServer";
 import { countsForSeat } from "@/lib/seats";
@@ -316,6 +317,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
           resultCastCount: lastClosedVote.resultCastCount ?? 0,
           resultPassed: lastClosedVote.resultPassed,
           resultQuorumMet: lastClosedVote.resultQuorumMet,
+          // Rozdz. 24: sumy wag głosowania ważonego.
+          weights: lastClosedVote.weighted && lastClosedVote.type === "STANDARD" ? readResultWeights(lastClosedVote.resultWeights) : null,
           resumptionOf: resumptionOf(lastClosedVote),
           closedAt: lastClosedVote.closedAt?.toISOString() ?? null,
           options: lastClosedVote.options.map((o) => ({

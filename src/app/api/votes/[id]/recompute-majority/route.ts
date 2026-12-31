@@ -8,6 +8,8 @@ import { NextResponse } from "next/server";
 import { evaluateMajority } from "@/lib/majority";
 import { voteBases } from "@/lib/voteBases";
 import { z } from "zod";
+import { readResultWeights } from "@/lib/weightedVotes";
+import type { Prisma } from "@prisma/client";
 
 const schema = z.object({
   majorityKind: z.enum(["SIMPLE", "ABSOLUTE", "QUALIFIED_TWO_THIRDS", "QUALIFIED_THREE_FIFTHS"]),
@@ -44,9 +46,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const no = vote.resultNo ?? 0;
   const abstain = vote.resultAbstain ?? 0;
 
-  const m = evaluateMajority(majorityKind, majorityBase, {
-    yes, no, abstain, presentCount: bases.present, eligibleCount: bases.fullBody,
-  });
+  // Rozdz. 24: głosowanie ważone z większością od wag - przeliczenie z zachowanych sum wag.
+  const rw = vote.weighted ? readResultWeights(vote.resultWeights) : null;
+  const byWeight = !!rw && rw.majorityByWeight;
+  const m = byWeight
+    ? evaluateMajority(majorityKind, majorityBase, { yes: rw.yes, no: rw.no, abstain: rw.abstain, presentCount: rw.fullBodyPresent, eligibleCount: rw.fullBody })
+    : evaluateMajority(majorityKind, majorityBase, { yes, no, abstain, presentCount: bases.present, eligibleCount: bases.fullBody });
+  const rwNext = rw ? { ...rw, threshold: majorityKind === "SIMPLE" ? null : byWeight ? m.threshold : evaluateMajority(majorityKind, majorityBase, { yes, no, abstain, presentCount: bases.present, eligibleCount: bases.fullBody }).threshold } : null;
 
   // Kworum oceniane osobno: bez kworum korekta większości zmienia tylko wynik arytmetyczny.
   const passed = vote.resultQuorumMet === false ? null : m.passed;
@@ -55,7 +61,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   await prisma.$transaction(async (tx) => {
     await tx.vote.update({
       where: { id },
-      data: { majorityKind, majorityBase, resultArithmetic: m.passed, resultPassed: passed },
+      data: { majorityKind, majorityBase, resultArithmetic: m.passed, resultPassed: passed, ...(rwNext ? { resultWeights: rwNext as unknown as Prisma.InputJsonValue } : {}) },
     });
     await tx.voteCorrection.create({ data: {
       voteId: id, kind: "MAJORITY", userId: session.user.id, userName: actor ? `${actor.firstName} ${actor.lastName}`.trim() : null,

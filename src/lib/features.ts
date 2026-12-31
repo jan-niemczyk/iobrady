@@ -25,6 +25,8 @@ const ACTIVE_USE: Partial<Record<FeatureKey, (db: Db) => Promise<number>>> = {
   votePin: (db) => db.vote.count({ where: { status: "OPEN", pinRequired: true } }),
   packageVotes: (db) => db.vote.count({ where: { status: "OPEN", type: "PACKAGE" } }),
   polls: (db) => db.vote.count({ where: { status: "OPEN", pollMode: true } }),
+  weightedVotes: (db) => db.vote.count({ where: { status: "OPEN", weighted: true } }),
+  splitVoting: (db) => db.vote.count({ where: { status: "OPEN", splitVoting: true } }),
 };
 
 let cache: { at: number; map: FeatureMap; pending: FeatureKey[] } | null = null;

@@ -1,3 +1,4 @@
+import { myWeightCard } from "@/lib/weightedVotesServer";
 import { auth } from "@/lib/auth";
 import { decisionFor, optionDecisionFor } from "@/lib/resultAudience";
 import { prisma } from "@/lib/db";
@@ -68,6 +69,7 @@ export async function GET(req: Request) {
   let myChoice: "YES" | "NO" | "ABSTAIN" | null = null;
   let mySelectedOptionIds: string[] = [];
   let myPackageChoices: { optionId: string; choice: "YES" | "NO" | "ABSTAIN" }[] = [];
+  let ownBallot: { splitYes: number | null; splitNo: number | null; splitAbstain: number | null; choice: string | null } | null = null;
   let pinAuthorized = false;
   // Tryb kotarkowy: stan udziału radnego (bez treści głosu). Karta (activeVote) trafia do
   // telefonu wyłącznie, gdy operator udostępnił ją tej osobie, a głos nie został jeszcze przyjęty.
@@ -107,6 +109,7 @@ export async function GET(req: Request) {
       });
       if (ballot) {
         alreadyVoted = true;
+        ownBallot = ballot;
         myChoice = ballot.choice ?? null;
         mySelectedOptionIds = ballot.selections.map((s) => s.optionId);
         myPackageChoices = ballot.selections
@@ -291,6 +294,7 @@ export async function GET(req: Request) {
           myChoice,
           mySelectedOptionIds,
           myPackageChoices,
+          ...(await myWeightCard(open, session.user.id, ownBallot)),
           pinRequired: open.pinRequired,
           pinAuthorized,
           requireAllPositions: open.requireAllPositions,

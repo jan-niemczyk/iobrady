@@ -29,7 +29,7 @@ export async function loadMeetingParticipantsData(meetingId: string) {
   const seats = await currentSeats(meeting.participants);
   const f = await getFeatures();
   return {
-    features: { deputies: f.deputies, jointCommittees: f.jointCommittees },
+    features: { deputies: f.deputies, jointCommittees: f.jointCommittees, weightedVotes: f.weightedVotes },
     meetingId: meeting.id,
     meetingName: meeting.name,
     meetingNumber: meeting.number,
@@ -40,6 +40,7 @@ export async function loadMeetingParticipantsData(meetingId: string) {
       groupColor: p.user.group?.color ?? null,
       hasVotingRight: p.hasVotingRight,
       hasPriorityRight: p.hasPriorityRight,
+      voteWeight: p.voteWeight,
       priorityAgendaItemId: p.priorityAgendaItemId,
       priorityAgendaItemIds: (p as { priorityAgendaItemIds?: string[] }).priorityAgendaItemIds ?? [],
       excludedFromMeeting: p.excludedFromMeeting,

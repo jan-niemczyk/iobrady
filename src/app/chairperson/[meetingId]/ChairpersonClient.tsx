@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtWeight, type ResultWeights } from "@/lib/weightedVotes";
 import { ChairDesk } from "@/components/chair/ChairDesk";
 import { useEffect, useState } from "react";
 import { meetingNameWithDate } from "@/lib/meetingName";
@@ -39,7 +40,7 @@ interface ChairData {
     liveCastCount: number; liveOptions: { label: string; count: number }[];
     notVoted: { name: string; groupShort: string | null }[];
   } | null;
-  lastClosedVote: { id: string; number: number | null; title: string; type: string; visibility: string; resultYes: number; resultNo: number; resultAbstain: number; resultCastCount: number; resultPassed: boolean | null; resultQuorumMet?: boolean | null; resumptionOf?: number | null; closedAt: string | null; options: { label: string; count: number; positionNumber?: string | null; yes: number; no: number; abstain: number }[]; named: { yes: (string | null)[]; no: (string | null)[]; abstain: (string | null)[] } | null } | null;
+  lastClosedVote: { id: string; number: number | null; title: string; type: string; visibility: string; resultYes: number; resultNo: number; resultAbstain: number; resultCastCount: number; resultPassed: boolean | null; resultQuorumMet?: boolean | null; weights?: ResultWeights | null; resumptionOf?: number | null; closedAt: string | null; options: { label: string; count: number; positionNumber?: string | null; yes: number; no: number; abstain: number }[]; named: { yes: (string | null)[]; no: (string | null)[]; abstain: (string | null)[] } | null } | null;
   messages: { id: string; content: string; publishedAt: string }[];
   block?: {
     title: string; state: string; remaining: number; total: number;
@@ -492,6 +493,14 @@ function IdleView({ data }: { data: ChairData }) {
             <span style={{ color: C.no, fontWeight: 600 }}>Przeciw {data.lastClosedVote.resultNo}</span>
             <span style={{ color: C.abstain, fontWeight: 600 }}>Wstrzym. {data.lastClosedVote.resultAbstain}</span>
           </div>
+          {data.lastClosedVote.weights && (
+            <div className="d-flex flex-wrap" data-weights style={{ columnGap: 16, rowGap: 2, marginTop: 4, fontSize: 15 }}>
+              <span style={{ color: C.yes, fontWeight: 600 }}>Głosy za {fmtWeight(data.lastClosedVote.weights.yes)}</span>
+              <span style={{ color: C.no, fontWeight: 600 }}>przeciw {fmtWeight(data.lastClosedVote.weights.no)}</span>
+              <span style={{ color: C.abstain, fontWeight: 600 }}>wstrzym. {fmtWeight(data.lastClosedVote.weights.abstain)}</span>
+              {data.lastClosedVote.weights.threshold != null && data.lastClosedVote.weights.majorityByWeight && <span style={{ color: C.ink3 }}>próg {fmtWeight(data.lastClosedVote.weights.threshold)}</span>}
+            </div>
+          )}
         </div>
       )}
     </>

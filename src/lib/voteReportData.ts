@@ -6,6 +6,7 @@ import { compareByName } from "@/lib/reportSort";
 import { comparePl } from "@/lib/sortPl";
 import { classifyVotePeople, type VotePerson } from "@/lib/votePeople";
 import { majorityThreshold, voteBases } from "@/lib/voteBases";
+import { fmtWeight, isSplitBallot, readResultWeights } from "@/lib/weightedVotes";
 
 export type { ReportData, ReportGroup, ReportPerson, ReportMark } from "@/lib/reportTypes";
 
@@ -85,6 +86,9 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
       .map((x, i) => [x.k, i + 1]),
   );
   const totalAbsent = persons.filter((p) => p.category === "ABSENT").length;
+  // Rozdz. 24: waga osoby z migawki otwarcia (tylko głosowanie ważone).
+  const weighted = vote.weighted && vote.type === "STANDARD";
+  const weightByUser = new Map(vote.roster.filter((r) => r.userId).map((r) => [r.userId as string, r.weight]));
 
   const NO = "__noGroup";
   const groupMap = new Map<string, { shortName: string; members: { p: VotePerson; key: string }[] }>();
@@ -105,6 +109,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
       const present = vp.category === "VOTED" || vp.category === "NOT_VOTED";
       const ballot = vp.userId ? ballotByUser.get(vp.userId) : undefined;
       const person: ReportPerson = { lastName: vp.lastName, firstName: vp.firstName, present, seq: seqByKey.get(key) };
+      if (weighted && vp.userId) person.weight = weightByUser.get(vp.userId) ?? 1;
 
       // Wykluczony z posiedzenia albo wyłączony z tego głosowania - poza liczeniem; znacznik „wykl.".
       if (vp.category === "EXCLUDED_MEETING" || vp.category === "EXCLUDED_VOTE") {
@@ -141,7 +146,11 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
         if (!ballot) { person.mark = "ng."; notVoted++; }
         else { person.perCandidate = vote.options.map((o) => ballot.selections.some((s) => s.optionId === o.id) ? (isPoll ? "x" : "za") : (isPoll ? "-" : "pr.")); participated++; }
       } else {
-        if (!ballot || !ballot.choice) { person.mark = "ng."; notVoted++; }
+        if (ballot && weighted && isSplitBallot(ballot)) {
+          // Głos podzielony (art. 411³ KSH): osoba głosowała, część wagi na każdą odpowiedź.
+          person.mark = "dz."; person.split = { yes: ballot.splitYes ?? 0, no: ballot.splitNo ?? 0, abstain: ballot.splitAbstain ?? 0 }; participated++;
+        }
+        else if (!ballot || !ballot.choice) { person.mark = "ng."; notVoted++; }
         else if (ballot.choice === "YES") { person.mark = "za"; yes++; participated++; }
         else if (ballot.choice === "NO") { person.mark = "pr."; no++; participated++; }
         else { person.mark = "ws."; abstain++; participated++; }
@@ -181,9 +190,9 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
       people = [...voters, ...absentees, ...excluded];
     } else {
       // Zwykłe/kworum: najpierw wg oddanego głosu (za, pr., ws., ng.), potem alfabetycznie.
-      const markRank: Record<string, number> = { "za": 1, "ob.": 1, "pr.": 2, "ws.": 3, "ng.": 4, "nb.": 5 };
+      const markRank: Record<string, number> = { "za": 1, "ob.": 1, "pr.": 2, "ws.": 3, "dz.": 4, "ng.": 5, "nb.": 6 };
       voters.sort((a, b) => {
-        const ra = markRank[a.mark ?? "ng."] ?? 5, rb = markRank[b.mark ?? "ng."] ?? 5;
+        const ra = markRank[a.mark ?? "ng."] ?? 6, rb = markRank[b.mark ?? "ng."] ?? 6;
         if (ra !== rb) return ra - rb;
         return alpha(a, b);
       });
@@ -236,6 +245,8 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
   // Gdy kluby wyłączone - nie pokazujemy skrótu klubu przy wykluczonych.
   if (!groupsEnabled) for (const e of excludedList) e.groupShort = null;
   const majLabelText = absoluteMajority != null ? majShortLabel(vote.majorityKind) : undefined;
+  // Wynik ważony z chwili zamknięcia (tajny niezamknięty - bez rozkładu, SA-01).
+  const rw = weighted && vote.status === "CLOSED" && !secretTallyHidden(vote) ? readResultWeights(vote.resultWeights) : null;
 
   const summary = buildSummaryLine({
     isList, isQuorum,
@@ -245,6 +256,7 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
     yes: totals.yes, no: totals.no, abstain: totals.abstain,
     absoluteMajority, majorityLabel: majLabelText,
   });
+  if (rw && rw.majorityByWeight) summary.majority = rw.threshold != null ? `${majShortLabel(vote.majorityKind)} - ${fmtWeight(rw.threshold)} GŁOSÓW` : undefined;
 
   // Dokładny czas z sekundami zakończenia głosowania.
   const ts = vote.closedAt ?? vote.openedAt ?? new Date();
@@ -318,6 +330,10 @@ export async function buildVoteReportData(voteId: string): Promise<ReportData | 
     candidatesSummary,
     groups: outGroups,
     groupsEnabled,
+    ...(rw ? {
+      weights: { yes: rw.yes, no: rw.no, abstain: rw.abstain, cast: rw.cast, present: rw.fullBodyPresent, fullBody: rw.fullBody, split: rw.split, threshold: rw.threshold, quorumByWeight: rw.quorumByWeight, majorityByWeight: rw.majorityByWeight },
+      weightParts: [`GŁOSY ZA - ${fmtWeight(rw.yes)}`, `PRZECIW - ${fmtWeight(rw.no)}`, `WSTRZYMUJĄCE SIĘ - ${fmtWeight(rw.abstain)}`, `ODDANE - ${fmtWeight(rw.cast)}`, `OBECNYCH - ${fmtWeight(rw.fullBodyPresent)}`],
+    } : {}),
   };
 }
 

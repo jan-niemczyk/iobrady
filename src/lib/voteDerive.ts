@@ -41,6 +41,8 @@ export async function deriveVote(sourceId: string, kind: DeriveKind, userId: str
   // Funkcje bez których głosowanie zmieniłoby sens - odmowa zamiast cichej zmiany.
   if (src.type === "PACKAGE" && off("packageVotes")) return { ok: false, status: 403, message: `Funkcja „${featureDef("packageVotes").name}” jest wyłączona.` };
   if (src.orgUnitIds.length > 0 && off("jointCommittees")) return { ok: false, status: 403, message: `Funkcja „${featureDef("jointCommittees").name}” jest wyłączona.` };
+  if ((src.weighted || src.splitVoting) && off("weightedVotes")) return { ok: false, status: 403, message: `Funkcja „${featureDef("weightedVotes").name}” jest wyłączona.` };
+  if (src.splitVoting && off("splitVoting")) return { ok: false, status: 403, message: `Funkcja „${featureDef("splitVoting").name}” jest wyłączona.` };
   if (src.pollMode && off("polls")) return { ok: false, status: 403, message: `Funkcja „${featureDef("polls").name}” jest wyłączona.` };
 
   // Organ: tylko grupy nadal przypisane do posiedzenia; jedna komisja zostaje jedną komisją.
@@ -119,6 +121,7 @@ export async function deriveVote(sourceId: string, kind: DeriveKind, userId: str
         minSelections: src.minSelections,
         maxSelections: src.maxSelections,
         pollMode: src.pollMode,
+        weighted: src.weighted, quorumByWeight: src.quorumByWeight, majorityByWeight: src.majorityByWeight, splitVoting: src.splitVoting,
         pinRequired,
         pinCode: null,
         requireAllPositions: src.requireAllPositions,

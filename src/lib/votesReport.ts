@@ -1,3 +1,4 @@
+import { fmtWeight } from "@/lib/weightedVotes";
 import { prisma } from "@/lib/db";
 import { buildVoteReportData, type ReportData, type ReportPerson } from "@/lib/voteReportData";
 import { formatPlDate } from "@/lib/meetingName";
@@ -85,7 +86,8 @@ export interface VotesReport {
 const TZ = "Europe/Warsaw";
 const hms = (d: Date | null) => (d ? d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: TZ }) : "-");
 const dmy = (d: Date | null) => (d ? d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: TZ }) : "-");
-const nm = (p: ReportPerson) => `${p.lastName} ${p.firstName}`;
+// Głosowanie ważone (rozdz. 24): przy nazwisku liczba głosów osoby.
+const nm = (p: ReportPerson) => `${p.lastName} ${p.firstName}${p.weight != null ? ` (${fmtWeight(p.weight)})` : ""}`;
 
 
 function peopleByMark(d: ReportData) {
@@ -257,6 +259,15 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
               g("Nieobecni", by("nb."))] });
       });
       if (full && excluded) sections[sections.length - 1]?.names.push(...extraNames());
+    }
+    // Rozdz. 24: wynik ważony - osobny blok sum wag; głosy podzielone imiennie (tylko jawne).
+    if (d.weights) {
+      const w = d.weights;
+      const splitNames = all.filter((p) => p.split).map((p) => `${nm(p)}: za ${fmtWeight(p.split!.yes)}, przeciw ${fmtWeight(p.split!.no)}, wstrz. ${fmtWeight(p.split!.abstain)}`).sort(comparePl);
+      sections.push({ heading: "Głosy (suma wag)",
+        left: [["Głosy w składzie", w.fullBody], ["Głosy obecnych", w.present], ...(w.majorityByWeight && w.threshold != null ? [["Próg większości", w.threshold] as [string, number]] : [])],
+        right: [["Za", w.yes], ["Przeciw", w.no], ["Wstrzymujące się", w.abstain], ["Oddane", w.cast]],
+        names: full && !secret && splitNames.length ? [g("Głosy podzielone", splitNames)] : [] });
     }
     const [dPart, tPart] = d.timestamp.split(", ");
     const contextLine = !v.agendaItemId && !v.contextLabel?.trim() ? "" : (d.contextLabel === v.title ? "" : d.contextLabel);

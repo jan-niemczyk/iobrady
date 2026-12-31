@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtWeight } from "@/lib/weightedVotes";
 import { RoomPlanView, planTiles, type PlanSeat, type PlanDesk } from "@/components/presentation/RoomPlanView";
 import { reloadOnNewVersion } from "@/components/presentation/ScreenGuard";
 import { fontStack } from "@/lib/presentationFonts";
@@ -1055,7 +1056,7 @@ function StatTile({ label, value, color, textValue, compact, stacked }: { label:
         fontSize: textValue ? (compact ? 28 : 34) : (compact ? 44 : 56), fontWeight: 600, fontVariantNumeric: "tabular-nums",
         color: color ?? C.ink, lineHeight: 1, letterSpacing: "-0.025em",
       }}>
-        {textValue ?? value}
+        {textValue ?? (value == null ? value : fmtWeight(value))}
       </span>
     </div>
   );

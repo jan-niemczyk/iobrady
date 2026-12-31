@@ -724,6 +724,8 @@ model MeetingParticipant {
   seatActiveUserId    String?
   /// Ograniczenia praw zastępcy lub upoważnionego: VOTE, DISCUSSION, MOTIONS, AMENDMENTS, MATERIALS.
   seatRestrictions    String[] @default([])
+  /// Rozdz. 24: waga głosu miejsca na tym posiedzeniu (zastępca i upoważniony głosują wagą miejsca).
+  voteWeight          Int      @default(1)
 
   attendance Attendance?
   units      MeetingParticipantUnit[]
@@ -1029,6 +1031,21 @@ model Vote {
   /// Automatyczne zamknięcie: chwila zamknięcia po spełnieniu warunku (null = brak odliczania).
   autoCloseAt           DateTime?
 
+  // ── WAGI GŁOSÓW (rozdz. 24, moduł „Głosy ważone”) ────────────────
+  /// Głosowanie ważone: włączane świadomie dla danego głosowania (tylko za/przeciw/wstrzymuję się).
+  weighted         Boolean @default(false)
+  /// Podstawa kworum i podstawa większości: suma wag (true) albo liczba osób (false).
+  quorumByWeight   Boolean @default(true)
+  majorityByWeight Boolean @default(true)
+  /// Głosowanie odmienne z każdej akcji (art. 411³ KSH): uczestnik dzieli swoją wagę między odpowiedzi.
+  splitVoting      Boolean @default(false)
+  /// Wynik ważony z chwili zamknięcia (sumy wag, podstawy, próg) - wynik historyczny zachowuje wagi.
+  resultWeights    Json?
+  /// Tajne ważone: anonimowe sumy wag (bez powiązania osoba - treść).
+  secretYesW       Float   @default(0)
+  secretNoW        Float   @default(0)
+  secretAbstainW   Float   @default(0)
+
   // ── GŁOSOWANIE TAJNE ──────────────────────────────────────────────
   // Dla tajnych NIE zapisujemy pojedynczych ballotów z wyborem.
   // Trzymamy wyłącznie zbiorcze liczniki (na żywo i po zamknięciu) ORAZ
@@ -1163,6 +1180,8 @@ model VoteRoster {
   /// Etap 3: rodzaj reprezentacji (MEMBER, DEPUTY, PROXY) i właściciel miejsca.
   seatKind         String?
   seatOwnerUserId  String?
+  /// Waga głosu z chwili otwarcia (moduł „Głosy ważone”; bez modułu 1).
+  weight           Int      @default(1)
   order            Int // kolejność (posortowana po polsku przy zapisie)
 
   @@index([voteId])
@@ -1215,6 +1234,12 @@ model Ballot {
   choice     VoteChoice?
   // wynik dla głosowania LIST:
   selections BallotSelection[]
+  /// Głosowanie ważone: waga z migawki otwarcia; przy podziale głosów (art. 411³ KSH) choice = null,
+  /// a część wagi oddana za, przeciw i wstrzymująca się (suma nie większa niż waga).
+  weight       Int?
+  splitYes     Int?
+  splitNo      Int?
+  splitAbstain Int?
 
   // SNAPSHOT personaliów w chwili oddania głosu (punkt 21).
   // Dzięki temu zmiana imienia/klubu w ustawieniach NIE zmienia historycznych raportów.
@@ -1569,6 +1594,8 @@ model OrgUnitMember {
   deputyForUserId    String?
   /// Reprezentowany podmiot miejsca (opcjonalny, np. gmina w związku).
   representedEntity  String?
+  /// Rozdz. 24: waga głosu członka w tym organie (moduł „Głosy ważone”; np. liczba akcji lub udziałów).
+  voteWeight         Int       @default(1)
   validFrom          DateTime?
   validTo            DateTime?
   createdAt          DateTime  @default(now())

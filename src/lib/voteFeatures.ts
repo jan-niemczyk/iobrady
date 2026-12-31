@@ -9,6 +9,8 @@ export interface VoteFeatureFields {
   pinRequired?: boolean | null;
   scopeMode?: string | null;
   orgUnitIds?: string[] | null;
+  weighted?: boolean | null;
+  splitVoting?: boolean | null;
 }
 
 export function voteFeatureKeys(v: VoteFeatureFields): FeatureKey[] {
@@ -18,6 +20,8 @@ export function voteFeatureKeys(v: VoteFeatureFields): FeatureKey[] {
   if (v.boothMode) k.push("booth");
   if (v.pinRequired) k.push("votePin");
   if ((v.scopeMode && v.scopeMode !== "ALL") || (v.orgUnitIds?.length ?? 0) > 0) k.push("jointCommittees");
+  if (v.weighted || v.splitVoting) k.push("weightedVotes");
+  if (v.splitVoting) k.push("splitVoting");
   return k;
 }
 

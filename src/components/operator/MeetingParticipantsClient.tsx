@@ -16,6 +16,7 @@ interface AssignedParticipant {
   priorityAgendaItemIds?: string[];
   deputyForUserId?: string | null; seatHandover?: boolean; seatRole?: "ACTING" | "REPLACED" | "IDLE" | null;
   proxySeatUserId?: string | null;
+  voteWeight?: number;
 }
 
 interface AvailableUser {
@@ -25,10 +26,10 @@ interface AvailableUser {
 
 export function MeetingParticipantsClient({
   meetingId, meetingName, meetingNumber, assigned: initialAssigned, available: initialAvailable, agenda = [], orgUnits = [], meetingStatus, embedded, onChanged,
-  features = { deputies: true, jointCommittees: true },
+  features = { deputies: true, jointCommittees: true, weightedVotes: false },
 }: {
   /** Moduły: zastępstwa (kolumna „Zastępuje”), wspólne posiedzenia (więcej niż jedna grupa). */
-  features?: { deputies: boolean; jointCommittees: boolean };
+  features?: { deputies: boolean; jointCommittees: boolean; weightedVotes?: boolean };
   meetingId: string;
   meetingName: string;
   meetingNumber: string;
@@ -111,6 +112,7 @@ export function MeetingParticipantsClient({
                     <th className="text-center" title="Prawo zgłoszenia się do dyskusji z priorytetem">Priorytet</th>
                     <th className="text-center" title="Dostęp do widoku 'wyświetlacz' (wąskie okno nakładane na stream/prezentację)">Wyświetlacz</th>
                     <th className="text-center" title="Wykluczony z posiedzenia - nie może się zapisywać do dyskusji ani głosować">Wykluczony</th>
+                    {features.weightedVotes && <th className="text-end" title="Liczba głosów miejsca w głosowaniu ważonym">Waga</th>}
                     {features.deputies && <th title="Zastępca miejsca członka: z miejsca głosuje jedna osoba">Zastępuje</th>}
                     <th><span className="visually-hidden">Akcje</span></th>
                   </tr>
@@ -201,6 +203,13 @@ export function MeetingParticipantsClient({
                           checked={p.excludedFromMeeting ?? false} onChange={(e) => patch(p, { excludedFromMeeting: e.target.checked })} />
                         </label>
                       </td>
+                      {features.weightedVotes && (
+                        <td className="text-end" style={{ width: 120 }}>
+                          {!p.isInvitedGuest && (
+                            <WeightInput key={p.voteWeight ?? 1} value={p.voteWeight ?? 1} label={`Waga głosu: ${p.name}`} onSave={(w) => patch(p, { voteWeight: w })} />
+                          )}
+                        </td>
+                      )}
                       {features.deputies && (
                         <td style={{ minWidth: 190 }}>
                           <SeatCell p={p} assigned={assigned} onPatch={(b) => patch(p, b)} />
@@ -223,14 +232,14 @@ export function MeetingParticipantsClient({
                       </td>
                     </tr>
                     {openSeat === p.userId && features.deputies && (
-                      <tr><td colSpan={9} className="bg-body-tertiary">
+                      <tr><td colSpan={9 + (features.weightedVotes ? 1 : 0)} className="bg-body-tertiary">
                         <SeatPanel meetingId={meetingId} memberUserId={p.userId} available={available} onChanged={refetch} />
                       </td></tr>
                     )}
                     </Fragment>
                   ))}
                   {assigned.length === 0 && (
-                    <tr><td colSpan={features.deputies ? 9 : 8} className="py-4 text-center text-body-secondary">Brak - dodaj uczestników z listy dostępnych.</td></tr>
+                    <tr><td colSpan={(features.deputies ? 9 : 8) + (features.weightedVotes ? 1 : 0)} className="py-4 text-center text-body-secondary">Brak - dodaj uczestników z listy dostępnych.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -460,5 +469,18 @@ function SeatCell({ p, assigned, onPatch }: { p: AssignedParticipant; assigned: 
         </label>
       )}
     </div>
+  );
+}
+
+/** Waga głosu (rozdz. 24): liczba całkowita od 1, zapis po opuszczeniu pola albo Enter. */
+export function WeightInput({ value, label, onSave }: { value: number; label: string; onSave: (w: number) => void }) {
+  const [v, setV] = useState(String(value));
+  const n = Number(v);
+  const valid = /^\d{1,10}$/.test(v) && n >= 1 && n <= 1_000_000_000;
+  const commit = () => { if (valid && n !== value) onSave(n); else if (!valid) setV(String(value)); };
+  return (
+    <input className={`form-control form-control-sm num text-end${valid ? "" : " is-invalid"}`} inputMode="numeric" aria-label={label}
+      value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, "").slice(0, 10))}
+      onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
   );
 }

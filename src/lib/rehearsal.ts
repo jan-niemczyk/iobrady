@@ -61,6 +61,7 @@ export async function createRehearsal(sourceId: string, userId: string): Promise
           pinRequired: v.pinRequired, requireAllPositions: v.requireAllPositions, firstVoteFinal: v.firstVoteFinal,
           boothMode: v.boothMode && v.visibility === "SECRET", exclusionsReduceBase: v.exclusionsReduceBase,
           pollMode: v.type === "LIST" && v.pollMode === true,
+          weighted: v.weighted, quorumByWeight: v.quorumByWeight, majorityByWeight: v.majorityByWeight, splitVoting: v.splitVoting,
           orgUnitIds, scopeJoint: v.scopeJoint && orgUnitIds.length > 1, status: "READY",
           options: { create: v.options.map((o, k) => ({ order: k, label: o.label, positionNumber: o.positionNumber, description: o.description })) },
         },

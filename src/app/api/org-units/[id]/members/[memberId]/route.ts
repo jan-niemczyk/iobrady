@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { weightSchema } from "@/lib/weightedVotes";
 import { validationError } from "@/lib/http";
 import { audit } from "@/lib/audit";
 
@@ -16,6 +17,8 @@ const schema = z.object({
   deputyForUserId: z.string().max(64).nullable().optional(),
   /** Reprezentowany podmiot miejsca (opcjonalny). */
   representedEntity: z.string().trim().max(200).nullable().optional(),
+  /** Rozdz. 24: waga głosu członka (moduł „Głosy ważone”). */
+  voteWeight: weightSchema.optional(),
 });
 
 async function load(id: string, memberId: string) {
@@ -36,6 +39,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; m
   const validFrom = d.validFrom === undefined ? m.validFrom : d.validFrom ? new Date(d.validFrom) : null;
   const validTo = d.validTo === undefined ? m.validTo : d.validTo ? new Date(d.validTo) : null;
   if (validFrom && validTo && validTo < validFrom) return new NextResponse("Data końca członkostwa jest wcześniejsza niż początku.", { status: 400 });
+  if (d.voteWeight !== undefined && d.voteWeight !== m.voteWeight && !(await isEnabled("weightedVotes"))) return NextResponse.json({ error: "Funkcja „Głosy ważone” jest wyłączona." }, { status: 403 });
   if (d.deputyForUserId && !(await isEnabled("deputies"))) return NextResponse.json({ error: "Funkcja „Zastępstwa i upoważnienia” jest wyłączona." }, { status: 403 });
   if (d.deputyForUserId && !(await prisma.orgUnit.findUnique({ where: { id }, select: { allowDeputies: true } }))?.allowDeputies)
     return NextResponse.json({ error: "Ten organ nie dopuszcza stałych zastępców." }, { status: 409 });
@@ -59,6 +63,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string; m
         ...(d.defaultVotingRight !== undefined ? { defaultVotingRight: d.defaultVotingRight } : {}),
         ...(d.deputyForUserId !== undefined ? { deputyForUserId: d.deputyForUserId } : {}),
         ...(d.representedEntity !== undefined ? { representedEntity: d.representedEntity || null } : {}),
+        ...(d.voteWeight !== undefined ? { voteWeight: d.voteWeight } : {}),
         validFrom, validTo,
       },
     });

@@ -16,7 +16,7 @@ Wszystkie wydruki PDF i DOCX powstają na serwerze (czcionka z ustawień, uprawn
 przeglądarka tylko pobiera gotowy plik.
 Do podjęcia po zakończeniu serii briefów „Etap 1/8 ... 8/8” (briefy rozstrzygają kolizje w swoim zakresie):
 - etap 5 planu: rozdz. 23 (dostępność i wygoda pracy),
-- etap 6 planu: rozdz. 14 (opcjonalne zgłaszanie projektów), rozdz. 22 (nagrania i odnośniki), rozdz. 24 (głosowania obiegowe, wagi głosów),
+- etap 6 planu: rozdz. 14 (opcjonalne zgłaszanie projektów), rozdz. 22 (nagrania i odnośniki), rozdz. 24 (głosowania obiegowe; wagi głosów zrealizowane - moduł `weightedVotes` z opcją `splitVoting`),
 - rozdz. 24A (posiedzenie jednorazowe - osobna instancja wydarzeniowa).
 Przed podjęciem sprawdź, co z tych rozdziałów zrealizowały już etapy 1-8 (zob. docs/MODULY.md).
 

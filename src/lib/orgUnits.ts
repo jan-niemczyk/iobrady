@@ -71,6 +71,16 @@ export async function applyOrgUnitsToMeeting(tx: Tx, meetingId: string, orgUnitI
     if (!m.representedEntity || !inMeeting.has(m.userId) || !memberActiveAt(m, at)) continue;
     await tx.meetingParticipant.updateMany({ where: { meetingId, userId: m.userId, representedEntity: null }, data: { representedEntity: m.representedEntity } });
   }
+  // Rozdz. 24: waga głosu z członkostwa (największa przy kilku grupach); waga ustalona w posiedzeniu
+  // (inna niż domyślna 1) zostaje bez zmian.
+  const weights = new Map<string, number>();
+  for (const u of units) for (const m of u.members) {
+    if (m.voteWeight === 1 || !inMeeting.has(m.userId) || !memberActiveAt(m, at)) continue;
+    weights.set(m.userId, Math.max(weights.get(m.userId) ?? 1, m.voteWeight));
+  }
+  for (const [userId, voteWeight] of weights) {
+    await tx.meetingParticipant.updateMany({ where: { meetingId, userId, voteWeight: 1 }, data: { voteWeight } });
+  }
   // Przynależność i prawo głosu w każdej grupie (także osób, które już były w posiedzeniu).
   await syncParticipantUnits(tx, meetingId, units.map((u) => u.id));
   return { added: toAdd.length, skipped: voting.size - toAdd.length, linked };

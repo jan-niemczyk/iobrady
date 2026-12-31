@@ -11,6 +11,7 @@ import { HttpError, lockVoteRow } from "@/lib/booth";
 import { z } from "zod";
 import { validationError } from "@/lib/http";
 import { baseOf, conflictResponse } from "@/lib/editVersion";
+import { resolveWeightConfig, weightConfigSchema } from "@/lib/weightedVotes";
 
 const patchSchema = z.object({
   title: z.string().min(1).max(5000).optional(),
@@ -33,6 +34,7 @@ const patchSchema = z.object({
   boothMode: z.boolean().optional(),
   pollMode: z.boolean().optional(),
   options: z.array(z.object({ label: z.string().min(1).max(2000), description: z.string().max(1000).nullable().optional(), positionNumber: z.string().max(20).nullable().optional() })).max(1000).optional(),
+  ...weightConfigSchema,
 });
 
 /**
@@ -57,7 +59,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const base = baseOf(body);
   if (base && vote.updatedAt.getTime() !== base.getTime()) return conflictResponse();
   const d = parsed.data;
-  const fg = await voteFeatureGate(d); if (fg) return fg;
+  const wantsWeights = d.weighted !== undefined || d.quorumByWeight !== undefined || d.majorityByWeight !== undefined || d.splitVoting !== undefined;
+  const wc = resolveWeightConfig(d.type ?? vote.type, vote, d);
+  if (!wc.ok) return new NextResponse(wc.error, { status: 400 });
+  const fg = await voteFeatureGate({ ...d, ...(wantsWeights ? wc.data : {}) }); if (fg) return fg;
   const data: Record<string, unknown> = {};
   if (d.title !== undefined) data.title = d.title;
   if (d.description !== undefined) data.description = d.description;
@@ -76,7 +81,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   // Pola strukturalne wolno zmieniać tylko przed otwarciem głosowania.
-  const structuralKeys = ["type", "visibility", "majorityKind", "majorityBase", "minSelections", "maxSelections", "requireAllPositions", "pinRequired", "pinCode", "options", "boothMode", "pollMode"] as const;
+  const structuralKeys = ["type", "visibility", "majorityKind", "majorityBase", "minSelections", "maxSelections", "requireAllPositions", "pinRequired", "pinCode", "options", "boothMode", "pollMode", "weighted", "quorumByWeight", "majorityByWeight", "splitVoting"] as const;
   const wantsStructural = structuralKeys.some((k) => d[k] !== undefined);
   if (wantsStructural) {
     if (vote.status !== "READY") {
@@ -84,6 +89,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
     if (d.type !== undefined) data.type = d.type;
     if (d.visibility !== undefined) data.visibility = d.visibility;
+    // Wagi: zmiana typu na inny niż za/przeciw/wstrzymuję się wyłącza głosowanie ważone.
+    if (wantsWeights || d.type !== undefined) Object.assign(data, wc.data);
     if (d.majorityKind !== undefined) data.majorityKind = d.majorityKind;
     if (d.majorityBase !== undefined) data.majorityBase = d.majorityBase;
     if (d.minSelections !== undefined) data.minSelections = d.minSelections;

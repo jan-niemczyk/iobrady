@@ -1,3 +1,4 @@
+import { readOpenWeights, readResultWeights } from "@/lib/weightedVotes";
 import { voteFigures } from "@/lib/voteFigures";
 import { irrelevanceView } from "@/lib/irrelevance";
 import { resumptionState } from "@/lib/resumption";
@@ -194,10 +195,19 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       eligibleUserIds: (v.orgUnitIds.length > 0 || v.rosterBound) && v.status !== "READY" && v.status !== "DRAFT" ? v.roster.map((r) => r.userId).filter((x): x is string => !!x) : null,
       // Kworum głosowania z migawki (skład właściwego organu), dla trwających i zakończonych.
       voteQuorum: v.resultFullBodyCount != null || v.resultEligibleCount != null ? (() => {
+        // Rozdz. 24: kworum głosowania ważonego od sumy wag (gdy tak ustawiono).
+        const ow = v.weighted && v.quorumByWeight ? readOpenWeights(v.openParams) : null;
+        if (ow) {
+          const full = v.exclusionsReduceBase ? ow.eligible : ow.fullBody, pres = v.exclusionsReduceBase ? ow.present : ow.fullBodyPresent;
+          const q = evaluateQuorum(meeting, full, pres);
+          return { required: q.requiredCount, present: pres, met: q.met, byWeight: true };
+        }
         const b = voteBases(v);
         const q = evaluateQuorum(meeting, b.fullBody, b.present);
         return { required: q.requiredCount, present: b.present, met: q.met };
       })() : null,
+      weighted: v.weighted, quorumByWeight: v.quorumByWeight, majorityByWeight: v.majorityByWeight, splitVoting: v.splitVoting,
+      resultWeights: v.status === "CLOSED" ? readResultWeights(v.resultWeights) : null,
       id: v.id, title: v.title, description: v.description, createdAt: v.createdAt.toISOString(),
       number: v.number, adHoc: v.adHoc, contextLabel: v.contextLabel, pinRequired: v.pinRequired, pinCode: v.pinCode, firstVoteFinal: v.firstVoteFinal, boothMode: v.boothMode,
       agendaItemId: v.agendaItemId,

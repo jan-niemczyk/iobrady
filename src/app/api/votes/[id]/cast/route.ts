@@ -9,6 +9,7 @@ import { Prisma, VoteChoice, VoteStatus, VoteType } from "@prisma/client";
 import { lockVoteForCast, lockVoteRow } from "@/lib/booth";
 import { safeErrorText } from "@/lib/logSafe";
 import { applyAttendance } from "@/lib/attendanceEvents";
+import { MAX_WEIGHT, splitError } from "@/lib/weightedVotes";
 
 // H-01: uprawnienia głosującego sprawdzane ponownie pod blokadą wiersza głosowania - odebranie prawa
 // głosu, wykluczenie albo zmiana obecności równolegle z oddaniem głosu rozstrzyga się w jednej kolejności.
@@ -30,6 +31,8 @@ async function recheckVoter(tx: Prisma.TransactionClient, meetingId: string, use
 const schema = z.object({
   // dla STANDARD:
   choice: z.nativeEnum(VoteChoice).optional(),
+  // STANDARD ważone z podziałem (art. 411³ KSH): część wagi za, przeciw i wstrzymująca się.
+  split: z.object({ yes: z.number().int().min(0).max(MAX_WEIGHT), no: z.number().int().min(0).max(MAX_WEIGHT), abstain: z.number().int().min(0).max(MAX_WEIGHT) }).optional(),
   // dla LIST:
   selectedOptionIds: z.array(z.string().max(64)).max(200).optional(),
   // dla PACKAGE: głos na każdą pozycję { optionId, choice }
@@ -216,9 +219,28 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     // dla kworum zawsze zapisujemy YES (obecny)
     parsed.data.choice = "YES";
   } else {
-    // STANDARD: wymagamy wyboru, chyba że to „Obecny” w tajnym (invalid)
-    if (!parsed.data.choice && !(vote.visibility === "SECRET" && parsed.data.invalid))
+    // STANDARD: wymagamy wyboru, chyba że to „Obecny” w tajnym (invalid) albo podział głosów
+    if (!parsed.data.choice && !parsed.data.split && !(vote.visibility === "SECRET" && parsed.data.invalid))
       return new NextResponse("Brak wyboru (za / przeciw / wstrzymuję się)", { status: 400 });
+  }
+
+  // Rozdz. 24: waga z migawki otwarcia (zastępca i upoważniony - waga miejsca). Podział głosów
+  // tylko w głosowaniu, które na niego pozwala; cała waga na jedną odpowiedź = zwykły głos.
+  const weighted = vote.weighted && vote.type === VoteType.STANDARD;
+  let weight = 1;
+  let split: { yes: number; no: number; abstain: number } | null = null;
+  if (weighted) {
+    const row = await prisma.voteRoster.findFirst({ where: { voteId, userId: targetUserId, hasVotingRight: true }, select: { weight: true } });
+    weight = Math.max(1, row?.weight ?? 1);
+  }
+  if (parsed.data.split && !parsed.data.invalid) {
+    if (!weighted || !vote.splitVoting) return new NextResponse("W tym głosowaniu nie można dzielić głosów.", { status: 400 });
+    const err = splitError(weight, parsed.data.split);
+    if (err) return new NextResponse(err, { status: 400 });
+    const sp = parsed.data.split;
+    const whole = sp.yes === weight ? "YES" : sp.no === weight ? "NO" : sp.abstain === weight ? "ABSTAIN" : null;
+    if (whole) parsed.data.choice = whole;
+    else { split = sp; parsed.data.choice = undefined; }
   }
 
   // "Pierwszy głos ostateczny" - gdy włączone (osobno jawne/tajne), po oddaniu głosu
@@ -291,8 +313,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
               data: { secretCount: { increment: 1 } },
             });
           }
+        } else if (split) {
+          // Tajne ważone z podziałem: wyłącznie anonimowe sumy wag (liczba osób z markerów).
+          await tx.vote.update({ where: { id: voteId }, data: { secretYesW: { increment: split.yes }, secretNoW: { increment: split.no }, secretAbstainW: { increment: split.abstain } } });
         } else {
-          // Tajne STANDARD: jeden z liczników zbiorczych.
+          // Tajne STANDARD: jeden z liczników zbiorczych (ważone - także suma wag).
           const field =
             parsed.data.invalid ? "secretInvalid"
             : parsed.data.choice === "YES" ? "secretYes"
@@ -302,7 +327,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           if (!field) throw new Error("NO_CHOICE");
           await tx.vote.update({
             where: { id: voteId },
-            data: { [field]: { increment: 1 } },
+            data: { [field]: { increment: 1 }, ...(weighted && field !== "secretInvalid" ? { [`${field}W`]: { increment: weight } } : {}) },
           });
         }
         // Tryb kotarkowy: zwolnienie kabiny w tej samej transakcji co przyjęcie głosu.
@@ -377,6 +402,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       lastRequestId: parsed.data.requestId ?? null,
       // Korekta operatora: chwila serwera (późniejsze ponowienie starszego żądania jej nie cofnie).
       lastClientAt: new Date(ownRequest && parsed.data.clientAt ? Math.min(parsed.data.clientAt, Date.now() + 60_000) : Date.now()),
+      // Głosowanie ważone: waga z migawki i ewentualny podział (choice = null).
+      weight: weighted ? weight : null,
+      splitYes: split ? split.yes : null,
+      splitNo: split ? split.no : null,
+      splitAbstain: split ? split.abstain : null,
     };
 
     if (existing) {
@@ -385,7 +415,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       await tx.ballot.update({
         where: { id: existing.id },
         data: {
-          choice: (vote.type === VoteType.LIST || vote.type === VoteType.PACKAGE) ? null : parsed.data.choice,
+          choice: (vote.type === VoteType.LIST || vote.type === VoteType.PACKAGE || split) ? null : parsed.data.choice,
           updatedAt: new Date(),
           ...snapshot,
           selections: vote.type === VoteType.LIST
@@ -400,7 +430,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         data: {
           voteId,
           userId: targetUserId,
-          choice: (vote.type === VoteType.LIST || vote.type === VoteType.PACKAGE) ? null : parsed.data.choice,
+          choice: (vote.type === VoteType.LIST || vote.type === VoteType.PACKAGE || split) ? null : parsed.data.choice,
           ...snapshot,
           selections: vote.type === VoteType.LIST
             ? { create: (parsed.data.selectedOptionIds ?? []).map((optionId) => ({ optionId })) }

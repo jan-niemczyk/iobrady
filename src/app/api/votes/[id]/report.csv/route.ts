@@ -1,3 +1,4 @@
+import { isSplitBallot, readResultWeights } from "@/lib/weightedVotes";
 import { seatLabel } from "@/lib/seats";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -79,6 +80,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     } else {
       rows.push(["Za", "Przeciw", "Wstrzymało się", "Oddanych", "Uprawnieni", "Obecni"]);
       rows.push([vote.resultYes ?? 0, vote.resultNo ?? 0, vote.resultAbstain ?? 0, vote.resultCastCount ?? 0, vote.resultEligibleCount ?? 0, vote.resultPresentCount ?? 0]);
+      const rw = vote.weighted && vote.status === "CLOSED" ? readResultWeights(vote.resultWeights) : null;
+      if (rw) {
+        rows.push(["Za (wagi)", "Przeciw (wagi)", "Wstrzymało się (wagi)", "Oddane (wagi)", "Obecnych (wagi)"]);
+        rows.push([rw.yes, rw.no, rw.abstain, rw.cast, rw.fullBodyPresent]);
+      }
     }
     return csvResponse(`posiedzenie_${vote.meeting.number.replace(/[/\\]/g,"-")}_glosowanie_${vote.number ?? vote.id.slice(-6)}_tajne.csv`, toCsv(rows));
   }
@@ -149,12 +155,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
         wasPresent(p) ? "ob." : "nb."]);
     });
   } else {
-    // STANDARD
-    rows.push(["Lp.", "Nazwisko", "Imię", "Klub", "Głos"]);
+    // STANDARD; głosowanie ważone (rozdz. 24): waga z migawki i głos podzielony (art. 411³ KSH).
+    const weighted = vote.weighted;
+    rows.push(["Lp.", "Nazwisko", "Imię", "Klub", "Głos", ...(weighted ? ["Waga", "Za (wagi)", "Przeciw (wagi)", "Wstrzymało się (wagi)"] : [])]);
     voters.forEach((p, i) => {
       const ballot = ballotByUser.get(p.userId);
-      const choice = ballot?.choice ? CHOICE_LABEL[ballot.choice] : noVoteStatus(p);
-      rows.push([i + 1, p.user.lastName, firstOf(p), clubOf(p), choice]);
+      const split = weighted && ballot && isSplitBallot(ballot);
+      const choice = split ? "dz." : ballot?.choice ? CHOICE_LABEL[ballot.choice] : noVoteStatus(p);
+      const w = rosterRow.get(p.userId)?.weight ?? 1;
+      const parts = !ballot ? ["", "", ""] : split ? [ballot.splitYes ?? 0, ballot.splitNo ?? 0, ballot.splitAbstain ?? 0]
+        : [ballot.choice === "YES" ? w : 0, ballot.choice === "NO" ? w : 0, ballot.choice === "ABSTAIN" ? w : 0];
+      rows.push([i + 1, p.user.lastName, firstOf(p), clubOf(p), choice, ...(weighted ? [w, ...parts] : [])]);
     });
   }
 
@@ -169,6 +180,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     rows.push(["Za", vote.resultYes ?? 0]);
     rows.push(["Przeciw", vote.resultNo ?? 0]);
     rows.push(["Wstrzymało się", vote.resultAbstain ?? 0]);
+    const rw = vote.weighted && vote.status === "CLOSED" ? readResultWeights(vote.resultWeights) : null;
+    if (rw) {
+      rows.push(["Głosy za (wagi)", rw.yes], ["Głosy przeciw (wagi)", rw.no], ["Głosy wstrzymujące się (wagi)", rw.abstain]);
+      rows.push(["Głosy oddane (wagi)", rw.cast], ["Głosy obecnych (wagi)", rw.fullBodyPresent], ["Głosy podzielone (osoby)", rw.split]);
+    }
   }
   if (isPackage) {
     rows.push([]);

@@ -15,6 +15,7 @@ export default async function OrgUnitsPage({ searchParams }: { searchParams: Pro
     <OrgUnitsManagerClient
       initialSelectedId={g ?? null}
       deputies={await isEnabled("deputies")}
+      weights={await isEnabled("weightedVotes")}
       users={users.map((u) => ({ id: u.id, name: `${u.lastName} ${u.firstName}`, email: u.email, club: u.group?.shortName ?? u.group?.name ?? null }))}
     />
   );

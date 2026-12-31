@@ -1,5 +1,6 @@
 "use client";
 
+import { WeightInput } from "@/components/operator/MeetingParticipantsClient";
 import { TermsCard } from "./TermsCard";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
@@ -18,7 +19,7 @@ interface UnitRow {
   parent: { id: string; name: string } | null; _count: { members: number; meetings: number };
 }
 interface Member {
-  id: string; userId: string; functionName: string | null; defaultVotingRight: boolean; deputyForUserId?: string | null;
+  id: string; userId: string; functionName: string | null; defaultVotingRight: boolean; deputyForUserId?: string | null; voteWeight?: number;
   validFrom: string | null; validTo: string | null;
   user: { id: string; firstName: string; lastName: string; email: string; active: boolean; group: { shortName: string | null; name: string } | null };
 }
@@ -37,7 +38,7 @@ const fmtDay = (s: string | null) => (s ? new Date(s).toLocaleDateString("pl-PL"
  * Grupy organizacyjne: trwałe organy, komisje i zespoły z własnym składem, funkcjami i okresami
  * członkostwa. Niezależne od klubów i kół (przynależność klubowa jest osobną funkcją).
  */
-export function OrgUnitsManagerClient({ users, initialSelectedId, deputies = true }: { users: UserOption[]; initialSelectedId: string | null; deputies?: boolean }) {
+export function OrgUnitsManagerClient({ users, initialSelectedId, deputies = true, weights = false }: { users: UserOption[]; initialSelectedId: string | null; deputies?: boolean; weights?: boolean }) {
   const [units, setUnits] = useState<UnitRow[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
@@ -142,7 +143,7 @@ export function OrgUnitsManagerClient({ users, initialSelectedId, deputies = tru
           {!detail ? (
             <div className="card"><div className="card-body text-body-secondary py-4 text-center">Nie wybrano grupy.</div></div>
           ) : (
-            <UnitEditor key={detail.id} unit={detail} units={units} users={users} pending={pending} call={call} deputies={deputies} />
+            <UnitEditor key={detail.id} unit={detail} units={units} users={users} pending={pending} call={call} deputies={deputies} weights={weights} />
           )}
         </div>
       </div>
@@ -150,8 +151,8 @@ export function OrgUnitsManagerClient({ users, initialSelectedId, deputies = tru
   );
 }
 
-function UnitEditor({ unit, units, users, pending, call, deputies }: {
-  deputies: boolean;
+function UnitEditor({ unit, units, users, pending, call, deputies, weights }: {
+  deputies: boolean; weights: boolean;
   unit: UnitDetail; units: UnitRow[]; users: UserOption[]; pending: boolean;
   call: (method: string, url: string, body?: unknown, okMsg?: string) => Promise<boolean>;
 }) {
@@ -263,6 +264,7 @@ function UnitEditor({ unit, units, users, pending, call, deputies }: {
                   <th>Osoba</th>
                   <th>Funkcja w grupie</th>
                   <th className="text-center">Domyślne prawo głosu</th>
+                  {weights && <th className="text-end">Waga głosu</th>}
                   <th>Członek od</th>
                   <th>Członek do</th>
                   {deputies && <th>Zastępuje</th>}
@@ -271,7 +273,7 @@ function UnitEditor({ unit, units, users, pending, call, deputies }: {
               </thead>
               <tbody>
                 {members.map((m) => (
-                  <MemberRow key={m.id} unitId={unit.id} m={m} members={members} ended={isEnded(m)} pending={pending} call={call} deputies={deputies} />
+                  <MemberRow key={m.id} unitId={unit.id} m={m} members={members} ended={isEnded(m)} pending={pending} call={call} deputies={deputies} weights={weights} />
                 ))}
               </tbody>
             </table>
@@ -386,8 +388,8 @@ function SeatRulesCard({ unit, pending, call }: { unit: UnitDetail; pending: boo
   );
 }
 
-function MemberRow({ unitId, m, members, ended, pending, call, deputies }: {
-  deputies: boolean;
+function MemberRow({ unitId, m, members, ended, pending, call, deputies, weights }: {
+  deputies: boolean; weights: boolean;
   unitId: string; m: Member; members: Member[]; ended: boolean; pending: boolean;
   call: (method: string, url: string, body?: unknown, okMsg?: string) => Promise<boolean>;
 }) {
@@ -407,6 +409,9 @@ function MemberRow({ unitId, m, members, ended, pending, call, deputies }: {
         <input className="form-check-input" type="checkbox" aria-label={`Domyślne prawo głosu: ${m.user.lastName} ${m.user.firstName}`} checked={m.defaultVotingRight}
           disabled={pending} onChange={(e) => call("PATCH", url, { defaultVotingRight: e.target.checked })} />
       </td>
+      {weights && <td className="text-end" style={{ width: 130 }}>
+        <WeightInput key={m.voteWeight ?? 1} value={m.voteWeight ?? 1} label={`Waga głosu: ${m.user.lastName} ${m.user.firstName}`} onSave={(w) => call("PATCH", url, { voteWeight: w })} />
+      </td>}
       <td>
         <input type="date" className="form-control form-control-sm" aria-label="Członek od" defaultValue={d10(m.validFrom)}
           onBlur={(e) => { if (e.target.value !== d10(m.validFrom)) call("PATCH", url, { validFrom: e.target.value || null }); }} />

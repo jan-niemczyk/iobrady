@@ -7,6 +7,7 @@ import type { ReportData, ReportGroup } from "@/lib/reportTypes";
 export type DocDef = Record<string, unknown>;
 import { withDateText } from "@/lib/meetingName";
 import { markAtPosition, sortForPosition } from "@/lib/reportSort";
+import { fmtWeight } from "@/lib/weightedVotes";
 import { BW_LINES, FS, chunk, groupHead, listNonVotingTables, listVoterTables } from "@/lib/listTablesPdf";
 
 // Wiersz podsumy głównej: pozycje rozdzielone większym odstępem (kolumny).
@@ -43,6 +44,8 @@ function reportContent(data: ReportData): Record<string, unknown>[] {
   if (!data.isPackage) {
     if (data.summaryParts && data.summaryParts.length) {
       c.push(summaryRow(data.summaryParts));
+      // Rozdz. 24: drugi wiersz - sumy wag (liczba głosów, nie osób).
+      if (data.weightParts) c.push(summaryRow(data.weightParts));
     } else {
       c.push({ text: data.summaryLine, fontSize: FS, bold: true, margin: [0, 2, 0, 2] });
     }
@@ -213,7 +216,7 @@ function reportContent(data: ReportData): Record<string, unknown>[] {
         const peopleHere = g.people;
         const cells = peopleHere.map((p) => ({
           columns: [
-            { text: `${p.lastName} ${p.firstName}`.toUpperCase(), fontSize: FS, width: "*" },
+            { text: `${p.lastName} ${p.firstName}`.toUpperCase() + (p.weight != null ? ` (${fmtWeight(p.weight)})` : ""), fontSize: FS, width: "*" },
             { text: secretList ? (p.mark === "wykl." ? "wykl." : p.present ? "ob." : "nb.") : (p.mark ?? ""), fontSize: FS, width: 26, alignment: "right" },
           ],
           columnGap: 6,
@@ -228,6 +231,14 @@ function reportContent(data: ReportData): Record<string, unknown>[] {
           columnGap: 28,
           margin: [0, 0, 0, 6],
         });
+        // Głosy podzielone (art. 411³ KSH): rozkład wagi każdej osoby ze znacznikiem „dz.”.
+        const splits = peopleHere.filter((p) => p.split);
+        if (splits.length > 0) {
+          blockParts.push({
+            stack: splits.map((p) => ({ text: `${p.lastName} ${p.firstName}`.toUpperCase() + ` - za ${fmtWeight(p.split!.yes)}, przeciw ${fmtWeight(p.split!.no)}, wstrz. ${fmtWeight(p.split!.abstain)}`, fontSize: FS })),
+            margin: [0, 0, 0, 6],
+          });
+        }
       }
 
       // Reguła łamania:

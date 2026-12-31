@@ -1,3 +1,5 @@
+import { fmtWeight, isSplitBallot, readResultWeights } from "@/lib/weightedVotes";
+import { secretTallyHidden } from "@/lib/secretTally";
 import { DECISION_LABEL, opinionView } from "@/lib/registers";
 import { sittingsOf } from "@/lib/sittings";
 import { prisma } from "@/lib/db";
@@ -74,10 +76,16 @@ export async function buildProtocolData(id: string) {
     const people = peopleOf(vote);
     const choiceByUser = new Map<string, string>();
     if (!secret) for (const b of vote.ballots) if (b.userId && b.choice) choiceByUser.set(b.userId, b.choice);
+    // Rozdz. 24: głosowanie ważone - waga przy nazwisku, głos podzielony (art. 411³ KSH) osobno.
+    const weighted = vote.weighted && vote.type === "STANDARD";
+    const weightByUser = new Map(vote.roster.filter((r) => r.userId).map((r) => [r.userId as string, r.weight]));
+    const splitByUser = new Map<string, string>();
+    if (!secret && weighted) for (const b of vote.ballots) if (b.userId && isSplitBallot(b)) splitByUser.set(b.userId, `za ${fmtWeight(b.splitYes ?? 0)}, przeciw ${fmtWeight(b.splitNo ?? 0)}, wstrz. ${fmtWeight(b.splitAbstain ?? 0)}`);
+    const podzielone: string[] = [];
     const za: string[] = [], przeciw: string[] = [], wstrzym: string[] = [];
     const brak: string[] = [], nieob: string[] = [], wylaczeni: string[] = [];
     for (const p of people) {
-      const name = fullName(p);
+      const name = fullName(p) + (weighted && p.userId ? ` (${fmtWeight(weightByUser.get(p.userId) ?? 1)})` : "");
       if (p.category === "EXCLUDED_VOTE") wylaczeni.push(name);
       else if (p.category === "ABSENT") nieob.push(name);
       else if (p.category === "NOT_VOTED") brak.push(name);
@@ -85,7 +93,9 @@ export async function buildProtocolData(id: string) {
         // Tajne oraz lista i pakiet (wybory na pozycjach, nie jeden wybór): tylko udział.
         if (secret || vote.type !== "STANDARD") continue;
         const c = p.userId ? choiceByUser.get(p.userId) : undefined;
-        if (c === "YES") za.push(name); else if (c === "NO") przeciw.push(name); else if (c === "ABSTAIN") wstrzym.push(name); else brak.push(name);
+        const sp = p.userId ? splitByUser.get(p.userId) : undefined;
+        if (sp) podzielone.push(`${name}: ${sp}`);
+        else if (c === "YES") za.push(name); else if (c === "NO") przeciw.push(name); else if (c === "ABSTAIN") wstrzym.push(name); else brak.push(name);
       }
     }
     // Tajne: kartę ma też osoba, która wybrała „Obecny” (obecna, nie głosuje), a kto to był - nie
@@ -101,9 +111,11 @@ export async function buildProtocolData(id: string) {
       nieob: nieob.length, wylaczeni: wylaczeni.length,
       glosowalo: glosowaloCount,
     };
+    const rw = weighted && !secretTallyHidden(vote) ? readResultWeights(vote.resultWeights) : null;
+    const weights = rw ? { yes: rw.yes, no: rw.no, abstain: rw.abstain, cast: rw.cast, present: rw.fullBodyPresent, threshold: rw.majorityByWeight ? rw.threshold : null } : null;
     return secret
-      ? { secret, counts, nieob: bn(nieob), wylaczeni: bn(wylaczeni) }
-      : { secret, counts, za: bn(za), przeciw: bn(przeciw), wstrzym: bn(wstrzym), brak: bn(brak), nieob: bn(nieob), wylaczeni: bn(wylaczeni) };
+      ? { secret, counts, weights, nieob: bn(nieob), wylaczeni: bn(wylaczeni) }
+      : { secret, counts, weights, za: bn(za), przeciw: bn(przeciw), wstrzym: bn(wstrzym), podzielone: bn(podzielone), brak: bn(brak), nieob: bn(nieob), wylaczeni: bn(wylaczeni) };
   }
 
   // Lista: liczba głosów na kandydaturę z wyniku zamknięcia. Jawna: dodatkowo kto wskazał kandydaturę.

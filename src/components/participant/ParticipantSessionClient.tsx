@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtWeight, splitError } from "@/lib/weightedVotes";
 import { ChairDesk } from "@/components/chair/ChairDesk";
 import { useEffect, useState, useTransition, createContext, useContext, useCallback, useRef } from "react";
 import { useHotkeys } from "@/lib/useHotkeys";
@@ -40,6 +41,11 @@ export interface ActiveVote {
   requireAllPositions?: boolean;
   /** Podwójne zatwierdzenie: po wyborze pytanie „czy na pewno”. */
   confirmCast?: boolean;
+  /** Rozdz. 24: głosowanie ważone, własna waga i podział głosów (art. 411³ KSH). */
+  weighted?: boolean;
+  splitVoting?: boolean;
+  myWeight?: number | null;
+  mySplit?: { yes: number; no: number; abstain: number } | null;
 }
 
 interface InitialState {
@@ -646,7 +652,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
   // potwierdzenia). Blokada ref chroni przed podwójnym wysłaniem (np. dwa szybkie skróty).
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
-  type CastPayload = { choice?: string; selectedOptionIds?: string[]; packageChoices?: { optionId: string; choice: VoteChoice }[]; invalid?: boolean };
+  type CastPayload = { choice?: string; selectedOptionIds?: string[]; packageChoices?: { optionId: string; choice: VoteChoice }[]; invalid?: boolean; split?: { yes: number; no: number; abstain: number } };
   // Podwójne zatwierdzenie (ustawienie instancji albo wybór radnego): wybór, potem „czy na pewno”.
   const confirming = useRef(false);
   async function cast(payload: CastPayload) {
@@ -658,6 +664,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
       let title = "Oddać głos?", message: string | undefined;
       if (payload.invalid) { title = "Obecny, bez oddania głosu?"; }
       else if (payload.choice) { title = `Oddać głos: ${label[payload.choice] ?? payload.choice}?`; }
+      else if (payload.split) { title = "Oddać głosy podzielone?"; message = splitText(payload.split); }
       else if (payload.selectedOptionIds) {
         const names = vote.options.filter((o) => payload.selectedOptionIds!.includes(o.id)).map((o) => o.label);
         message = names.length ? `Wskazano: ${names.join(", ")}` : "Bez wskazań.";
@@ -730,7 +737,7 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
   }
 
   // Kolorowy toast z konkretnym oddanym głosem (także lista/pakiet).
-  function showCastToast(payload: { choice?: string; selectedOptionIds?: string[]; packageChoices?: { optionId: string; choice: VoteChoice }[]; invalid?: boolean }) {
+  function showCastToast(payload: CastPayload) {
     // Tajne: NIE ujawniamy jak zagłosowano - wyłącznie neutralne potwierdzenie.
     if (vote.visibility === "SECRET") {
       pushToast({ title: "Głos zapisany", detail: vote.title, tone: "neutral" });
@@ -738,6 +745,10 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
     }
     if (vote.type === "QUORUM") {
       pushToast({ title: "Potwierdzono obecność", tone: "yes" });
+      return;
+    }
+    if (vote.type === "STANDARD" && payload.split) {
+      pushToast({ title: "Głosy zapisane", detail: splitText(payload.split), tone: "accent" });
       return;
     }
     if (vote.type === "STANDARD" && payload.choice) {
@@ -818,14 +829,22 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
               pending={pending}
             />
           ) : !isList ? (
-            <StandardBallot
-              myChoice={vote.myChoice}
-              secret={vote.visibility === "SECRET"}
-              alreadyVoted={vote.alreadyVoted}
-              onCast={(choice) => cast({ choice })}
-              onInvalid={() => cast({ invalid: true })}
-              pending={pending}
-            />
+            <>
+              {vote.weighted && vote.myWeight != null && (
+                <div className="small text-body-secondary mb-2" data-my-weight>Liczba Twoich głosów: <span className="num fw-semibold">{fmtWeight(vote.myWeight)}</span></div>
+              )}
+              <StandardBallot
+                myChoice={vote.myChoice}
+                secret={vote.visibility === "SECRET"}
+                alreadyVoted={vote.alreadyVoted}
+                onCast={(choice) => cast({ choice })}
+                onInvalid={() => cast({ invalid: true })}
+                pending={pending}
+              />
+              {vote.weighted && vote.splitVoting && (vote.myWeight ?? 1) > 1 && (
+                <SplitBallot key={vote.mySplit ? "s" : "n"} weight={vote.myWeight ?? 1} initial={vote.mySplit ?? null} pending={pending} onCast={(split) => cast({ split })} />
+              )}
+            </>
           ) : (
             <ListBallot
               options={vote.options}
@@ -843,6 +862,16 @@ export function VoteBallot({ vote, onCast }: { vote: ActiveVote; onCast: () => v
 
         <div role="status" aria-live="polite" data-cast-note={castNote ? castNote.tone : undefined} className={castNote ? `small mt-3 mb-0 ${castNote.tone === "warning" ? "alert alert-warning py-2 px-3" : "text-body-secondary"}` : "visually-hidden"}>{castNote?.text ?? (sending ? "Wysyłanie głosu..." : "")}</div>
         {error && <div role="alert" className="alert alert-danger small py-2 px-3 mt-3 mb-0">{error}</div>}
+
+        {vote.alreadyVoted && vote.visibility === "OPEN" && vote.mySplit && vote.type === "STANDARD" && (
+          <div className="text-center border border-2 border-dark rounded-1 bg-body-tertiary px-3 py-3 mt-4" data-my-split>
+            <div className="small text-body-secondary">Twoje głosy</div>
+            <div className="fs-5 fw-medium">{splitText(vote.mySplit)}</div>
+            <p className="small text-body-secondary mt-1 mb-0">
+              {vote.voteIsFinal ? "Głos jest ostateczny - nie można go zmienić." : "Możesz zmienić swój głos do czasu zamknięcia głosowania."}
+            </p>
+          </div>
+        )}
 
         {vote.alreadyVoted && vote.visibility === "OPEN" && vote.myChoice && vote.type !== "QUORUM" && (
           <div className={`text-center border border-2 border-dark rounded-1 px-3 py-3 mt-4 ${vote.myChoice === "YES" ? "bg-success-subtle" : vote.myChoice === "NO" ? "bg-danger-subtle" : "bg-warning-subtle"}`}>
@@ -891,6 +920,59 @@ function useBsTheme(): "light" | "dark" {
     return () => mo.disconnect();
   }, []);
   return theme;
+}
+
+/** Podział głosów jako tekst (za, przeciw, wstrzymuję się). */
+function splitText(s: { yes: number; no: number; abstain: number }): string {
+  return `za ${fmtWeight(s.yes)}, przeciw ${fmtWeight(s.no)}, wstrzymuję się ${fmtWeight(s.abstain)}`;
+}
+
+/**
+ * Głosowanie odmienne z każdej akcji (art. 411³ KSH): uczestnik dzieli swoje głosy między
+ * odpowiedzi. Głosy nierozdzielone nie są oddane.
+ */
+function SplitBallot({ weight, initial, pending, onCast }: {
+  weight: number;
+  initial: { yes: number; no: number; abstain: number } | null;
+  pending: boolean;
+  onCast: (split: { yes: number; no: number; abstain: number }) => void;
+}) {
+  const [open, setOpen] = useState(!!initial);
+  const [vals, setVals] = useState<{ yes: string; no: string; abstain: string }>({
+    yes: initial ? String(initial.yes) : "", no: initial ? String(initial.no) : "", abstain: initial ? String(initial.abstain) : "",
+  });
+  const num = (v: string) => (v.trim() === "" ? 0 : Number(v));
+  const split = { yes: num(vals.yes), no: num(vals.no), abstain: num(vals.abstain) };
+  const err = splitError(weight, split);
+  const rest = weight - split.yes - split.no - split.abstain;
+  if (!open) {
+    return (
+      <div className="mt-3 text-center">
+        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setOpen(true)}>Podziel głosy</button>
+      </div>
+    );
+  }
+  const field = (k: "yes" | "no" | "abstain", label: string) => (
+    <div className="col">
+      <label className="form-label small mb-1" htmlFor={`split-${k}`}>{label}</label>
+      <input id={`split-${k}`} className="form-control num text-end" inputMode="numeric" value={vals[k]}
+        onChange={(e) => setVals((v) => ({ ...v, [k]: e.target.value.replace(/\D/g, "").slice(0, 10) }))} />
+    </div>
+  );
+  return (
+    <fieldset className="border rounded-2 p-3 mt-3" data-split-ballot>
+      <legend className="fs-6 fw-medium float-none w-auto px-1 mb-0">Podział głosów</legend>
+      <div className="row g-2">
+        {field("yes", "Za")}
+        {field("no", "Przeciw")}
+        {field("abstain", "Wstrzymuję się")}
+      </div>
+      <div className={`small mt-2 ${rest < 0 ? "text-danger" : "text-body-secondary"}`} aria-live="polite">
+        {rest >= 0 ? `Nierozdzielone: ${fmtWeight(rest)} z ${fmtWeight(weight)}` : `Przekroczono liczbę głosów o ${fmtWeight(-rest)}`}
+      </div>
+      <button type="button" className="btn btn-primary w-100 mt-2" disabled={pending || !!err} onClick={() => onCast(split)}>Oddaj podzielone głosy</button>
+    </fieldset>
+  );
 }
 
 function StandardBallot({

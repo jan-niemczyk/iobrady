@@ -1,3 +1,4 @@
+import { myWeightCard } from "@/lib/weightedVotesServer";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -54,6 +55,7 @@ export async function GET() {
       let mySelectedOptionIds: string[] = [];
       let myPackageChoices: { optionId: string; choice: "YES" | "NO" | "ABSTAIN" }[] = [];
       let pinAuthorized = false;
+      let ownBallot: { splitYes: number | null; splitNo: number | null; splitAbstain: number | null; choice: string | null } | null = null;
 
       if (open.pinRequired) {
         const pa = await prisma.votePinAuth.findUnique({ where: { voteId_userId: { voteId: open.id, userId } } });
@@ -69,6 +71,7 @@ export async function GET() {
         const ballot = await prisma.ballot.findUnique({ where: { voteId_userId: { voteId: open.id, userId } }, include: { selections: true } });
         if (ballot) {
           alreadyVoted = true;
+          ownBallot = ballot;
           myChoice = ballot.choice ?? null;
           mySelectedOptionIds = ballot.selections.map((s) => s.optionId);
           myPackageChoices = ballot.selections.filter((s) => s.choice != null).map((s) => ({ optionId: s.optionId, choice: s.choice as "YES" | "NO" | "ABSTAIN" }));
@@ -88,6 +91,7 @@ export async function GET() {
           minSelections: open.minSelections, maxSelections: open.maxSelections, pollMode: open.pollMode,
           options: open.options.map((o) => ({ id: o.id, order: o.order, label: o.label, positionNumber: o.positionNumber, description: o.description })),
           alreadyVoted, myChoice, mySelectedOptionIds, myPackageChoices,
+          ...(await myWeightCard(open, userId, ownBallot)),
           pinRequired: open.pinRequired, pinAuthorized, requireAllPositions: open.requireAllPositions,
           voteIsFinal: open.boothMode ? true : open.visibility === "SECRET" ? (open.firstVoteFinal ?? true) : (open.firstVoteFinal ?? !!appSettings?.firstVoteFinalOpen), confirmCast,
         },

@@ -7,6 +7,7 @@ import { publishToMeeting } from "@/lib/events";
 import { audit } from "@/lib/audit";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { weightSchema } from "@/lib/weightedVotes";
 
 const patchSchema = z.object({
   hasVotingRight: z.boolean().optional(),
@@ -21,6 +22,8 @@ const patchSchema = z.object({
   // Rozdz. 4: zastępca miejsca członka (userId członka; null - bez zastępstwa) i przekazanie głosu.
   deputyForUserId: z.string().max(64).nullable().optional(),
   seatHandover: z.boolean().optional(),
+  // Rozdz. 24: waga głosu miejsca (moduł „Głosy ważone”); otwarte głosowanie ma własną migawkę.
+  voteWeight: weightSchema.optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ mpId: string }> }) {
@@ -39,6 +42,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ mpId: string 
   // Gość nigdy nie ma prawa głosu (nie głosuje i nie wlicza się do kworum).
   const data = { ...parsed.data };
   if (data.isInvitedGuest === true || (mp.isInvitedGuest && data.isInvitedGuest !== false)) data.hasVotingRight = false;
+
+  if (data.voteWeight !== undefined && data.voteWeight !== mp.voteWeight && !(await isEnabled("weightedVotes"))) return NextResponse.json({ error: "Funkcja „Głosy ważone” jest wyłączona." }, { status: 403 });
 
   // Przypisanie zastępcy i przekazanie głosu - moduł „deputies” (usunięcie przypisania zawsze).
   if (((data.deputyForUserId ?? null) !== null || data.seatHandover === true) && !(await isEnabled("deputies"))) return NextResponse.json({ error: "Funkcja „Zastępstwa i upoważnienia” jest wyłączona." }, { status: 403 });

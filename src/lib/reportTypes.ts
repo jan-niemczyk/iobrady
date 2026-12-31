@@ -1,5 +1,5 @@
 // Typy danych raportu głosowania - współdzielone przez server (budowanie) i client (PDF).
-export type ReportMark = "za" | "pr." | "ws." | "ng." | "ob." | "nb." | "nieob." | "wykl." | "x" | "-";
+export type ReportMark = "za" | "pr." | "ws." | "ng." | "ob." | "nb." | "nieob." | "wykl." | "x" | "-" | "dz.";
 
 export interface ReportPerson {
   lastName: string;
@@ -10,6 +10,9 @@ export interface ReportPerson {
   mark?: ReportMark;
   perCandidate?: ReportMark[];
   perPosition?: ReportMark[];
+  /** Rozdz. 24: waga głosu z migawki (głosowanie ważone) i podział głosów (jawne, „dz.”). */
+  weight?: number;
+  split?: { yes: number; no: number; abstain: number };
 }
 
 export interface ReportGroup {
@@ -66,4 +69,7 @@ export interface ReportData {
   groups?: ReportGroup[];
   groupsEnabled?: boolean;
   noSupport?: number;
+  /** Rozdz. 24: wynik ważony (sumy wag) - raport rozróżnia liczbę osób i sumę wag. */
+  weights?: { yes: number; no: number; abstain: number; cast: number; present: number; fullBody: number; split: number; threshold: number | null; quorumByWeight: boolean; majorityByWeight: boolean };
+  weightParts?: string[];
 }

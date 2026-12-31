@@ -1,3 +1,4 @@
+import { fmtWeight } from "@/lib/weightedVotes";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 import { AlignmentType, Document, Footer, Packer, PageNumber, Paragraph, TabStopType, TextRun } from "docx";
@@ -85,7 +86,11 @@ function voteNode(v: VoteB): Extract<Node, { k: "vote" }> {
     if (c) counts.push(...rest(c));
   } else if (c) {
     counts.push(`Głosowało - ${c.glosowalo}`, `Za - ${c.za}`, `Przeciw - ${c.przeciw}`, `Wstrzymało się - ${c.wstrzym}`, ...rest(c));
-    if ("za" in v) { add("Za", v.za); add("Przeciw", v.przeciw); add("Wstrzymało się", v.wstrzym); add("Nie głosowało", v.brak); }
+    if ("weights" in v && v.weights) {
+      const w = v.weights;
+      counts.push(`Głosy oddane - ${fmtWeight(w.cast)} z ${fmtWeight(w.present)} głosów obecnych: za - ${fmtWeight(w.yes)}, przeciw - ${fmtWeight(w.no)}, wstrzymujące się - ${fmtWeight(w.abstain)}`);
+    }
+    if ("za" in v) { add("Za", v.za); add("Przeciw", v.przeciw); add("Wstrzymało się", v.wstrzym); if ("podzielone" in v) add("Głosy podzielone", v.podzielone); add("Nie głosowało", v.brak); }
   }
   if ("nieob" in v && v.type !== "QUORUM") add("Nieobecni", v.nieob);
   if ("wylaczeni" in v) add("Wyłączeni", v.wylaczeni);
@@ -262,6 +267,8 @@ function pdfNodes(nodes: Node[], firstPages?: Map<number, number>): unknown[] {
         out.push({ text: n.label ? [{ text: n.label, bold: true }, n.text] : n.text, alignment: "justify", margin: [0, 0, 0, PS] });
         break;
       case "list":
+        // Pusta lista (np. posiedzenie bez porządku obrad): pdfmake nie przyjmuje tabeli bez wierszy.
+        if (!n.items.length) break;
         out.push({ table: { widths: [18, "*"], dontBreakRows: true, body: n.items.map((i) => i.sub
           ? [{ text: "" }, { columns: [{ text: i.num, width: 18 }, { text: i.text, width: "*", alignment: "justify" }], columnGap: 0 }]
           : [{ text: i.num }, { text: i.text, alignment: "justify" }]) },

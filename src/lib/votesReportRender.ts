@@ -1,5 +1,6 @@
 import { AlignmentType, BorderStyle, Document, Footer, Packer, PageNumber, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, VerticalAlign, WidthType } from "docx";
 import { renderPdf } from "@/lib/serverPdf";
+import { fmtWeight } from "@/lib/weightedVotes";
 import { withDateText } from "@/lib/meetingName";
 import { PRINT_FAMILY } from "@/lib/printFonts";
 import { FS, groupHeadText, listNonVoting, listNonVotingTables, listVoterBlocks, listVoters } from "@/lib/listTablesPdf";
@@ -39,10 +40,12 @@ const ruled = (rows: number) => ({
 
 function statTable(rows: [string, number][]) {
   if (!rows.length) return { text: "" };
+  // Sumy wag (rozdz. 24) bywają długie: kolumna liczby rośnie z najdłuższą wartością.
+  const numW = Math.max(40, ...rows.map(([, n]) => fmtWeight(n).length * 5.4));
   return {
-    table: { widths: ["*", 40], body: rows.map(([l, n]) => [
+    table: { widths: ["*", numW], body: rows.map(([l, n]) => [
       { text: caps(l), fontSize: 7, bold: true, characterSpacing: 0.8, margin: [0, 1.6, 0, 0] },
-      { text: String(n), bold: true, fontSize: 9, alignment: "right" },
+      { text: fmtWeight(n), bold: true, fontSize: 9, alignment: "right" },
     ]) },
     layout: ruled(rows.length),
   };
@@ -171,13 +174,14 @@ function docxSection(s: ReportSection): (Paragraph | Table)[] {
   if (s.heading) out.push(p([t(s.heading, { bold: true, size: 18 })], { before: 160, after: 60, heading: H3 }));
   else out.push(spacer(100));
   const half = Math.floor((TW - 300) / 2);
+  const NW = Math.max(800, ...[...s.left, ...s.right].map(([, v]) => fmtWeight(v).length * 115));
   const n = Math.max(s.left.length, s.right.length);
   const side = (x: [string, number] | undefined, i: number) => x
-    ? [cell([p([t(x[0], { bold: true, size: 14, caps: true })])], { w: half - 800, top: i === 0 ? HAIR : undefined, bottom: HAIR }),
-      cell([p([t(String(x[1]), { bold: true, size: 19 })], { right: true })], { w: 800, top: i === 0 ? HAIR : undefined, bottom: HAIR })]
-    : [cell([p([])], { w: half - 800 }), cell([p([])], { w: 800 })];
+    ? [cell([p([t(x[0], { bold: true, size: 14, caps: true })])], { w: half - NW, top: i === 0 ? HAIR : undefined, bottom: HAIR }),
+      cell([p([t(fmtWeight(x[1]), { bold: true, size: 19 })], { right: true })], { w: NW, top: i === 0 ? HAIR : undefined, bottom: HAIR })]
+    : [cell([p([])], { w: half - NW }), cell([p([])], { w: NW })];
   out.push(tbl(Array.from({ length: n }, (_, i) => new TableRow({ cantSplit: true, children: [...side(s.left[i], i), cell([p([])], { w: 300 }), ...side(s.right[i], i)] })),
-    [half - 800, 800, 300, half - 800, 800]));
+    [half - NW, NW, 300, half - NW, NW]));
   if (s.names.length) {
     out.push(spacer(160));
     out.push(tbl(s.names.map((g) => new TableRow({ cantSplit: true, children: [

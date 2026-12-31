@@ -24,8 +24,8 @@ let saved: { key: string; enabled: boolean }[] = [];
 test.describe.configure({ mode: "serial" });
 test.use({ launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH, args: ["--no-sandbox"] } : {} });
 
-const MODULES = ["calendar", "notices", "dispatch", "info", "inquiries", "resolutions", "jointCommittees", "deputies", "elections", "voteBlocks"];
-const OPTIONS = ["jointDiscussion", "packageVotes", "polls", "booth", "votePin", "proxyCast", "roomPlan"];
+const MODULES = ["calendar", "notices", "dispatch", "info", "inquiries", "resolutions", "jointCommittees", "deputies", "elections", "voteBlocks", "weightedVotes"];
+const OPTIONS = ["jointDiscussion", "packageVotes", "polls", "booth", "votePin", "proxyCast", "roomPlan", "splitVoting"];
 const ALL = [...MODULES, ...OPTIONS];
 
 async function login(browser: Browser, email: string, password: string) {
@@ -84,7 +84,7 @@ test("katalog: tylko operator, opcje poza listą modułów, planowane bez przeł
   const g = await op.req("GET", "/api/settings/features");
   expect(g.status).toBe(200);
   for (const k of ALL) expect(typeof g.json.features[k]).toBe("boolean");
-  for (const k of ["portal", "circulation", "weightedVotes"]) {
+  for (const k of ["portal", "circulation"]) {
     expect(g.json.features[k]).toBe(false);
     expect((await op.req("PATCH", "/api/settings/features", { key: k, enabled: true })).status).toBe(400);
   }

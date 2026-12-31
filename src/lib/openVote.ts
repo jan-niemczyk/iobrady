@@ -135,12 +135,23 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
         const fullBody = participants.filter((p) => rightOf(p));
         const fullBodyPresent = fullBody.filter((p) => p.attendance?.status === "PRESENT");
         const represented = eligible.filter((p) => seats.get(p.userId)?.role === "ACTING").length;
+        // Rozdz. 24: waga miejsca (reprezentant głosuje wagą członka); poza głosowaniem ważonym 1.
+        const weighted = vote.weighted && vote.type === "STANDARD";
+        const weightOf = (p: P): number => {
+          if (!weighted) return 1;
+          const seat = seats.get(p.userId);
+          const owner = seat?.role === "ACTING" ? byUser.get(seat.ownerUserId) : undefined;
+          return Math.max(1, (owner ?? p).voteWeight);
+        };
+        const sumW = (list: P[]) => list.reduce((acc, p) => acc + weightOf(p), 0);
+        const weights = weighted ? { eligible: sumW(eligible), present: sumW(present), fullBody: sumW(fullBody), fullBodyPresent: sumW(fullBodyPresent) } : null;
         // Kworum przy otwarciu: dopuszczalność otwarcia bez kworum jest opcją globalną.
-        const qBase = vote.exclusionsReduceBase ? eligible.length : fullBody.length;
-        const qPresent = vote.exclusionsReduceBase ? present.length : fullBodyPresent.length;
+        const byWeight = !!weights && vote.quorumByWeight;
+        const qBase = byWeight ? (vote.exclusionsReduceBase ? weights.eligible : weights.fullBody) : vote.exclusionsReduceBase ? eligible.length : fullBody.length;
+        const qPresent = byWeight ? (vote.exclusionsReduceBase ? weights.present : weights.fullBodyPresent) : vote.exclusionsReduceBase ? present.length : fullBodyPresent.length;
         const quorumAtOpen = evaluateQuorum(m, qBase, qPresent);
         if (vote.type !== "QUORUM" && settings?.openVoteWithoutQuorum === false && !quorumAtOpen.met)
-          throw new HttpError(409, `${prefix(pre)}Brak kworum: obecnych ${qPresent}, wymagane ${quorumAtOpen.requiredCount}.`);
+          throw new HttpError(409, `${prefix(pre)}Brak kworum: ${byWeight ? "obecne głosy" : "obecnych"} ${qPresent}, wymagane ${quorumAtOpen.requiredCount}.`);
         const scopeUnits = scope.length ? await tx.orgUnit.findMany({ where: { id: { in: scope } }, select: { id: true, name: true } }) : [];
         const scopeLabel = scopeLabelOf(scope, scopeUnits);
         // Próba odbioru: wymuszona awaria jednego głosowania partii (wyłącznie gdy instalacja testowa
@@ -178,6 +189,7 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
               seatPartnerName: seat ? nameOf(seat.partnerUserId) : null,
               seatKind: seat ? (seat.role === "REPLACED" ? seats.get(seat.partnerUserId)?.kind ?? null : seat.kind) : null,
               seatOwnerUserId: seat?.ownerUserId ?? null,
+              weight: weightOf(p),
               // Kworum = sprawdzenie obecności OD ZERA: nikt nie jest z góry obecny (obecność wynika z oddania głosu).
               // Pozostałe głosowania: migawka bieżącej obecności w chwili otwarcia.
               present: vote.type === "QUORUM" ? false : (p.attendance?.status === "PRESENT"),
@@ -201,6 +213,7 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
           excluded: fullBody.length - eligible.length,
           scopeJoint: vote.scopeJoint, orgUnitIds: scope, batchId: vote.batchId,
           firstVoteFinal: vote.firstVoteFinal, autoClose: m.autoCloseVotes, autoCloseDelaySec: settings?.autoCloseDelaySec ?? 0,
+          ...(weights ? { weights, quorumByWeight: vote.quorumByWeight, majorityByWeight: vote.majorityByWeight, splitVoting: vote.splitVoting } : {}),
         };
         await tx.vote.update({
           where: { id: vote.id },
@@ -218,6 +231,7 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
             scopeLabel,
             rosterBound: scope.length > 0 || seats.size > 0,
             secretYes: 0, secretNo: 0, secretAbstain: 0, secretInvalid: 0,
+            secretYesW: 0, secretNoW: 0, secretAbstainW: 0, resultWeights: Prisma.DbNull,
             boothUserId: null, boothGrantedAt: null,
             autoCloseAt: null,
             openParams: openParams as unknown as Prisma.InputJsonValue,

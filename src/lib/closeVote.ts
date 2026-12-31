@@ -12,6 +12,8 @@ import { voteBases } from "@/lib/voteBases";
 import { HttpError, lockVoteRow } from "@/lib/booth";
 import { purgeSecretResetPayloads } from "@/lib/secretReset";
 import { applyAttendance } from "@/lib/attendanceEvents";
+import { readOpenWeights, weightedTotals, type ResultWeights } from "@/lib/weightedVotes";
+import { Prisma } from "@prisma/client";
 
 /**
  * Zamknięcie głosowania: liczenie wyniku w jednej transakcji pod blokadą wiersza głosowania,
@@ -71,6 +73,9 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
   // policz sumy w zależności od typu
   let resultYes = 0, resultNo = 0, resultAbstain = 0, resultInvalid = 0;
   let resultPassed: boolean | null = null;
+  // Rozdz. 24: głosowanie ważone - sumy wag, podstawy z migawki otwarcia, osobne podstawy kworum i większości.
+  let rw: ResultWeights | null = null;
+  let secretSplit = 0;
   const optionSnapshots: { id: string; count: number }[] = [];
   const packageSnapshots: { id: string; yes: number; no: number; abstain: number; passed: boolean }[] = [];
 
@@ -94,6 +99,24 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
       eligibleCount: bases.fullBody,
     });
     resultPassed = m.passed;
+    if (vote.weighted) {
+      // Karty tajne podzielone: oddane karty bez kart całych i „Obecny” (liczba osób z markerów).
+      if (isSecret) secretSplit = Math.max(0, vote._count.secretMarkers - vote.secretYes - vote.secretNo - vote.secretAbstain - vote.secretInvalid);
+      const t = isSecret
+        ? { yes: vote.secretYesW, no: vote.secretNoW, abstain: vote.secretAbstainW, split: secretSplit }
+        : weightedTotals(vote.ballots);
+      const ow = readOpenWeights(vote.openParams) ?? { eligible: bases.eligible, present: vote.resultPresentCount ?? 0, fullBody: bases.fullBody, fullBodyPresent: bases.present };
+      const wFull = vote.exclusionsReduceBase ? ow.eligible : ow.fullBody;
+      const wPresent = vote.exclusionsReduceBase ? ow.present : ow.fullBodyPresent;
+      const wm = evaluateMajority(vote.majorityKind, vote.majorityBase, { yes: t.yes, no: t.no, abstain: t.abstain, presentCount: wPresent, eligibleCount: wFull });
+      if (vote.majorityByWeight) resultPassed = wm.passed;
+      rw = {
+        yes: t.yes, no: t.no, abstain: t.abstain, cast: t.yes + t.no + t.abstain, split: t.split,
+        eligible: ow.eligible, present: ow.present, fullBody: wFull, fullBodyPresent: wPresent,
+        quorumByWeight: vote.quorumByWeight, majorityByWeight: vote.majorityByWeight,
+        threshold: vote.majorityKind === "SIMPLE" ? null : vote.majorityByWeight ? wm.threshold : m.threshold,
+      };
+    }
   } else if (vote.type === VoteType.LIST) {
     if (isSecret) {
       // Tajna lista: wyniki to anonimowe liczniki per opcja (secretCount).
@@ -153,6 +176,8 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
   // pozostałe - kworum według obecności z migawki otwarcia (ta sama funkcja i reguła posiedzenia).
   const quorumMet = vote.type === VoteType.QUORUM
     ? resultPassed === true
+    : rw && rw.quorumByWeight
+    ? evaluateQuorum(quorumRule, rw.fullBody, rw.fullBodyPresent).met
     : evaluateQuorum(quorumRule, bases.fullBody, bases.present).met;
   // Wynik arytmetyczny i kworum oceniane osobno. Brak kworum: bez skutecznego przyjęcia ani
   // odrzucenia (resultPassed = null); wynik arytmetyczny zostaje do wglądu operatora.
@@ -166,7 +191,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
   const secretValidCount = resultYes + resultNo + resultAbstain;
   // BF-02: tajny pakiet (jak tajna lista) liczy oddane karty z markerów - nie ma jawnych ballotów.
   const castCount = isSecret && vote.type === VoteType.STANDARD
-    ? secretValidCount
+    ? secretValidCount + secretSplit
     : isSecret && (vote.type === VoteType.LIST || vote.type === VoteType.PACKAGE)
     ? secretCards
     : vote.ballots.length;
@@ -190,6 +215,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
         resultPassed,
         resultArithmetic,
         resultQuorumMet: quorumMet,
+        resultWeights: rw ? (rw as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         autoCloseAt: null,
       },
     });
@@ -259,6 +285,7 @@ export async function closeVoteNow(id: string, actorUserId: string | null, opts:
       passed: resultPassed,
       arithmetic: resultArithmetic,
       quorumMet,
+      ...(rw ? { weights: { yes: rw.yes, no: rw.no, abstain: rw.abstain, split: rw.split } } : {}),
       anonymized: vote.visibility === VoteVisibility.SECRET,
     },
   }, tx);

@@ -30,6 +30,10 @@ export interface BlueprintVote {
   firstVoteFinal: boolean | null;
   boothMode: boolean;
   pollMode?: boolean;
+  weighted?: boolean;
+  quorumByWeight?: boolean;
+  majorityByWeight?: boolean;
+  splitVoting?: boolean;
   exclusionsReduceBase: boolean;
   orgUnitIds: string[];
   scopeJoint: boolean;
@@ -98,6 +102,7 @@ export async function blueprintOf(meetingId: string, opts: { itemIds?: string[];
       title: v.title, description: v.description, type: v.type, visibility: v.visibility,
       majorityKind: v.majorityKind, majorityBase: v.majorityBase, minSelections: v.minSelections, maxSelections: v.maxSelections,
       pinRequired: v.pinRequired, requireAllPositions: v.requireAllPositions, firstVoteFinal: v.firstVoteFinal, boothMode: v.boothMode, pollMode: v.pollMode,
+      weighted: v.weighted, quorumByWeight: v.quorumByWeight, majorityByWeight: v.majorityByWeight, splitVoting: v.splitVoting,
       exclusionsReduceBase: v.exclusionsReduceBase, orgUnitIds: v.orgUnitIds, scopeJoint: v.scopeJoint,
       options: v.options.map((o) => ({ label: o.label, positionNumber: o.positionNumber, description: o.description })),
     })),
@@ -170,6 +175,8 @@ export async function applyBlueprint(
             pinRequired: v.pinRequired, requireAllPositions: v.requireAllPositions, firstVoteFinal: v.firstVoteFinal,
             boothMode: v.boothMode && v.visibility === "SECRET", exclusionsReduceBase: v.exclusionsReduceBase,
             pollMode: v.type === "LIST" && v.pollMode === true,
+            weighted: v.type === "STANDARD" && v.weighted === true, quorumByWeight: v.quorumByWeight ?? true, majorityByWeight: v.majorityByWeight ?? true,
+            splitVoting: v.type === "STANDARD" && v.weighted === true && v.splitVoting === true,
             orgUnitIds, scopeJoint: v.scopeJoint && orgUnitIds.length > 1, status: "READY",
             options: { create: (v.options ?? []).map((o, k) => ({ order: k, label: o.label, positionNumber: o.positionNumber, description: o.description })) },
           },
