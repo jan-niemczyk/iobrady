@@ -41,6 +41,21 @@ interface ChairData {
   } | null;
   lastClosedVote: { id: string; number: number | null; title: string; type: string; visibility: string; resultYes: number; resultNo: number; resultAbstain: number; resultCastCount: number; resultPassed: boolean | null; resultQuorumMet?: boolean | null; resumptionOf?: number | null; closedAt: string | null; options: { label: string; count: number; positionNumber?: string | null; yes: number; no: number; abstain: number }[]; named: { yes: (string | null)[]; no: (string | null)[]; abstain: (string | null)[] } | null } | null;
   messages: { id: string; content: string; publishedAt: string }[];
+  block?: {
+    title: string; state: string; remaining: number; total: number;
+    items: { id: string; pos: number; number: number | null; title: string; status: string; skipped: boolean; description: string | null; item: string | null; scope: string | null; secret: boolean; type: string;
+      majority: string | null; options: string[]; effects: { adopted: number; rejected: number } | null; causes: (number | null)[];
+      result: { yes: number; no: number; abstain: number; cast: number; passed: boolean | null } | null }[];
+  } | null;
+  questions?: { enabled: boolean; candidates: { id: string; title: string }[]; active: { voteId: string; voteTitle: string; open: boolean; entries: { id: string; userName: string; status: string; startedAt: string | null; timeLimitSec: number | null; timeAdjustmentSec: number }[] } | null } | null;
+}
+
+async function chairPost(url: string, body?: object) {
+  const r = await fetch(url, { method: "POST", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) {
+    const { notifyFailure } = await import("@/lib/feedback");
+    await notifyFailure(r);
+  }
 }
 
 function fmtClock(sec: number): string {
@@ -123,6 +138,7 @@ export function ChairpersonClient({ meetingId }: { meetingId: string }) {
             : hasMotionSpeaking ? <FormalMotionsChairView speaking={motionSpeaking} waiting={motionsWaiting} />
             : hasDiscussion ? <DiscussionView speaking={speaking} clock={data.discussionClock} waiting={waiting} />
             : <IdleView data={data} />}
+          {data.block && <BlockChairPanel block={data.block} questionsOn={!!data.questions?.enabled} questionsVoteId={data.questions?.active?.open ? data.questions.active.voteId : null} />}
         </div>
         <div className="col-12 col-lg-4 col-xl-3 d-flex flex-column gap-3">
           <ChairDesk meetingId={meetingId} canManage />
@@ -516,6 +532,21 @@ function SidePanels({ data, isVoting }: { data: ChairData; isVoting: boolean }) 
         </div>
       )}
 
+      {data.questions?.active && <QuestionsChairPanel q={data.questions.active} />}
+      {data.questions && !data.questions.active?.open && data.questions.candidates.length > 0 && (
+        <div style={{ background: "#FFFFFF", border: `1px solid ${C.rule}`, borderRadius: 8, padding: "12px 14px" }}>
+          <div className="small" style={{ color: C.ink3, fontWeight: 600 }}>Pytania przed głosowaniem</div>
+          <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+            {data.questions.candidates.map((c) => (
+              <div key={c.id} className="d-flex align-items-center gap-2" style={{ fontSize: 13 }}>
+                <span className="flex-grow-1" style={{ overflowWrap: "anywhere" }}>{c.title}</span>
+                <button className="btn btn-sm" onClick={() => chairPost(`/api/votes/${c.id}/questions`, { open: true })}>Otwórz zapisy</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {isVoting && data.speakerList && (data.speakerList.entries.filter((e) => e.status === "WAITING").length > 0) && (
         <div style={{ background: "#FFFFFF", border: `1px solid ${C.rule}`, borderRadius: 8, padding: "12px 14px" }}>
           <div className="small" style={{ color: C.ink3, fontWeight: 600 }}>Kolejka mówców</div>
@@ -545,6 +576,85 @@ function SidePanels({ data, isVoting }: { data: ChairData; isVoting: boolean }) 
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Pytania przed głosowaniem: kolejka z udzielaniem głosu i zamykaniem zapisów (te same trasy co operator). */
+function QuestionsChairPanel({ q }: { q: NonNullable<NonNullable<ChairData["questions"]>["active"]> }) {
+  const speaking = q.entries.find((e) => e.status === "SPEAKING") ?? null;
+  const waiting = q.entries.filter((e) => e.status === "WAITING");
+  return (
+    <div style={{ background: "#FFFFFF", border: `1px solid ${C.rule}`, borderRadius: 8, padding: "12px 14px" }} data-testid="chair-questions">
+      <div className="small d-flex align-items-center gap-2" style={{ color: C.ink3, fontWeight: 600 }}>
+        <span className="flex-grow-1">Pytania ({q.entries.length}){q.open ? "" : " - zapisy zamknięte"}</span>
+        <button className="btn btn-sm" onClick={() => chairPost(`/api/votes/${q.voteId}/questions`, { open: !q.open })}>{q.open ? "Zamknij zapisy" : "Otwórz zapisy"}</button>
+      </div>
+      <div className="small mt-1" style={{ color: C.ink2, overflowWrap: "anywhere" }}>{q.voteTitle}</div>
+      <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+        {speaking && (
+          <div className="d-flex align-items-center gap-2" style={{ fontSize: 14 }}>
+            <b className="flex-grow-1" style={{ color: C.no }}>{speaking.userName}</b>
+            <button className="btn btn-sm" onClick={() => chairPost(`/api/speaker-entries/${speaking.id}/end`)}>Zakończ</button>
+          </div>
+        )}
+        {waiting.map((e, i) => (
+          <div key={e.id} className="d-flex align-items-center gap-2" style={{ fontSize: 14 }}>
+            <span className="flex-grow-1">{i + 1}. {e.userName}</span>
+            {i === 0 && !speaking && <button className="btn btn-sm" onClick={() => chairPost(`/api/speaker-entries/${e.id}/start`)}>Udziel głosu</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const BLOCK_STATUS: Record<string, string> = { READY: "przygotowane", OPEN: "trwa", CLOSED: "przeprowadzone", IRRELEVANT: "bezprzedmiotowe", INTERRUPTED: "przerwane", CANCELLED: "anulowane" };
+
+/** Przebieg bloku głosowań u przewodniczącego: treść, organ, większość, skutki i wynik każdej pozycji. */
+function BlockChairPanel({ block, questionsOn, questionsVoteId }: { block: NonNullable<ChairData["block"]>; questionsOn: boolean; questionsVoteId: string | null }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  return (
+    <div style={{ background: "#FFFFFF", border: `1px solid ${C.rule}`, borderRadius: 8 }} data-testid="chair-block">
+      <div style={{ padding: "10px 14px", borderBottom: `1px solid ${C.rule}`, display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+        <b style={{ overflowWrap: "anywhere" }}>{block.title}</b>
+        <span className="small" style={{ color: C.ink3 }}>{block.state === "PAUSED" ? "wstrzymany - " : ""}pozostało {block.remaining} z {block.total}</span>
+      </div>
+      <div style={{ maxHeight: 420, overflowY: "auto" }}>
+        {block.items.map((v) => {
+          const open = openId === v.id;
+          return (
+            <div key={v.id} style={{ borderBottom: `1px solid ${C.ruleSoft}` }}>
+              <button type="button" onClick={() => setOpenId(open ? null : v.id)} aria-expanded={open}
+                style={{ display: "grid", gridTemplateColumns: "2.2rem 2.8rem minmax(0,1fr) auto", gap: 8, width: "100%", padding: "8px 14px", background: v.status === "OPEN" ? C.hlAccent : "none", border: 0, textAlign: "left", color: v.status === "READY" && !v.skipped ? C.ink : C.ink3, fontSize: 14 }}>
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>{v.pos}.</span>
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>{v.number != null ? `#${v.number}` : ""}</span>
+                <span style={{ overflowWrap: "anywhere" }}>{v.title}</span>
+                <span className="small" style={{ whiteSpace: "nowrap" }}>
+                  {v.result && v.type === "STANDARD" ? <b style={{ color: v.result.passed == null ? C.abstain : v.result.passed ? C.yes : C.no }}>{v.result.passed == null ? "nierozstrzygnięte" : v.result.passed ? "przyjęto" : "odrzucono"}</b>
+                    : v.skipped && v.status === "READY" ? "pominięte" : BLOCK_STATUS[v.status] ?? v.status}
+                </span>
+              </button>
+              {open && (
+                <div className="small" style={{ padding: "0 14px 10px 5.6rem", color: C.ink2, display: "flex", flexDirection: "column", gap: 4 }}>
+                  {v.item && <div>Punkt: {v.item}</div>}
+                  <div>Głosuje: {v.scope ?? "cały skład"} - {v.secret ? "tajne" : "jawne"}{v.majority ? ` - większość ${v.majority}` : ""}</div>
+                  {v.description && <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{v.description}</div>}
+                  {v.options.length > 0 && <ol className="mb-0 ps-3">{v.options.map((o, i) => <li key={i}>{o}</li>)}</ol>}
+                  {v.effects && (v.effects.adopted > 0 || v.effects.rejected > 0) && (
+                    <div>Skutki: {v.effects.adopted > 0 ? `przyjęcie czyni bezprzedmiotowymi ${v.effects.adopted} poz.` : ""}{v.effects.adopted > 0 && v.effects.rejected > 0 ? "; " : ""}{v.effects.rejected > 0 ? `odrzucenie czyni bezprzedmiotowymi ${v.effects.rejected} poz.` : ""}</div>
+                  )}
+                  {v.status === "IRRELEVANT" && v.causes.length > 0 && <div>Bezprzedmiotowe po głosowaniu {v.causes.map((n) => (n != null ? `nr ${n}` : "-")).join(", ")}</div>}
+                  {v.result && <div>Wynik: za {v.result.yes}, przeciw {v.result.no}, wstrzymało się {v.result.abstain} (głosowało {v.result.cast})</div>}
+                  {questionsOn && v.status === "READY" && (
+                    <div><button className="btn btn-sm" onClick={() => chairPost(`/api/votes/${v.id}/questions`, { open: questionsVoteId !== v.id })}>{questionsVoteId === v.id ? "Zamknij zapisy do pytań" : "Otwórz zapisy do pytań"}</button></div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

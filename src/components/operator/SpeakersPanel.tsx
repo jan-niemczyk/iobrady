@@ -53,12 +53,15 @@ export function SpeakersPanel({
   list,
   participants,
   onUpdate,
+  questions,
 }: {
   agendaItemId: string | null;
   meetingId: string;
   list: SpeakerListData | null;
   participants: { id: string; userId: string; name: string; hasVotingRight: boolean }[];
   onUpdate: () => void;
+  /** Kolejka pytań przed głosowaniem: bez punktu, zapisy otwiera i zamyka przycisk przy głosowaniu. */
+  questions?: { title: string };
 }) {
   const [pending, startTransition] = useTransition();
   const [addingUserId, setAddingUserId] = useState<string>("");
@@ -110,15 +113,15 @@ export function SpeakersPanel({
   //  + / - - dodaj / odejmij 30 s bieżącemu mówcy.
   const firstWaiting = waiting[0];
   useHotkeys([
-    { key: "g", enabled: !!list && !pending && !speaking && !!firstWaiting, action: () => firstWaiting && act("POST", `/api/speaker-entries/${firstWaiting.id}/start`), description: "Udziel głosu następnemu" },
-    { key: "k", enabled: !!list && !pending && !!speaking, action: () => speaking && act("POST", `/api/speaker-entries/${speaking.id}/end`), description: "Zakończ wypowiedź" },
-    { key: " ", enabled: !!list && !pending && !!speaking, action: () => speaking && act("POST", `/api/speaker-entries/${speaking.id}/end`), description: "Zakończ wypowiedź" },
-    { key: "+", enabled: !!list && !pending && !!speaking, action: () => speaking && act("PATCH", `/api/speaker-entries/${speaking.id}`, { addSeconds: 30 }), description: "+30 s" },
-    { key: "=", enabled: !!list && !pending && !!speaking, action: () => speaking && act("PATCH", `/api/speaker-entries/${speaking.id}`, { addSeconds: 30 }), description: "+30 s" },
-    { key: "-", enabled: !!list && !pending && !!speaking, action: () => speaking && act("PATCH", `/api/speaker-entries/${speaking.id}`, { addSeconds: -30 }), description: "-30 s" },
+    { key: "g", enabled: !questions && !!list && !pending && !speaking && !!firstWaiting, action: () => firstWaiting && act("POST", `/api/speaker-entries/${firstWaiting.id}/start`), description: "Udziel głosu następnemu" },
+    { key: "k", enabled: !questions && !!list && !pending && !!speaking, action: () => speaking && act("POST", `/api/speaker-entries/${speaking.id}/end`), description: "Zakończ wypowiedź" },
+    { key: " ", enabled: !questions && !!list && !pending && !!speaking, action: () => speaking && act("POST", `/api/speaker-entries/${speaking.id}/end`), description: "Zakończ wypowiedź" },
+    { key: "+", enabled: !questions && !!list && !pending && !!speaking, action: () => speaking && act("PATCH", `/api/speaker-entries/${speaking.id}`, { addSeconds: 30 }), description: "+30 s" },
+    { key: "=", enabled: !questions && !!list && !pending && !!speaking, action: () => speaking && act("PATCH", `/api/speaker-entries/${speaking.id}`, { addSeconds: 30 }), description: "+30 s" },
+    { key: "-", enabled: !questions && !!list && !pending && !!speaking, action: () => speaking && act("PATCH", `/api/speaker-entries/${speaking.id}`, { addSeconds: -30 }), description: "-30 s" },
   ], [pending, speaking?.id, firstWaiting?.id]);
 
-  if (!agendaItemId) {
+  if (!agendaItemId && !questions) {
     return (
       <div className="card">
         <CardHeader title="Lista mówców" />
@@ -130,6 +133,7 @@ export function SpeakersPanel({
   }
 
   if (!list) {
+    if (questions) return null;
     return (
       <div className="card">
         <CardHeader title="Lista mówców" />
@@ -187,7 +191,7 @@ export function SpeakersPanel({
   return (
     <div className="card">
       <CardHeader
-        title="Lista mówców"
+        title={questions ? questions.title : "Lista mówców"}
         right={
           <div className="d-flex align-items-center gap-2">
             <div className="form-check form-switch mb-0 small" title="Limit czasu dla całej listy (stan zapamiętywany na całe posiedzenie). Bez limitu czas liczy się w górę.">
@@ -222,8 +226,8 @@ export function SpeakersPanel({
         }
       />
 
-      {/* Ustawienia zapisów uczestników */}
-      <div className="card-body py-2 border-bottom d-flex flex-wrap align-items-center gap-3 small">
+      {/* Ustawienia zapisów uczestników (kolejka pytań - przycisk przy głosowaniu) */}
+      {!questions && <div className="card-body py-2 border-bottom d-flex flex-wrap align-items-center gap-3 small">
         <div className="form-check form-switch mb-0">
           <input
             className="form-check-input"
@@ -255,7 +259,7 @@ export function SpeakersPanel({
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       {st?.profile && <ProfileStats st={st} />}
 

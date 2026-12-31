@@ -54,19 +54,26 @@ const paras = (t: string) => t.split(/\n\s*\n/).map((x) => x.trim()).filter(Bool
 // Treść automatyczna protokołu trafia do dokumentu: liczby i imienne wyniki, bez oceny wniosku
 // (wynik sprawdzenia kworum zostaje).
 function voteLines(v: VoteB): { head: string; lines: string[] } {
-  const head = `Głosowanie nr ${v.number ?? "-"}${v.secret ? " (tajne)" : ""}${v.scopeLabel ? `, głosuje: ${v.scopeLabel}` : ""}: ${v.title}`;
-  const lines: string[] = [];
+  // Jak we wzorze protokołu: „Głosowanie nr N”, przedmiot, „Wynik głosowania:” i liczby w wierszach.
+  const head = `Głosowanie nr ${v.number ?? "-"}${v.secret ? " (tajne)" : ""}`;
+  const lines: string[] = [`${v.title}${v.scopeLabel ? ` (głosuje: ${v.scopeLabel})` : ""}`, "Wynik głosowania:"];
   const c = "counts" in v ? v.counts : undefined;
+  const rest = (x: NonNullable<typeof c>) => [
+    ...(x.brak ? [`Nie głosowało - ${x.brak}`] : []), ...(x.nieob ? [`Nieobecni - ${x.nieob}`] : []), ...(x.wylaczeni ? [`Wyłączeni - ${x.wylaczeni}`] : []),
+  ];
   if (v.type === "QUORUM" && "quorum" in v && v.quorum) {
-    lines.push(`Obecnych ${v.quorum.present.length}, nieobecnych ${v.quorum.absent.length}${v.passed == null ? "" : v.passed ? " - kworum jest" : " - brak kworum"}.`);
+    lines.push(`Obecnych - ${v.quorum.present.length}`, `Nieobecnych - ${v.quorum.absent.length}`);
+    if (v.passed != null) lines.push(v.passed ? "Kworum jest." : "Brak kworum.");
   } else if (v.type === "LIST" && "list" in v && v.list) {
-    lines.push(`Wynik: ${v.list.map((l) => `${l.label} - ${l.count}`).join("; ")}.`);
-    if (c) lines.push(`Głosowało ${c.glosowalo}, nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni ${c.wylaczeni}` : ""}.`);
+    if (c) lines.push(`Głosowało - ${c.glosowalo}`);
+    for (const l of v.list) lines.push(`${l.label} - ${l.count}`);
+    if (c) lines.push(...rest(c));
   } else if (v.type === "PACKAGE" && "pkg" in v && v.pkg) {
-    for (const o of v.pkg) lines.push(`${o.label}: za ${o.yes ?? 0}, przeciw ${o.no ?? 0}, wstrzymało się ${o.abstain ?? 0}.`);
-    if (c) lines.push(`Głosowało ${c.glosowalo}, nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni ${c.wylaczeni}` : ""}.`);
+    if (c) lines.push(`Głosowało - ${c.glosowalo}`);
+    for (const o of v.pkg) lines.push(`${o.label}: za - ${o.yes ?? 0}, przeciw - ${o.no ?? 0}, wstrzymało się - ${o.abstain ?? 0}`);
+    if (c) lines.push(...rest(c));
   } else if (c) {
-    lines.push(`Za ${c.za}, przeciw ${c.przeciw}, wstrzymało się ${c.wstrzym}, nie głosowało ${c.brak}, nieobecni ${c.nieob}${c.wylaczeni ? `, wyłączeni ${c.wylaczeni}` : ""}.`);
+    lines.push(`Głosowało - ${c.glosowalo}`, `Za - ${c.za}`, `Przeciw - ${c.przeciw}`, `Wstrzymało się - ${c.wstrzym}`, ...rest(c));
   }
   return { head, lines };
 }
@@ -137,6 +144,19 @@ function buildNodes(m: ProtocolModel, o: Opts, spis: SpisRow[]): Node[] {
   };
 
   for (const b of d.blocks) {
+    if (b.kind === "resume") {
+      // Powrót do rozpatrywania punktu: numer i tytuł, pod nimi dalszy przebieg.
+      const p = b.point;
+      const first = (b.entries[0] as { at?: string | null } | undefined)?.at ?? null;
+      const day = first ? new Date(first).toLocaleDateString("sv-SE", { timeZone: TZ }) : null;
+      if (!sits.length && d.sittingDays.length > 1 && day && day !== curDay) { nodes.push({ k: "h", level: 2, text: `Obrady w dniu ${dayText(day)}` }); curDay = day; }
+      const es = sits.length ? sitOf(first) : null;
+      if (es && curSit && es.seq > (curSit as Sit).seq) openSit(es);
+      nodes.push({ k: "h", level: 3, text: ptNum(p) ? `Ad ${ptNum(p)} ${p.title}` : p.title });
+      nodes.push({ k: "p", text: "Powrót do rozpatrywania punktu.", small: true });
+      entryNodes(b.entries);
+      continue;
+    }
     if (b.kind === "adhoc") {
       nodes.push({ k: "h", level: 3, text: "Poza porządkiem obrad" });
       const s = t.sections.adhoc;
@@ -214,7 +234,7 @@ function pdfNodes(nodes: Node[], firstPages?: Map<number, number>): unknown[] {
         break;
       case "decision":
         // Rozstrzygnięcie razem z liczbami głosów.
-        out.push({ stack: [{ text: n.head, bold: true }, ...n.lines.map((l) => ({ text: l }))], fontSize: 10, margin: [12, 2, 0, 6], unbreakable: true });
+        out.push({ stack: [{ text: n.head, bold: true }, ...n.lines.map((l) => ({ text: l }))], fontSize: 10, margin: [0, 4, 0, 6], unbreakable: true });
         break;
       case "end":
         out.push({ unbreakable: true, stack: [
@@ -342,8 +362,8 @@ export async function protocolDocx(m: ProtocolModel, o: Opts = {}): Promise<Buff
         }
         break;
       case "decision":
-        ch.push(new Paragraph({ indent: { left: 340 }, keepNext: true, keepLines: true, spacing: { before: 60, after: 0 }, children: [run(n.head, { bold: true })] }));
-        n.lines.forEach((l, i) => ch.push(new Paragraph({ indent: { left: 340 }, keepNext: i < n.lines.length - 1, keepLines: true, spacing: { after: i === n.lines.length - 1 ? 120 : 0 }, children: [run(l)] })));
+        ch.push(new Paragraph({ keepNext: true, keepLines: true, spacing: { before: 120, after: 0 }, children: [run(n.head, { bold: true })] }));
+        n.lines.forEach((l, i) => ch.push(new Paragraph({ keepNext: i < n.lines.length - 1, keepLines: true, spacing: { after: i === n.lines.length - 1 ? 120 : 0 }, children: [run(l)] })));
         break;
       case "end":
         if (n.closing) ch.push(new Paragraph({ keepNext: true, spacing: { before: 240 }, children: [run(n.closing)] }));

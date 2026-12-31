@@ -84,7 +84,7 @@ test("katalog: tylko operator, opcje poza listą modułów, planowane bez przeł
   const g = await op.req("GET", "/api/settings/features");
   expect(g.status).toBe(200);
   for (const k of ALL) expect(typeof g.json.features[k]).toBe("boolean");
-  for (const k of ["portal", "circulation", "weightedVotes", "preVoteQuestions"]) {
+  for (const k of ["portal", "circulation", "weightedVotes"]) {
     expect(g.json.features[k]).toBe(false);
     expect((await op.req("PATCH", "/api/settings/features", { key: k, enabled: true })).status).toBe(400);
   }

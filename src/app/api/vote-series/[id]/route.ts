@@ -1,5 +1,5 @@
 import { requireFeature } from "@/lib/features";
-import { writeBlockOrder } from "@/lib/voteBlocks";
+import { blockVotes, writeBlockOrder } from "@/lib/voteBlocks";
 const seriesFeature = (kind: string) => (kind === "ELECTION" ? "elections" : "voteBlocks") as "elections" | "voteBlocks";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -22,6 +22,8 @@ const patchSchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   /** Blok w trakcie prowadzenia: świadome włączenie zmiany kolejności. */
   reorderUnlocked: z.boolean().optional(),
+  /** Kolejność, którą edytował operator - inna na serwerze oznacza zmianę innej osoby (bez nadpisania). */
+  baseIds: z.array(z.string().max(64)).max(200).optional(),
 });
 
 /** GET - stan wyborów (wybrani, pozostałe miejsca, propozycja kolejnej tury). */
@@ -48,7 +50,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
     await prisma.$transaction(async (tx) => {
       if (s.kind === "SERIES" && d.reorderUnlocked !== undefined) { await tx.voteSeries.update({ where: { id }, data: { reorderUnlocked: d.reorderUnlocked } }); s.reorderUnlocked = d.reorderUnlocked; }
-      if (d.voteIds && s.kind === "SERIES") await writeBlockOrder(tx, s, d.voteIds);
+      if (d.voteIds && s.kind === "SERIES") {
+        if (d.baseIds) {
+          const now = (await blockVotes(tx, id)).map((v) => v.id);
+          if (now.length !== d.baseIds.length || now.some((x, i) => x !== d.baseIds![i])) throw new HttpError(409, "Skład lub kolejność bloku zmieniła w międzyczasie inna osoba - zamknij okno i otwórz je ponownie.");
+        }
+        await writeBlockOrder(tx, s, d.voteIds);
+      }
       else if (d.voteIds) {
         if (new Set(d.voteIds).size !== d.voteIds.length) throw new HttpError(400, "Głosowanie występuje w serii dwa razy.");
         const oldIds = s.votes.map((v) => v.id);

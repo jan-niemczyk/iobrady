@@ -16,7 +16,6 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, sitti
   blocks?: { id: string; title: string }[]; onClose: () => void;
 }) {
   const [block, setBlock] = useState("");
-  const [unheld, setUnheld] = useState(false);
   const started = sittings.filter((x) => x.startedAt);
   const [sitting, setSitting] = useState("");
   const closed = useMemo(() => [...votes].sort((a, b) => (a.openedAt ?? "").localeCompare(b.openedAt ?? "") || (a.number ?? 0) - (b.number ?? 0)), [votes]);
@@ -39,7 +38,6 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, sitti
     if (organ) q.set("organ", organ);
     if (sitting) q.set("czesc", sitting);
     if (block) q.set("blok", block);
-    if (unheld) q.set("pozycje", "1");
     if (chosen.length !== visible.length) q.set("ids", chosen.map((v) => v.id).join(","));
     return `/api/meetings/${meetingId}/votes-report?${q}`;
   };
@@ -99,7 +97,6 @@ export function VotesReportModal({ meetingId, votes, agenda, organization, sitti
                 )}
                 <div className="col-12">
                   <label className="form-check mb-0"><input type="checkbox" className="form-check-input" checked={participation} onChange={(e) => setParticipation(e.target.checked)} /> <span className="form-check-label">Zestawienie udziału w głosowaniach jawnych</span></label>
-                  <label className="form-check mb-0"><input type="checkbox" className="form-check-input" checked={unheld} onChange={(e) => setUnheld(e.target.checked)} /> <span className="form-check-label">Pozycje nieprzeprowadzone (wewnętrzny)</span></label>
                 </div>
               </div>
               <fieldset>

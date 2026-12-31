@@ -301,25 +301,57 @@ export async function buildProtocolData(id: string) {
 
   type Block =
     | { kind: "point"; point: typeof points[number] }
+    | { kind: "resume"; point: typeof points[number]; entries: PointEntry[] }
     | { kind: "adhoc"; entries: PointEntry[] };
 
-  const blocks: Block[] = [];
-  let li = 0;
-  // Po indeksie (points to mapa 1:1 visibleAgenda) - dopasowanie po numerze i tytule myliło
-  // punkty bez numeru o tej samej nazwie (np. dwie "Przerwy").
-  for (const [pi, p] of visibleAgenda.entries()) {
-    const startMs = p.startedAt?.getTime();
-    if (startMs != null) {
-      const flushed: (PointEntry & { t: number })[] = [];
-      while (li < looseEntries.length && looseEntries[li].t <= startMs) {
-        flushed.push(looseEntries[li]); li++;
-      }
-      if (flushed.length > 0) blocks.push({ kind: "adhoc", entries: flushed.map(({ t: _t, ...rest }) => rest) });
-    }
-    blocks.push({ kind: "point", point: points[pi] });
+  // Przebieg w chronologii: punkt pojawia się, gdy się zaczął; czynność w punkcie już rozpatrywanym
+  // po czynnościach w innym miejscu (np. głosowania bloku) to powrót do rozpatrywania tego punktu.
+  type Ev = { t: number; seq: number } & ({ k: "start"; pi: number } | { k: "entry"; pi: number; e: PointEntry } | { k: "loose"; e: PointEntry });
+  const evs: Ev[] = [];
+  let seq = 0;
+  const atMs = (e: PointEntry) => (e.at ? new Date(e.at).getTime() : 0);
+  for (const [pi, a] of visibleAgenda.entries()) {
+    const start = a.startedAt?.getTime();
+    if (start != null) evs.push({ t: start, seq: seq++, k: "start", pi });
+    // Czynność bez czasu (lub sprzed otwarcia punktu) zostaje w pierwszym opisie punktu.
+    for (const e of points[pi].entries) evs.push({ t: Math.max(atMs(e), start ?? 0), seq: seq++, k: "entry", pi, e });
   }
-  if (li < looseEntries.length) {
-    blocks.push({ kind: "adhoc", entries: looseEntries.slice(li).map(({ t: _t, ...rest }) => rest) });
+  for (const { t, ...e } of looseEntries) evs.push({ t, seq: seq++, k: "loose", e: e as PointEntry });
+  evs.sort((x, y) => x.t - y.t || x.seq - y.seq);
+
+  const blocks: Block[] = [];
+  const firstBlock = new Map<number, number>();
+  const firstEntries = new Map<number, PointEntry[]>();
+  let cur: number | "adhoc" | null = null;
+  const openFirst = (pi: number) => { firstBlock.set(pi, blocks.length); firstEntries.set(pi, []); blocks.push({ kind: "point", point: { ...points[pi], entries: [] } }); cur = pi; };
+  for (const ev of evs) {
+    if (ev.k === "start") { if (!firstBlock.has(ev.pi)) openFirst(ev.pi); else cur = ev.pi; continue; }
+    if (ev.k === "loose") {
+      const last = blocks[blocks.length - 1];
+      if (cur === "adhoc" && last?.kind === "adhoc") last.entries.push(ev.e); else blocks.push({ kind: "adhoc", entries: [ev.e] });
+      cur = "adhoc";
+      continue;
+    }
+    if (!firstBlock.has(ev.pi)) { openFirst(ev.pi); firstEntries.get(ev.pi)!.push(ev.e); continue; }
+    if (cur === ev.pi) {
+      const last = blocks[blocks.length - 1];
+      if (last.kind === "resume") last.entries.push(ev.e); else firstEntries.get(ev.pi)!.push(ev.e);
+      continue;
+    }
+    blocks.push({ kind: "resume", point: points[ev.pi], entries: [ev.e] });
+    cur = ev.pi;
+  }
+  for (const [pi, i] of firstBlock) (blocks[i] as { point: typeof points[number] }).point.entries = firstEntries.get(pi)!;
+  // Punkty bez żadnej czynności: w kolejności porządku, po poprzednim punkcie; gdy żaden dalszy
+  // punkt nie był rozpatrywany - na końcu przebiegu (po powrotach do wcześniejszych punktów).
+  for (const [pi] of visibleAgenda.entries()) {
+    if (firstBlock.has(pi)) continue;
+    const laterRun = [...firstBlock.keys()].some((k) => k > pi);
+    let at = laterRun ? 0 : blocks.length;
+    if (laterRun) for (let j = pi - 1; j >= 0; j--) if (firstBlock.has(j)) { at = firstBlock.get(j)! + 1; break; }
+    blocks.splice(at, 0, { kind: "point", point: points[pi] });
+    for (const [k, v] of firstBlock) if (v >= at) firstBlock.set(k, v + 1);
+    firstBlock.set(pi, at);
   }
 
   const dateText = formatPlDate(mtg.scheduledAt) ?? "";

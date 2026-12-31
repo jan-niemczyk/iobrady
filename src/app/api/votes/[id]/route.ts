@@ -10,6 +10,7 @@ import { HttpError, lockVoteRow } from "@/lib/booth";
 
 import { z } from "zod";
 import { validationError } from "@/lib/http";
+import { baseOf, conflictResponse } from "@/lib/editVersion";
 
 const patchSchema = z.object({
   title: z.string().min(1).max(5000).optional(),
@@ -52,6 +53,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const vote = await prisma.vote.findUnique({ where: { id }, include: { options: true } });
   if (!vote) return new NextResponse("Not found", { status: 404 });
 
+  // Konflikt zapisu: ktoś inny zmienił pozycję po wczytaniu formularza - bez nadpisywania.
+  const base = baseOf(body);
+  if (base && vote.updatedAt.getTime() !== base.getTime()) return conflictResponse();
   const d = parsed.data;
   const fg = await voteFeatureGate(d); if (fg) return fg;
   const data: Record<string, unknown> = {};

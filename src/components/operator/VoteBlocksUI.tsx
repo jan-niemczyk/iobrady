@@ -155,34 +155,6 @@ export function BulkSettingsModal({ block, onClose, onDone }: { block: BlockInfo
   );
 }
 
-/** Podgląd karty uczestnika dla przygotowanej pozycji (bez wysyłania do uczestników). */
-export function CardPreviewModal({ vote, onClose }: { vote: BlockVote; onClose: () => void }) {
-  return (
-    <Modal title="Podgląd karty" onClose={onClose} footer={<button className="btn" onClick={onClose}>Zamknij</button>}>
-      <div className="border rounded p-3 d-flex flex-column gap-2" aria-label="Karta do głosowania">
-        <div className="small text-body-secondary">{vote.visibility === "SECRET" ? "Głosowanie tajne" : "Głosowanie jawne"}{vote.scope ? ` - ${vote.scope}` : ""}{vote.pinRequired ? " - wymagany PIN" : ""}{vote.boothMode ? " - tryb kotarkowy" : ""}</div>
-        <div className="fw-semibold fs-5" style={{ overflowWrap: "anywhere" }}>{vote.title}</div>
-        {vote.type === "STANDARD" && (
-          <div className="d-flex gap-2 flex-wrap">{["Za", "Przeciw", "Wstrzymuję się"].map((l) => <span key={l} className="btn btn-outline-secondary disabled">{l}</span>)}</div>
-        )}
-        {vote.type === "QUORUM" && <span className="btn btn-outline-secondary disabled align-self-start">Obecny</span>}
-        {vote.type === "LIST" && (
-          <>
-            <div className="small">Wybierz {vote.minSelections ?? 1}{vote.maxSelections != null && vote.maxSelections !== vote.minSelections ? ` - ${vote.maxSelections}` : ""}</div>
-            <ul className="list-unstyled mb-0">{vote.options.map((o, i) => <li key={i}><label className="form-check"><input type="checkbox" className="form-check-input" disabled /> <span className="form-check-label">{o.label}</span></label></li>)}</ul>
-          </>
-        )}
-        {vote.type === "PACKAGE" && (
-          <ul className="list-unstyled mb-0 d-flex flex-column gap-2">{vote.options.map((o, i) => (
-            <li key={i}><div>{o.positionNumber ? `${o.positionNumber}. ` : ""}{o.label}</div>{o.description && <div className="small text-body-secondary">{o.description}</div>}
-              <div className="d-flex gap-1 mt-1">{["Za", "Przeciw", "Wstrzymuję się"].map((l) => <span key={l} className="btn btn-sm btn-outline-secondary disabled">{l}</span>)}</div></li>
-          ))}</ul>
-        )}
-      </div>
-    </Modal>
-  );
-}
-
 /**
  * Zwinięta sekcja „Bezprzedmiotowość” w edycji pozycji: dwie listy z wyszukiwaniem i wielokrotnym
  * wyborem, cały punkt jednym działaniem, najpierw własny punkt i blok. Uwaga widoczna tylko dla operatora.

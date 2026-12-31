@@ -5,6 +5,7 @@ import { groupOfItem, jointGroups } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
 import { MeetingStatus } from "@prisma/client";
 import { meetingNameWithDate } from "@/lib/meetingName";
+import { isEnabled } from "@/lib/features";
 
 export async function GET(req: Request) {
   const session = await auth();
@@ -200,8 +201,26 @@ export async function GET(req: Request) {
       }
     : null;
 
+  // Pytania przed głosowaniem (opcja): tylko zapis i punkt porządku jako kontekst - bez tytułu
+  // i karty planowanego głosowania. Kolejka widoczna, gdy zapisy są otwarte albo uczestnik w niej czeka.
+  let questions: { listId: string; open: boolean; context: string | null; myEntryId: string | null; myStatus: string | null } | null = null;
+  if (await isEnabled("preVoteQuestions")) {
+    const ql = await prisma.speakerList.findMany({
+      where: { meetingId: active.meetingId, kind: "QUESTIONS" },
+      include: { entries: { where: { userId: session.user.id, status: { in: ["WAITING", "SPEAKING"] } }, select: { id: true, status: true } } },
+    });
+    const pick = ql.find((l) => l.questionsOpen) ?? ql.find((l) => l.entries.length > 0);
+    if (pick) {
+      const v = pick.voteId ? await prisma.vote.findUnique({ where: { id: pick.voteId }, select: { agendaItem: { select: { number: true, title: true, unnumbered: true } } } }) : null;
+      const a = v?.agendaItem;
+      questions = { listId: pick.id, open: pick.questionsOpen, context: a ? (a.unnumbered || !a.number ? a.title : `pkt ${a.number}. ${a.title}`) : null,
+        myEntryId: pick.entries[0]?.id ?? null, myStatus: pick.entries[0]?.status ?? null };
+    }
+  }
+
   return NextResponse.json({
     participantId: active.id,
+    questions,
     meetingId: active.meetingId,
     attendanceCheck,
     formalMotions,

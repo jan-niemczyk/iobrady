@@ -60,8 +60,8 @@ export const FEATURES = [
   { key: "weightedVotes", kind: "MODULE", name: "Głosy ważone", status: "planned", upgradeDefault: false,
     effect: "Wagi głosów oraz wynikające z nich obliczenia i raporty." },
 
-  { key: "preVoteQuestions", kind: "OPTION", name: "Pytania przed głosowaniem", status: "planned", upgradeDefault: false, section: "session",
-    effect: "Pytania uczestników przed głosowaniem (etap 7)." },
+  { key: "preVoteQuestions", kind: "OPTION", name: "Pytania przed głosowaniem", status: "active", upgradeDefault: false, section: "session",
+    effect: "Zapisy do pytań przed wskazanym przygotowanym głosowaniem, otwierane na żądanie." },
   { key: "jointDiscussion", kind: "OPTION", name: "Dyskusja łączna", status: "active", upgradeDefault: true, section: "session",
     effect: "Łączenie dyskusji nad kilkoma punktami porządku." },
   { key: "packageVotes", kind: "OPTION", name: "Głosowania pakietowe", status: "active", upgradeDefault: true, section: "session",

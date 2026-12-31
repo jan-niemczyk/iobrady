@@ -63,7 +63,7 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
 | `voteBlocks` | moduł | Bloki głosowań | działa | włączony |
 | `circulation` | moduł | Głosowania obiegowe | planowany | - |
 | `weightedVotes` | moduł | Głosy ważone | planowany | - |
-| `preVoteQuestions` | opcja (Obrady) | Pytania przed głosowaniem | planowana (etap 7) | - |
+| `preVoteQuestions` | opcja (Obrady) | Pytania przed głosowaniem | działa | wyłączona |
 | `jointDiscussion` | opcja (Obrady) | Dyskusja łączna | działa | włączona |
 | `packageVotes` | opcja (Obrady) | Głosowania pakietowe | działa | włączona |
 | `polls` | opcja (Obrady) | Ankiety i własne odpowiedzi | działa | włączona |
@@ -144,14 +144,30 @@ Ten plik ma pozwolić kolejnemu agentowi pracować bez poprzedniego czatu. Opisu
   - Blok może łączyć głosowania z kilku niekolejnych punktów i ad hoc; głosowania jednego punktu mogą trafić do różnych bloków. Osobno: bieżący punkt, blok, pozycja w bloku (`seriesPos`), lokalny wybór operatora i otwarte głosowanie. Rozpoczęcie i zakończenie bloku nie kończy punktów i niczego nie otwiera.
   - Trasy: `POST /api/vote-series/[id]/state` (`start` / `pause` / `resume` / `finish`, jeden prowadzony blok w posiedzeniu, wznowienie także zakończonego w dalszej części posiedzenia); `POST .../items` (`move` przed, po, na miejsce, do innego bloku albo poza blok; `add`; `duplicate` tuż po oryginale); `POST .../bulk` (jawność, większość, podstawa, ostateczność głosu dla przygotowanych); `POST .../copy` (kopia bloku); `PATCH /api/vote-series/[id]` (`description`, `reorderUnlocked`).
   - Kolejność (`writeBlockOrder()` w `src/lib/voteBlocks.ts`): przeprowadzone pozycje zostają na swoich miejscach, historia nie jest przenumerowywana; głosowania komisji otwierane razem zostają w jednym bloku i obok siebie; w prowadzonym bloku zmiana kolejności wymaga świadomego włączenia (`reorderUnlocked`, zerowane przy zakończeniu). Formularz serii sortuje po `seriesPos`.
-  - Interfejs: zaznaczanie przygotowanych pozycji i „Blok z zaznaczonych”, nagłówek bloku ze stanem i opisem, przyciski prowadzenia, „Ustawienia pozycji…”, „Kopiuj blok”, włączanie zmiany kolejności; w wierszu: w górę / w dół, „Przenieś…”, „Duplikuj”, „Podgląd karty”. Tworzenie z tekstu i z porządku obrad zostaje poza modułem.
+  - Interfejs: zaznaczanie przygotowanych pozycji i „Blok z zaznaczonych”; blok to jedna pozycja listy głosowań (stan, „pozostało N z M”, „Otwórz”). Tworzenie z tekstu i z porządku obrad zostaje poza modułem. Przy wyłączonym module pozycje istniejącego bloku są zwykłymi wierszami pod nagłówkiem.
+  - **Widok bloku (etap 7/8)** - `src/components/operator/BlockView.tsx`, zastępuje lewą i środkową kolumnę panelu (prawa: ekran, obecność, sprawdzenie kworum, komunikaty zostaje; lista mówców, kolejka pytań i wnioski formalne pod widokiem).
+    - Lewa część: cały blok przewijany niezależnie, grupy wg punktów porządku (punkt wracający później - nowa grupa), wyszukiwanie po tytule, pozycji i numerze, stan pozycji (przygotowane bez plakietki; trwa, przeprowadzone, bezprzedmiotowe, pominięte, przerwane, anulowane). Nagłówek: nazwa, stan, „pozostało N z M”, obecność innych operatorów (`EditPresence` `block:<id>`).
+    - Prawa część: poprzedni wynik w bloku, treść, organ, rodzaj, większość, kworum, wyłączeni, skutki (bezprzedmiotowość), wynik; trwające głosowanie (ten sam panel co poza blokiem) i jego zamknięcie w tym samym miejscu. Główna czynność „Otwórz głosowanie” w stałym miejscu; „Edytuj”, „Pomiń/Przywróć”, „Pytania”; rzadkie w menu „Więcej” (w górę / w dół, przenieś, wstaw przed / po, duplikuj, bezprzedmiotowe). Menu „Blok”: dodaj na końcu, ad hoc, kolejność i skład, ustawienia pozycji, zmiana kolejności, kopia.
+    - Po zamknięciu przycisk „Następna dostępna: N.” - bez automatycznego przełączenia i otwarcia. Wybór i wyszukiwanie są pamiętane w panelu na blok (odświeżenie stanu, przerwa, powrót z panelu po wniosku formalnym).
+    - Pominięcie: `Vote.skippedAt` (`POST /api/votes/[id]/skip`, CORE, bez uzasadnienia, wpis `VOTE_SKIPPED`); pozycja zostaje przygotowana, propozycja kolejnej ją omija; otwarcie czyści pominięcie.
+    - Wskazanie dla prezentacji: `VoteSeries.focusVoteId` (`POST /api/vote-series/[id]/focus`) ustawiane przy wyborze przygotowanej pozycji w prowadzonym bloku. Prezentacja podświetla wyłącznie punkt porządku (otwartego głosowania, wskazanej albo pierwszej dostępnej pozycji), bez tytułu i karty. Uczestnik i przewodniczący nie dostają wskazania.
+    - Konflikt zapisu: `Vote.updatedAt`; edycja wysyła `baseUpdatedAt`, zmiana innej osoby daje 409 `conflict` (wybór: wczytaj aktualną / nadpisz). Kolejność i skład bloku: `baseIds` w `PATCH /api/vote-series/[id]`, różnica - 409 bez zapisu.
+    - Przewodniczący (`/api/chairperson/[id]`, `block`): przebieg prowadzonego lub wstrzymanego bloku z treścią, organem, większością, skutkami, przyczynami i wynikiem; rozwijana pozycja lokalnie na tablecie.
   - **Bezprzedmiotowość** (`src/lib/irrelevance.ts`, `PUT /api/votes/[id]/irrelevance` - wymaga modułu): zwinięta sekcja w edycji pozycji z listami „Przyjęcie powoduje bezprzedmiotowość” i „Odrzucenie powoduje bezprzedmiotowość” (wyszukiwanie, wielokrotny wybór, cały punkt jednym działaniem, najpierw własny punkt i blok, potem pozostałe przygotowane pozycje posiedzenia).
     - Walidacja: trwałe ID, brak wskazania siebie, sprzeczność (ten sam cel na obu listach) 409, cykl 409, źródło bez jednego rozstrzygnięcia (pakiet, lista, sondaż) 400, inny organ głosujący 409 - każda komisja ma własne rozstrzygnięcie.
     - Skutek: po skutecznym wyniku źródła (wynik stosowany po reasumpcji) nieotwarte cele dostają `IRRELEVANT`. Brak kworum, anulowanie, pominięcie i przerwanie nie są odrzuceniem. Otwarcie bezprzedmiotowej pozycji jest blokowane także w API. Pozycje otwarte lub zamknięte z aktywną przyczyną: tylko konflikt w panelu, historia bez zmian.
     - Przeliczenie (`recomputeIrrelevance()`): po zmianie powiązań, zamknięciu, korekcie większości, anulowaniu, reasumpcji i usunięciu. Usunięcie jednej z dwóch przyczyn nie odblokowuje pozycji. Ręczne oznaczenie i przywrócenie (`POST /api/votes/[id]/irrelevant`, CORE, bez uzasadnienia) jest zapamiętane i wygrywa z przeliczeniem.
     - Kopia bloku przenosi powiązania tylko między nowymi ID; pominięte powiązania zewnętrzne wraca jako `skippedLinks`. Kopia pojedynczej pozycji powiązań nie przenosi.
   - Widoczność: przyczyny z numerami źródeł, konflikt i uwagi tylko w panelu operatora. Radny, ekran sali i widok publiczny nie dostają przyczyn; publicznie pokazywane są tylko głosowania przeprowadzone.
-  - Raport zbiorczy: filtr `blok=<id>`; `pozycje=1` (wersja wewnętrzna) dodaje sekcję „Pozycje nieprzeprowadzone” z samym tytułem i stanem (nieotwarte / bezprzedmiotowe / anulowane / przerwane), bez numeru, czasu, wyniku i przyczyny. Protokół zachowuje chronologię; raport indywidualny bez zmian.
+  - Raport zbiorczy: filtr `blok=<id>`; tylko głosowania przeprowadzone (wydruk pozycji nieprzeprowadzonych usunięty w etapie 7). Raport indywidualny bez zmian.
+  - Raport zbiorczy (układ od etapu 7): pasek „Głosowanie nr N” bez numeru posiedzenia; pod tytułem tylko „Głosuje: …” / „Głosowanie tajne” i godzina zakończenia (data przy kilku dniach); bez operatora, rodzaju, kworum i nagłówka wykazu imiennego. Statystyki w jednej czarnej tabeli (głosy, skład, a gdy większość inna niż zwykła - np. „W. BEZWZGLĘDNA” z progiem). Wszystkie linie czarne.
+  - Protokół: przebieg chronologiczny. Czynność w punkcie już rozpatrywanym, gdy w międzyczasie rozpatrywano inny, to „Ad N. tytuł” (pogrubione) z „Powrót do rozpatrywania punktu.” i dalszym przebiegiem. Punkty bez czynności na końcu, gdy żaden dalszy punkt nie był rozpatrywany. Głosowanie wg wzoru: „Głosowanie nr N” (pogrubione), tytuł, „Wynik głosowania:”, „Głosowało - n”, „Za - n”, „Przeciw - n”, „Wstrzymało się - n”; bez oceny wyniku (przyjęto/odrzucono tylko w panelu i u przewodniczącego).
+- **`preVoteQuestions`** (etap 7/8, opcja na karcie „Obrady”, domyślnie wyłączona, niezależna od bloków)
+  - Model: `SpeakerList.kind = QUESTIONS`, `voteId`, `questionsOpen` (indeks, bez nowego `@unique`). Kolejka to zwykła lista mówców: zapis, wycofanie, kolejność, czas wystąpienia; bez profilu dyskusji; oddzielna od dyskusji nad punktem.
+  - `POST /api/votes/[id]/questions` `{ open }` - operator albo przewodniczący posiedzenia; tylko przygotowane głosowanie; otwarte zapisy w posiedzeniu naraz jedne. Otwarcie głosowania zamyka zapisy (`openVote`). Bez pól w kreatorze.
+  - Obsługa: przycisk „Pytania (n)” przy przygotowanym głosowaniu i w widoku bloku, panel kolejki „Pytania: …” w środkowej kolumnie. Przewodniczący: kolejka z udzielaniem głosu i zamykaniem zapisów, otwieranie przy pozycjach bloku i głosowaniach bieżącego punktu.
+  - Uczestnik (`/api/me/session` `questions`): tylko zapis / wycofanie i punkt porządku jako kontekst - bez tytułu, karty i zapowiedzi głosowania. Ekran sali i OBS bez zmian.
+  - Opcja wyłączona: przyciski, kolejka i dane uczestnika znikają (trasa 403); zwykła dyskusja działa.
 - **Opcje głosowania**
   - `packageVotes` (`type = PACKAGE`), `polls` (`pollMode`), `booth` (`boothMode`), `votePin` (`pinRequired`).
   - Serwer: `voteFeatureGate()` przy tworzeniu (pojedynczo i zbiorczo) i edycji; `voteFeatureError()` przy otwarciu (`src/lib/openVote.ts`).
@@ -298,9 +314,7 @@ Pojedynczy plik uruchamiaj z `--no-deps`. Testy, które zmieniają ustawienia ca
   - Waga uczestnika w składzie organu.
   - Obliczenia większości i kworum z wagami (`src/lib/quorum.ts`, obliczenia wyniku) oraz kolumna wagi w raportach.
   - Bez modułu wszystkie wagi wynoszą 1.
-- **`preVoteQuestions` - Pytania przed głosowaniem (etap 7)**
-  - Opcja na karcie „Obrady”.
-  - Zgłaszanie pytań przez uczestników przed otwarciem głosowania, widok prowadzącego.
+- **`preVoteQuestions`** - przeniesione do działających (sekcja 2).
 
 ## 7. Uzasadnienia
 

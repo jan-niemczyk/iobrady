@@ -23,7 +23,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     participation: q.get("participation") === "1",
     organ: q.get("organ") || null,
     block: q.get("blok") || null,
-    unheld: q.get("pozycje") === "1",
     sitting: /^\d{1,3}$/.test(q.get("czesc") ?? "") ? Number(q.get("czesc")) : null,
   });
   if (!r) return NextResponse.json({ error: "Nie znaleziono posiedzenia." }, { status: 404 });

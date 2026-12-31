@@ -19,6 +19,7 @@ export interface SeriesState {
   description?: string | null;
   state?: string;
   reorderUnlocked?: boolean;
+  focusVoteId?: string | null;
 }
 
 export interface SeriesVote {
@@ -69,6 +70,8 @@ export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onD
   const [top, setTop] = useState(series?.advanceTop != null ? String(series.advanceTop) : "");
   // Kolejność z seriesPos (stan posiedzenia jest posortowany inaczej).
   const [ids, setIds] = useState<string[]>(() => series ? votes.filter((v) => v.seriesId === series.id).sort((a, b) => (a.seriesPos ?? 0) - (b.seriesPos ?? 0)).map((v) => v.id) : (initialIds ?? []));
+  // Skład z chwili otwarcia okna: zmiana innej osoby w międzyczasie zostanie zgłoszona, bez nadpisania.
+  const [baseIds] = useState<string[]>(() => (series ? votes.filter((v) => v.seriesId === series.id).sort((a, b) => (a.seriesPos ?? 0) - (b.seriesPos ?? 0)).map((v) => v.id) : []));
   const [busy, setBusy] = useState(false);
   const byId = useMemo(() => new Map(votes.map((v) => [v.id, v])), [votes]);
   const fixed = (id: string) => { const s = byId.get(id)?.status; return s !== "READY" && s !== "DRAFT" && s !== "IRRELEVANT"; };
@@ -80,7 +83,7 @@ export function SeriesModal({ meetingId, series, votes, initialIds, onClose, onD
     const cfg = kind === "ELECTION" ? { seats: Math.max(1, parseInt(seats, 10) || 1), advanceRule: rule, advanceTop: rule === "TOP" && top ? parseInt(top, 10) : null } : {};
     setBusy(true);
     const r = series
-      ? await send("PATCH", `/api/vote-series/${series.id}`, { title, voteIds: ids, ...cfg, ...desc })
+      ? await send("PATCH", `/api/vote-series/${series.id}`, { title, voteIds: ids, ...(series.kind === "SERIES" ? { baseIds } : {}), ...cfg, ...desc })
       : await send("POST", `/api/meetings/${meetingId}/vote-series`, { title, kind, voteIds: ids, ...cfg, ...desc });
     setBusy(false);
     if (!r) return;

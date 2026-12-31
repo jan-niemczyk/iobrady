@@ -170,6 +170,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       // Bezprzedmiotowość (etap 6): przyczyny z numerami źródeł, konflikty i powiązania - tylko operator.
       const irr = await irrelevanceView(prisma, meeting.id);
       return meeting.votes.map(v => ({
+      skippedAt: v.skippedAt?.toISOString() ?? null,
+      excludedNames: meeting.participants.filter((p) => p.excludedFromVoteIds.includes(v.id)).map((p) => `${p.user.firstName} ${p.user.lastName}`),
+      updatedAt: v.updatedAt.toISOString(),
       irrelevance: {
         manual: v.irrelevantManual,
         causes: (irr.causes.get(v.id) ?? []).map((c) => ({ sourceVoteId: c.sourceVoteId, sourceNumber: c.sourceNumber, sourceTitle: c.sourceTitle, outcome: c.outcome })),
@@ -222,7 +225,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     })),
     // Serie głosowań i wybory (rozdz. 15): kolejność, stan wyborów i propozycja kolejnej tury.
     voteSeries: await Promise.all((await prisma.voteSeries.findMany({ where: { meetingId: meeting.id }, orderBy: { createdAt: "asc" } })).map(async (vs) => ({
-      id: vs.id, title: vs.title, kind: vs.kind, seats: vs.seats, description: vs.description, state: vs.state, reorderUnlocked: vs.reorderUnlocked,
+      id: vs.id, title: vs.title, kind: vs.kind, seats: vs.seats, description: vs.description, state: vs.state, reorderUnlocked: vs.reorderUnlocked, focusVoteId: vs.focusVoteId,
       startedAt: vs.startedAt?.toISOString() ?? null, pausedAt: vs.pausedAt?.toISOString() ?? null, finishedAt: vs.finishedAt?.toISOString() ?? null, advanceRule: vs.advanceRule, advanceTop: vs.advanceTop, withdrawn: vs.withdrawn,
       election: vs.kind === "ELECTION" ? await seriesElection(prisma, vs.id) : null,
     }))),
@@ -232,6 +235,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       stats: await listStats(prisma, sl),
       agendaItemId: sl.agendaItemId,
       jointLeadId: sl.jointLeadId,
+      kind: sl.kind, voteId: sl.voteId, questionsOpen: sl.questionsOpen,
       selfSignupEnabled: sl.selfSignupEnabled,
       allowRegular: sl.allowRegular,
       allowAdVocem: sl.allowAdVocem,

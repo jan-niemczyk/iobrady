@@ -35,7 +35,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const data = a === "start" ? { state: "ACTIVE", startedAt: now, pausedAt: null }
       : a === "pause" ? { state: "PAUSED", pausedAt: now }
       : a === "resume" ? { state: "ACTIVE", pausedAt: null, finishedAt: null }
-      : { state: "FINISHED", finishedAt: now, pausedAt: null, reorderUnlocked: false };
+      : { state: "FINISHED", finishedAt: now, pausedAt: null, reorderUnlocked: false, focusVoteId: null };
     await prisma.$transaction(async (tx) => {
       const upd = await tx.voteSeries.updateMany({ where: { id, state: s.state }, data });
       if (!upd.count) throw new HttpError(409, "Stan bloku zmienił się - odśwież widok.");

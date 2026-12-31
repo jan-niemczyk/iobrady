@@ -1,7 +1,5 @@
 import { prisma } from "@/lib/db";
 import { buildVoteReportData, type ReportData, type ReportPerson } from "@/lib/voteReportData";
-import { evaluateQuorum } from "@/lib/quorum";
-import { voteBases } from "@/lib/voteBases";
 import { formatPlDate } from "@/lib/meetingName";
 import { comparePl } from "@/lib/sortPl";
 
@@ -26,8 +24,6 @@ export interface VotesReportOptions {
   organ?: string | null;
   /** Tylko głosowania jednego bloku głosowań (etap 6). */
   block?: string | null;
-  /** Widok wewnętrzny operatora: także pozycje nieprzeprowadzone (bez numeru, czasu i wyniku). */
-  unheld?: boolean;
   /** Tylko głosowania jednej części posiedzenia (rozdz. 5). */
   sitting?: number | null;
 }
@@ -43,10 +39,12 @@ export interface ReportVote {
   title: string;
   description: string | null;
   organ: string;
-  when: string;          // data i godziny otwarcia - zamknięcia
-  kind: string;          // "jawne, zwykła karta" itd.
-  majority: string;      // podstawa obliczenia
-  quorum: string | null;
+  /** Organ głosowania, gdy inny niż organ posiedzenia (komisja). */
+  scopeLabel: string | null;
+  /** Godzina zakończenia (z datą, gdy posiedzenie trwało kilka dni). */
+  closeTime: string;
+  /** Większość inna niż zwykła: skrót i próg głosów za (np. „W. BEZWZGLĘDNA”, 3). */
+  majorityStat: [string, number] | null;
   decision: string | null;
   counts: [string, number][];
   /** Lista kandydatów / pozycje pakietu - wiersze tabeli wyników. */
@@ -55,9 +53,6 @@ export interface ReportVote {
   names: NameGroup[];
   /** Siatka liczb: z lewej skład i obecność, z prawej głosy. */
   grid: { left: [string, number][]; right: [string, number][] };
-  date: string;
-  times: string;
-  operator: string | null;
   notes: string[];
   batchId: string | null;
 }
@@ -70,8 +65,6 @@ export interface VotesReport {
   variant: "full" | "short";
   votes: ReportVote[];
   participation: ParticipationTable[];
-  /** Pozycje nieprzeprowadzone (tylko widok wewnętrzny): tytuł i stan, bez przyczyny i wyniku. */
-  unheld: { title: string; state: string }[];
 }
 
 const TZ = "Europe/Warsaw";
@@ -79,9 +72,6 @@ const hms = (d: Date | null) => (d ? d.toLocaleTimeString("pl-PL", { hour: "2-di
 const dmy = (d: Date | null) => (d ? d.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: TZ }) : "-");
 const nm = (p: ReportPerson) => `${p.lastName} ${p.firstName}`;
 
-const KIND_LABEL: Record<string, string> = { SIMPLE: "zwykła większość głosów", ABSOLUTE: "bezwzględna większość", QUALIFIED_TWO_THIRDS: "większość 2/3", QUALIFIED_THREE_FIFTHS: "większość 3/5" };
-const BASE_LABEL: Record<string, string> = { OF_VOTERS: "głosujących", OF_PRESENT: "obecnych", OF_FULL_BODY: "ustawowego składu" };
-const TYPE_LABEL: Record<string, string> = { STANDARD: "za / przeciw / wstrzymuję się", LIST: "wybór z listy", PACKAGE: "pakiet pozycji", QUORUM: "sprawdzenie kworum" };
 
 function peopleByMark(d: ReportData) {
   const all = (d.groups ?? []).flatMap((g) => g.people);
@@ -123,7 +113,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
   const ids = votes.map((v) => v.id);
   const [opinions, audits] = await Promise.all([
     prisma.committeeOpinion.findMany({ where: { voteId: { in: ids }, supersededAt: null }, include: { draft: { select: { number: true } }, orgUnit: { select: { name: true } } } }),
-    prisma.auditLog.findMany({ where: { meetingId, action: { in: ["VOTE_MAJORITY_RECOMPUTED", "VOTE_OPENED"] } }, include: { user: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: "asc" } }),
+    prisma.auditLog.findMany({ where: { meetingId, action: { in: ["VOTE_MAJORITY_RECOMPUTED"] } }, include: { user: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: "asc" } }),
   ]);
   const srcIds = [...new Set(votes.map((v) => v.sourceVoteId).filter((x): x is string => !!x))];
   const srcNumber = new Map((srcIds.length ? await prisma.vote.findMany({ where: { id: { in: srcIds } }, select: { id: true, number: true } }) : []).map((x) => [x.id, x.number]));
@@ -131,6 +121,7 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
   const draftByItem = new Map(meeting.agenda.map((a) => [a.id, a.resolutionDraft?.number ?? null]));
 
   const variant = opts.variant ?? "full";
+  const multiDay = new Set(votes.map((v) => dmy(v.closedAt))).size > 1;
   const out: ReportVote[] = [];
   const participation = new Map<string, Map<string, { voted: number; eligible: number }>>();
   const partTotals = new Map<string, number>();
@@ -140,7 +131,6 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     if (!d) continue;
     const secret = v.visibility === "SECRET";
     const { all, by } = peopleByMark(d);
-    const bases = voteBases(v);
     const absent = all.filter((p) => p.mark === "nb.").length;
     const excluded = all.filter((p) => p.mark === "wykl.").length;
     const cast = v.resultCastCount ?? 0;
@@ -157,14 +147,9 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
       if (excluded) counts.push(["Wyłączeni", excluded]);
     }
 
-    const majority = v.type === "QUORUM" || v.type === "LIST"
-      ? (v.type === "LIST" ? `${v.pollMode ? "ankieta" : "wybór z listy"}${v.maxSelections ? `, najwyżej ${v.maxSelections}` : ""}` : "-")
-      : v.majorityKind === "SIMPLE"
-        ? `${KIND_LABEL.SIMPLE} (więcej głosów za niż przeciw)`
-        : `${KIND_LABEL[v.majorityKind] ?? v.majorityKind} ${BASE_LABEL[v.majorityBase] ?? ""}${d.majorityPart ? `, próg ${d.majorityPart.split(" - ").pop()} głosów za` : ""}`;
-    const q = evaluateQuorum(meeting, bases.fullBody, bases.present);
-    const quorumMet = v.resultQuorumMet ?? q.met;
-    const quorum = v.type === "QUORUM" ? null : `obecnych ${bases.present} z ${bases.fullBody}, wymagane ${q.requiredCount} - ${quorumMet ? "kworum jest" : "brak kworum"}`;
+    // Większość tylko, gdy inna niż zwykła: skrót i próg z raportu indywidualnego („W. 3/5 - 4”).
+    const mp = v.type === "STANDARD" || v.type === "PACKAGE" ? d.majorityPart?.match(/^(.*) - (\d+)$/) : null;
+    const majorityStat: [string, number] | null = v.majorityKind !== "SIMPLE" && mp ? [mp[1].trim(), Number(mp[2])] : null;
 
     const right: [string, number][] = v.type === "QUORUM"
       ? [["Potwierdziło obecność", cast]]
@@ -209,7 +194,6 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     for (const o of opinions.filter((x) => x.voteId === v.id)) notes.push(`Wynik dołączony jako opinia: ${o.orgUnit.name}, projekt nr ${o.draft.number}.`);
     if (v.sourceKind && v.sourceVoteId) notes.push(`${v.sourceKind === "RESUMPTION" ? "Reasumpcja" : "Ponowienie"} głosowania nr ${srcNumber.get(v.sourceVoteId) ?? "-"}.`);
     for (const a of auditFor(v.id, "VOTE_MAJORITY_RECOMPUTED")) notes.push(`Korekta: przeliczono większość ${dmy(a.createdAt)} ${hms(a.createdAt)}${a.user ? ` (${a.user.firstName} ${a.user.lastName})` : ""}.`);
-    const opener = auditFor(v.id, "VOTE_OPENED")[0]?.user;
 
     out.push({
       id: v.id, number: v.number, type: v.type, secret,
@@ -217,12 +201,10 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
       itemTitle: d.itemTitle ?? (v.contextLabel?.trim() || null),
       title: v.title, description: v.description ?? null,
       organ: v.scopeLabel ?? organization,
+      scopeLabel: v.scopeLabel ?? null,
       grid: { left, right },
-      date: dmy(v.openedAt ?? v.closedAt), times: `${hms(v.openedAt)} - ${hms(v.closedAt)}`,
-      operator: opener ? `${opener.firstName} ${opener.lastName}` : null,
-      when: `${dmy(v.openedAt ?? v.closedAt)}, godz. ${hms(v.openedAt)} - ${hms(v.closedAt)}${opener ? `, operator: ${opener.firstName} ${opener.lastName}` : ""}`,
-      kind: `${secret ? "tajne" : "jawne"}, ${TYPE_LABEL[v.type] ?? v.type}`,
-      majority, quorum,
+      closeTime: `${multiDay ? `${dmy(v.closedAt)}, ` : ""}godz. ${hms(v.closedAt)}`,
+      majorityStat,
       decision: d.decision?.label ?? null,
       counts, rows, rowHeader, names, notes, batchId: v.batchId,
     });
@@ -250,10 +232,6 @@ export async function buildVotesReport(meetingId: string, opts: VotesReportOptio
     dateText,
     variant,
     votes: out,
-    unheld: opts.unheld ? (await prisma.vote.findMany({
-      where: { meetingId, status: { in: ["READY", "DRAFT", "IRRELEVANT", "CANCELLED", "INTERRUPTED"] }, ...(opts.block ? { seriesId: opts.block } : {}) },
-      orderBy: [{ seriesPos: "asc" }, { createdAt: "asc" }], select: { title: true, status: true },
-    })).map((v) => ({ title: v.title, state: v.status === "IRRELEVANT" ? "bezprzedmiotowe" : v.status === "CANCELLED" ? "anulowane" : v.status === "INTERRUPTED" ? "przerwane" : "nieotwarte" })) : [],
     participation: [...participation.entries()].map(([organ, m]) => ({
       organ, total: partTotals.get(organ) ?? 0,
       rows: [...m.entries()].map(([name, r]) => ({ name, ...r })).sort((a, b) => comparePl(a.name, b.name)),

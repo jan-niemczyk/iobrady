@@ -250,7 +250,19 @@ async function buildDisplayPayload(meetingId: string) {
   // Lista mówców aktywnego punktu
   // Dyskusja łączna: lista punktu prowadzącego i oznaczenie "Pkt 1, 2 i 5 porz. obrad".
   const allJoint = await jointGroups(prisma, meetingId);
-  const joint = m.currentAgendaItem?.separateDiscussion ? null : groupOfItem(allJoint, m.currentAgendaItemId);
+  // Prowadzony blok głosowań: podświetlony jest punkt, w ramach którego trwa albo będzie otwierane
+  // kolejne głosowanie (otwarte, wskazane przez obsługę albo pierwsze dostępne). Tylko punkt - bez
+  // tytułu i karty głosowania.
+  const shownItem = await (async () => {
+    if (!(await getFeatures()).voteBlocks) return m.currentAgendaItem;
+    const blk = await prisma.voteSeries.findFirst({ where: { meetingId, kind: "SERIES", state: "ACTIVE" }, select: { id: true, focusVoteId: true } });
+    if (!blk) return m.currentAgendaItem;
+    const bv = await prisma.vote.findMany({ where: { seriesId: blk.id }, orderBy: [{ seriesPos: "asc" }, { createdAt: "asc" }], select: { id: true, status: true, skippedAt: true, agendaItemId: true } });
+    const pick = bv.find((v) => v.status === "OPEN") ?? bv.find((v) => v.id === blk.focusVoteId && v.status === "READY") ?? bv.find((v) => v.status === "READY" && !v.skippedAt);
+    if (!pick?.agendaItemId || pick.agendaItemId === m.currentAgendaItemId) return m.currentAgendaItem;
+    return (await prisma.agendaItem.findUnique({ where: { id: pick.agendaItemId } })) ?? m.currentAgendaItem;
+  })();
+  const joint = shownItem?.separateDiscussion ? null : groupOfItem(allJoint, shownItem?.id ?? null);
   const jointItems = (g: NonNullable<typeof joint>) => g.items.map((i) => ({ number: i.unnumbered ? null : i.number, title: i.title }));
   const cur = m.currentAgendaItem;
   const activeSpeakerList = cur ? m.speakerLists.find((sl) => listMatches(sl, cur)) ?? null : null;
@@ -442,8 +454,8 @@ async function buildDisplayPayload(meetingId: string) {
       return { id: a.id, number: a.number, title: a.title, status: a.status, isSubItem: a.isSubItem, unnumbered: a.unnumbered, presenter: a.presenter, committee: a.committee ?? null, jointKey: g?.leadId ?? null, jointLabel: g?.label ?? null };
     }),
     // Aktualny punkt - używany w AUTO
-    currentAgendaItem: m.currentAgendaItem
-      ? { id: m.currentAgendaItem.id, number: m.currentAgendaItem.number, title: m.currentAgendaItem.title, unnumbered: m.currentAgendaItem.unnumbered, jointLabel: joint?.label ?? null, joint: joint ? { label: joint.label, leadId: joint.leadId, items: jointItems(joint) } : null }
+    currentAgendaItem: shownItem
+      ? { id: shownItem.id, number: shownItem.number, title: shownItem.title, unnumbered: shownItem.unnumbered, jointLabel: joint?.label ?? null, joint: joint ? { label: joint.label, leadId: joint.leadId, items: jointItems(joint) } : null }
       : null,
     // Wpięty punkt - używany w PINNED_AGENDA
     pinnedAgendaItem: pinnedAgendaItem

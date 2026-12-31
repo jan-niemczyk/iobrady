@@ -7,6 +7,8 @@ import { evaluateQuorum } from "@/lib/quorum";
 import { comparePl } from "@/lib/sortPl";
 import { listMatches } from "@/lib/jointDiscussion";
 import { NextResponse } from "next/server";
+import { getFeatures } from "@/lib/features";
+import { irrelevanceView } from "@/lib/irrelevance";
 
 export const dynamic = "force-dynamic";
 
@@ -191,6 +193,61 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
 
   const isBreak = m.displayMode === "BREAK" || m.status === "PAUSED";
 
+  // Blok głosowań (etap 7): przebieg prowadzonego (albo wstrzymanego) bloku z treścią, organem,
+  // większością, kworum, skutkami i wynikiem. Bez wskazania operatora (jego wybór jest prywatny).
+  const features = await getFeatures();
+  const KIND: Record<string, string> = { SIMPLE: "zwykła", ABSOLUTE: "bezwzględna", QUALIFIED_TWO_THIRDS: "kwalifikowana 2/3", QUALIFIED_THREE_FIFTHS: "kwalifikowana 3/5" };
+  const blockRow = features.voteBlocks
+    ? (await prisma.voteSeries.findMany({ where: { meetingId, kind: "SERIES", state: { in: ["ACTIVE", "PAUSED"] } }, orderBy: { createdAt: "asc" }, select: { id: true, title: true, state: true } }))
+        .sort((a, b) => (a.state === "ACTIVE" ? 0 : 1) - (b.state === "ACTIVE" ? 0 : 1))[0] ?? null
+    : null;
+  const block = blockRow ? await (async () => {
+    const bv = await prisma.vote.findMany({
+      where: { seriesId: blockRow.id }, orderBy: [{ seriesPos: "asc" }, { createdAt: "asc" }],
+      select: { id: true, title: true, number: true, status: true, type: true, visibility: true, description: true, skippedAt: true, majorityKind: true, scopeLabel: true, agendaItemId: true,
+        resultYes: true, resultNo: true, resultAbstain: true, resultCastCount: true, resultPassed: true, pollMode: true, options: { orderBy: { order: "asc" }, select: { label: true } } },
+    });
+    const irr = await irrelevanceView(prisma, meetingId);
+    const item = (id: string | null) => m.agenda.find((a) => a.id === id) ?? null;
+    return {
+      title: blockRow.title, state: blockRow.state,
+      remaining: bv.filter((v) => v.status === "READY").length, total: bv.length,
+      items: bv.map((v, i) => {
+        const a = item(v.agendaItemId);
+        const links = irr.links.get(v.id) ?? null;
+        return {
+          id: v.id, pos: i + 1, number: v.number, title: v.title, status: v.status, skipped: !!v.skippedAt, description: v.description,
+          item: a ? (a.unnumbered || !a.number ? a.title : `${a.number}. ${a.title}`) : null,
+          scope: v.scopeLabel, secret: v.visibility === "SECRET", type: v.type,
+          majority: v.type === "STANDARD" && !v.pollMode ? KIND[v.majorityKind] ?? v.majorityKind : null,
+          options: v.options.map((o) => o.label),
+          effects: links ? { adopted: links.adopted.length, rejected: links.rejected.length } : null,
+          causes: (irr.causes.get(v.id) ?? []).map((c) => c.sourceNumber),
+          result: v.status === "CLOSED" ? { yes: v.resultYes ?? 0, no: v.resultNo ?? 0, abstain: v.resultAbstain ?? 0, cast: v.resultCastCount ?? 0, passed: v.resultPassed } : null,
+        };
+      }),
+    };
+  })() : null;
+
+  // Pytania przed głosowaniem (opcja): otwarte zapisy i kolejka; przewodniczący może je otwierać i zamykać.
+  const qLists = features.preVoteQuestions ? m.speakerLists.filter((sl) => sl.kind === "QUESTIONS") : [];
+  const qList = qLists.find((l) => l.questionsOpen) ?? qLists.find((l) => l.entries.some((e) => e.status === "WAITING" || e.status === "SPEAKING")) ?? null;
+  const qVote = qList?.voteId ? await prisma.vote.findUnique({ where: { id: qList.voteId }, select: { id: true, title: true } }) : null;
+  const qCandidates = features.preVoteQuestions && m.currentAgendaItemId
+    ? await prisma.vote.findMany({ where: { meetingId, agendaItemId: m.currentAgendaItemId, status: "READY", OR: [{ seriesId: null }, { series: { kind: { not: "SERIES" } } }] }, orderBy: { createdAt: "asc" }, select: { id: true, title: true } })
+    : [];
+  const questions = features.preVoteQuestions ? {
+    enabled: true,
+    candidates: qCandidates,
+    active: qList && qVote ? {
+      voteId: qVote.id, voteTitle: qVote.title, open: qList.questionsOpen,
+      entries: qList.entries.filter((e) => e.status === "WAITING" || e.status === "SPEAKING").map((e) => ({
+        id: e.id, userName: e.speakerName ?? (e.user ? `${e.user.firstName} ${e.user.lastName}` : "-"), status: e.status,
+        startedAt: e.startedAt?.toISOString() ?? null, timeLimitSec: e.timeLimitSec, timeAdjustmentSec: e.timeAdjustmentSec ?? 0,
+      })),
+    } : null,
+  } : null;
+
   return NextResponse.json({
     organization: {
       name: settings?.organizationName ?? null,
@@ -198,6 +255,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ meetingId: str
     },
     formalMotions,
     formalMotionsEnabled: m.allowFormalMotionsAnytime,
+    block,
+    questions,
     discussionClock,
     isBreak,
     breakUntil: m.breakUntil?.toISOString() ?? null,

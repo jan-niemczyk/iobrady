@@ -209,6 +209,7 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
             roomPlanSnapshot: ((await planSnapshotFor(tx, meetingId, vote.visibility)) as unknown as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
             status: VoteStatus.OPEN,
             openedAt,
+            skippedAt: null,
             number: assignedNumber,
             resultEligibleCount: eligible.length,
             resultPresentCount: present.length,
@@ -222,6 +223,8 @@ export async function openVotesNow(ids: string[], userId: string): Promise<OpenV
             openParams: openParams as unknown as Prisma.InputJsonValue,
           },
         });
+        // Pytania przed głosowaniem: zapisy zamykają się z chwilą otwarcia głosowania.
+        await tx.speakerList.updateMany({ where: { kind: "QUESTIONS", voteId: vote.id, questionsOpen: true }, data: { questionsOpen: false, selfSignupEnabled: false } });
         // H-05: wpis dziennika atomowo z otwarciem.
         await audit({
           action: "VOTE_OPENED",

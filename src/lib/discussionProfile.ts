@@ -9,7 +9,8 @@ type Db = Prisma.TransactionClient | typeof prisma;
  * limit punktu, przełącznik "bez limitu"). Wnioski formalne nie podlegają profilowi.
  */
 export async function profileForList(db: Db, list: { meetingId: string; agendaItemId: string | null; jointLeadId: string | null; kind: string }): Promise<DiscussionProfile | null> {
-  if (list.kind === "FORMAL_MOTIONS") return null;
+  // Wnioski formalne i pytania przed głosowaniem nie podlegają profilowi dyskusji.
+  if (list.kind === "FORMAL_MOTIONS" || list.kind === "QUESTIONS") return null;
   const itemId = list.agendaItemId ?? list.jointLeadId;
   if (itemId) {
     const it = await db.agendaItem.findUnique({ where: { id: itemId }, select: { discussionProfileId: true } });

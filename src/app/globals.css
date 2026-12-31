@@ -352,3 +352,21 @@
 .chair-steps label { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; cursor: pointer; }
 .chair-steps input { margin-top: 4px; width: 18px; height: 18px; flex-shrink: 0; }
 .chair-steps .is-done { text-decoration: line-through; opacity: .6; }
+
+/* Widok prowadzenia bloku głosowań (etap 7): lista i szczegóły przewijane niezależnie. */
+.block-view { scroll-margin-top: 84px; }
+.block-view-body { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); height: calc(100vh - 150px); min-height: 460px; }
+.block-view-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--bs-border-color); }
+.block-view-scroll { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+.block-view-group { position: sticky; top: 0; z-index: 1; padding: .35rem .75rem; background: var(--bs-tertiary-bg); border-bottom: 1px solid var(--bs-border-color); overflow-wrap: anywhere; }
+.block-view-row { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .4rem; align-items: start; width: 100%; padding: .4rem .75rem; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--bs-border-color-translucent); color: inherit; }
+.block-view-row:hover { background: var(--bs-secondary-bg); }
+.block-view-row.is-selected { background: var(--bs-primary-bg-subtle); box-shadow: inset 0 0 0 2px var(--bs-primary); }
+.block-view-row.is-muted .block-view-title { color: var(--bs-secondary-color); }
+.block-view-title { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.block-view-detail { overflow-y: auto; min-height: 0; padding: 1rem; }
+.block-view-prev { padding: .5rem .75rem; border: 1px solid var(--bs-border-color); border-radius: var(--bs-border-radius); }
+.block-view-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; }
+.block-view-facts dt { font-weight: 400; color: var(--bs-secondary-color); }
+.block-view-facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 767.98px) { .block-view-body { grid-template-columns: 1fr; height: auto; } .block-view-scroll { max-height: 50vh; } .block-view-list { border-right: 0; border-bottom: 1px solid var(--bs-border-color); } }

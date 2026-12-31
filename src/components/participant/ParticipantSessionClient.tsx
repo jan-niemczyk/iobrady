@@ -150,6 +150,8 @@ interface SessionResponse extends Omit<InitialState, never> {
   messages?: { id: string; content: string; publishedAt: string }[];
   speakerList?: SpeakerListInfo | null;
   formalMotions?: FormalMotionsInfo | null;
+  /** Pytania przed głosowaniem: zapis na żądanie (bez karty i tytułu planowanego głosowania). */
+  questions?: { listId: string; open: boolean; context: string | null; myEntryId: string | null; myStatus: string | null } | null;
 }
 
 // ─── Toasty (kolorowe potwierdzenia oddania głosu) ────────────────────────────
@@ -524,6 +526,9 @@ export function ParticipantSessionClient({ initial }: { initial: InitialState })
           <>
             {state.allowFormalMotions && !state.excludedFromMeeting && (
               <FormalMotionButton meetingId={state.meetingId} />
+            )}
+            {state.questions && !state.excludedFromMeeting && (
+              <QuestionsSignup q={state.questions} pending={pending} onUpdate={refetch} />
             )}
             {state.speakerList && (state.speakerList.visibleToParticipants || state.speakerList.entries.length > 0) && (
               <SpeakerListView speakerList={state.speakerList} pending={pending} onUpdate={refetch} hasPriorityRight={state.hasPriorityRight} isChairperson={!!state.isChairperson} />
@@ -1050,6 +1055,39 @@ function ListBallot({
 // ─────────────────────────────────────────────────────────────────────────
 //  Widok listy mówców dla uczestnika
 // ─────────────────────────────────────────────────────────────────────────
+
+/** Pytania przed głosowaniem: zapis i wycofanie w osobnej kolejce (oddzielnej od dyskusji nad punktem). */
+function QuestionsSignup({ q, pending, onUpdate }: { q: NonNullable<SessionResponse["questions"]>; pending: boolean; onUpdate: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function run(url: string, body?: object, ok?: string) {
+    setBusy(true);
+    const r = await fetch(url, { method: "POST", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+    setBusy(false);
+    if (!r.ok) { await notifyFailure(r); return; }
+    if (ok) notify.success(ok);
+    onUpdate();
+  }
+  return (
+    <section className="pt-panel pt-shrink" data-testid="questions-signup">
+      <div className="pt-panel-head">
+        <h2 className="pt-panel-title">Pytania przed głosowaniem</h2>
+      </div>
+      <div className="pt-panel-body">
+        {q.context && <div className="pt-muted mb-2" style={{ overflowWrap: "anywhere" }}>{q.context}</div>}
+        {q.myEntryId ? (
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <span>{q.myStatus === "SPEAKING" ? "Zadajesz pytanie." : "Zapisano do pytań."}</span>
+            {q.myStatus === "WAITING" && (
+              <button className="pt-btn pt-btn-sm" disabled={pending || busy} onClick={() => run(`/api/speaker-entries/${q.myEntryId}/withdraw`, undefined, "Zapis został wycofany.")}>Wycofaj</button>
+            )}
+          </div>
+        ) : q.open ? (
+          <button className="pt-btn pt-btn-primary pt-btn-wide" disabled={pending || busy} onClick={() => run(`/api/speakerlists/${q.listId}/entries`, { entryType: "REGULAR" }, "Zapis został dodany.")}>+ Zapisz się do pytań</button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
 
 function SpeakerListView({
   speakerList, pending, onUpdate, hasPriorityRight, isChairperson,

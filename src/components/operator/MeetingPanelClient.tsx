@@ -20,7 +20,9 @@ import { AgendaMemosModal } from "@/components/operator/AgendaMemosModal";
 import { OpinionFromVoteModal } from "@/components/operator/OpinionFromVoteModal";
 import { VotesReportModal } from "@/components/operator/VotesReportModal";
 import { SeriesModal, NextRoundModal, type SeriesState, type SeriesVote } from "@/components/operator/VoteSeriesModals";
-import { BlockStateButtons, BulkSettingsModal, CardPreviewModal, IrrelevanceLine, IrrelevanceSection, MoveModal, copyBlock, BLOCK_STATE_LABEL, type BlockVote } from "@/components/operator/VoteBlocksUI";
+import { BulkSettingsModal, IrrelevanceLine, IrrelevanceSection, MoveModal, copyBlock, BLOCK_STATE_LABEL, type BlockVote } from "@/components/operator/VoteBlocksUI";
+import { BlockView, nextAvailable, type BlockViewVote } from "@/components/operator/BlockView";
+import { resolveConflict } from "@/components/operator/EditPresence";
 import { Modal } from "@/components/operator/Modal";
 import { AgendaEditorClient } from "@/components/operator/AgendaEditorClient";
 import { DisplayControlPanel } from "@/components/operator/DisplayControlPanel";
@@ -103,6 +105,9 @@ interface VoteState {
   roundKind?: string | null;
   orgUnitIds?: string[];
   scopeJoint?: boolean;
+  updatedAt?: string;
+  skippedAt?: string | null;
+  excludedNames?: string[];
   /** Uprawnieni z migawki (głosowanie z zakresem grup, po otwarciu). */
   eligibleUserIds?: string[] | null;
   voteQuorum?: { required: number; present: number; met: boolean } | null;
@@ -192,6 +197,9 @@ export interface MeetingClientState {
     id: string;
     agendaItemId: string | null;
     jointLeadId?: string | null;
+    kind?: string;
+    voteId?: string | null;
+    questionsOpen?: boolean;
     selfSignupEnabled: boolean;
     allowRegular: boolean;
     allowAdVocem: boolean;
@@ -251,7 +259,12 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
   // Bloki głosowań: lokalny wybór operatora (prywatny, nie trafia do uczestników) i okna.
   const [blockSel, setBlockSel] = useState<Set<string>>(new Set());
   const [moveVote, setMoveVote] = useState<VoteState | null>(null);
-  const [previewVote, setPreviewVote] = useState<VoteState | null>(null);
+  // Widok prowadzenia bloku: otwarty blok, wskazana pozycja i wyszukiwanie (na blok) - przetrwają
+  // odświeżenie stanu, przerwę i powrót z panelu; wstawianie pozycji po utworzeniu w kreatorze.
+  const [blockViewId, setBlockViewId] = useState<string | null>(null);
+  const [blockPick, setBlockPick] = useState<Record<string, string>>({});
+  const [blockSearch, setBlockSearch] = useState<Record<string, string>>({});
+  const [insertAt, setInsertAt] = useState<{ seriesId: string; index: number } | null>(null);
   const [bulkBlock, setBulkBlock] = useState<SeriesState | null>(null);
   // Zmiana punktu porządku obrad zakończonego głosowania.
   const [itemVote, setItemVote] = useState<VoteState | null>(null);
@@ -604,9 +617,10 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
     if (oa !== ob) return oa - ob;                 // najpierw wg punktu porządku
     return (a.createdAt ?? "").localeCompare(b.createdAt ?? ""); // potem wg kolejności dodania
   });
-  const doneVotes = allVotes.filter((v) => v.status !== "READY" && v.status !== "IRRELEVANT" && !(v.seriesId && seriesList.some((s) => s.id === v.seriesId)));
+  const doneVotes = allVotes.filter((v) => v.status !== "READY" && v.status !== "IRRELEVANT" && !(v.seriesId && seriesList.some((s) => s.id === v.seriesId && (s.kind !== "SERIES" || !on("voteBlocks")))));
   const seriesVoteData = (): SeriesVote[] => state.votes.map((v) => ({ id: v.id, title: v.title, number: v.number, status: v.status, type: v.type, seriesId: v.seriesId, seriesPos: v.seriesPos, scope: scopeOf(v), options: v.options, maxSelections: v.maxSelections }));
   const blockVote = (v: VoteState): BlockVote => ({ ...v, scope: scopeOf(v) });
+  const firstCurrentId = plannedVotes.find((v) => v.agendaItemId && v.agendaItemId === state.currentAgendaItemId)?.id ?? null;
   const blocks = seriesList.filter((x) => x.kind === "SERIES");
   const seriesOf = (v: VoteState) => (v.seriesId ? seriesList.find((x) => x.id === v.seriesId) ?? null : null);
   async function blockItem(seriesId: string, body: object, msg: string) {
@@ -617,9 +631,118 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
     refetch();
   }
 
+  const activePanel = activeVote ? (
+    <ActiveVotePanel
+      key={activeVote.id}
+      vote={activeVote}
+      scopeLabel={scopeOf(activeVote)}
+      headerRight={autoCloseSwitch}
+      onClose={async () => {
+        if (!(await confirmCloseVote(activeVote, false))) return;
+        setJustClosedId(activeVote.id); act(`/api/votes/${activeVote.id}/close`, undefined, undefined, "POST", "Głosowanie zostało zakończone.");
+      }}
+      onInterrupt={() => act(`/api/votes/${activeVote.id}/interrupt`, {}, { title: "Przerwać głosowanie?", confirmLabel: "Przerwij głosowanie", danger: true }, "POST", "Głosowanie zostało przerwane.")}
+      onCancel={() => act(`/api/votes/${activeVote.id}/cancel`, {}, { title: "Anulować głosowanie?", message: "Wyniki zostaną odrzucone.", confirmLabel: "Anuluj głosowanie", cancelLabel: "Wróć", danger: true }, "POST", "Głosowanie zostało anulowane.")}
+      pending={pending}
+      proxyCast={on("proxyCast")}
+      participants={state.participants
+        .filter((p) => !activeVote.eligibleUserIds || activeVote.eligibleUserIds.includes(p.userId))
+        .map((p) => ({
+          userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight, attendance: p.attendance,
+        }))}
+      onCastByOperator={(userId, choice) => {
+        act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, choice });
+      }}
+      onCastListByOperator={(userId, selectedOptionIds) => {
+        act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, selectedOptionIds });
+      }}
+      onCastPackageByOperator={(userId, packageChoices) => {
+        act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, packageChoices });
+      }}
+      onResetByOperator={(userId) => {
+        act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, reset: true });
+      }}
+    />
+  ) : null;
+
+  // ── Pytania przed głosowaniem (opcja preVoteQuestions): zapisy na żądanie do przygotowanego głosowania ──
+  const questionLists = (state.speakerLists ?? []).filter((l) => l.kind === "QUESTIONS");
+  const questionsOf = (voteId: string) => questionLists.find((l) => l.voteId === voteId) ?? null;
+  function questionsControl(v: VoteState, size: "sm" | "md" = "sm") {
+    if (!on("preVoteQuestions") || v.status !== "READY" || state.status === "CLOSED") return null;
+    const ql = questionsOf(v.id);
+    const n = ql ? ql.entries.filter((e) => e.status === "WAITING" || e.status === "SPEAKING").length : 0;
+    return (
+      <button className={`btn${size === "sm" ? " btn-sm" : ""}${ql?.questionsOpen ? " btn-outline-primary" : ""}`} disabled={pending}
+        onClick={() => act(`/api/votes/${v.id}/questions`, { open: !ql?.questionsOpen }, undefined, "POST", ql?.questionsOpen ? "Zamknięto zapisy do pytań." : "Otwarto zapisy do pytań.")}>
+        {ql?.questionsOpen ? `Zamknij pytania (${n})` : ql ? `Pytania (${n})` : "Pytania"}
+      </button>
+    );
+  }
+
+  // ── Widok prowadzenia bloku ──
+  const viewBlock = blockViewId && on("voteBlocks") ? seriesList.find((x) => x.id === blockViewId && x.kind === "SERIES") ?? null : null;
+  const viewVotes: (VoteState & BlockViewVote)[] = viewBlock ? seriesVotes(viewBlock.id).map((v) => ({ ...v, scope: scopeOf(v) })) : [];
+  const pickedId = viewBlock
+    ? (viewVotes.find((v) => v.id === blockPick[viewBlock.id])?.id ?? viewVotes.find((v) => v.status === "OPEN")?.id ?? viewVotes.find((v) => v.id === viewBlock.focusVoteId)?.id ?? nextAvailable(viewVotes)?.id ?? viewVotes[0]?.id ?? null)
+    : null;
+  function pickInBlock(blockId: string, voteId: string) {
+    setBlockPick((m) => ({ ...m, [blockId]: voteId }));
+    // Prezentacja podświetla punkt wskazanej pozycji tylko przy prowadzonym bloku (bez tytułu i karty).
+    const sr = seriesList.find((x) => x.id === blockId);
+    const v = state.votes.find((x) => x.id === voteId);
+    if (sr?.state === "ACTIVE" && v?.status === "READY" && sr.focusVoteId !== voteId)
+      fetch(`/api/vote-series/${blockId}/focus`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ voteId }) }).catch(() => {});
+  }
+  const fullVote = (v: { id: string }) => state.votes.find((x) => x.id === v.id)!;
+  const nextAfterPicked = viewBlock && pickedId ? nextAvailable(viewVotes, pickedId) : null;
+  const pickedVote = viewVotes.find((v) => v.id === pickedId) ?? null;
+  const blockViewNode = viewBlock ? (
+    <BlockView
+      block={viewBlock}
+      votes={viewVotes}
+      agenda={state.agenda}
+      selectedId={pickedId}
+      onSelect={(id) => pickInBlock(viewBlock.id, id)}
+      search={blockSearch[viewBlock.id] ?? ""}
+      onSearch={(q) => setBlockSearch((m) => ({ ...m, [viewBlock.id]: q }))}
+      live={activePanel}
+      liveVoteId={activeVote?.id ?? null}
+      quorum={state.quorum}
+      closed={state.status === "CLOSED"}
+      pending={pending}
+      decision={(v) => decisionText(v)}
+      onExit={() => setBlockViewId(null)}
+      onRefresh={refetch}
+      onOpen={(v) => act(`/api/votes/${v.id}/open`, undefined, undefined, "POST", "Głosowanie zostało otwarte.")}
+      onEdit={(v) => setEditComposerVote(fullVote(v))}
+      onSkip={(v, skipped) => act(`/api/votes/${v.id}/skip`, { skipped }, undefined, "POST", skipped ? "Pominięto pozycję." : "Przywrócono pozycję.")}
+      onIrrelevant={(v, irrelevant) => act(`/api/votes/${v.id}/irrelevant`, { irrelevant }, undefined, "POST", irrelevant ? "Oznaczono jako bezprzedmiotowe." : "Przywrócono pozycję.")}
+      onMove={(v) => setMoveVote(fullVote(v))}
+      onShift={(v, d) => blockItem(viewBlock.id, { action: "move", voteId: v.id, index: viewVotes.findIndex((x) => x.id === v.id) + d }, "Przeniesiono pozycję.")}
+      onDuplicate={(v) => blockItem(viewBlock.id, { action: "duplicate", voteId: v.id }, "Zduplikowano pozycję.")}
+      onInsert={(index) => { setInsertAt({ seriesId: viewBlock.id, index }); setPlanningItem(pickedVote?.agendaItemId ? state.agenda.find((a) => a.id === pickedVote.agendaItemId) ?? null : null); setComposerMode(pickedVote?.agendaItemId ? "plan" : "adhoc"); }}
+      onAdHoc={() => setComposerMode("adhoc")}
+      onReorderToggle={() => act(`/api/vote-series/${viewBlock.id}`, { reorderUnlocked: !viewBlock.reorderUnlocked }, undefined, "PATCH", viewBlock.reorderUnlocked ? "Wyłączono zmianę kolejności." : "Włączono zmianę kolejności.")}
+      onComposition={() => setSeriesModal({ series: viewBlock })}
+      onSettings={() => setBulkBlock(viewBlock)}
+      onCopy={() => copyBlock(viewBlock, refetch)}
+      onReport={(v) => downloadOneReport(v.id, v.number)}
+      extra={(v) => (<>
+        {v.status !== "READY" && nextAfterPicked && v.id === pickedId && (
+          <button className="btn" onClick={() => pickInBlock(viewBlock.id, nextAfterPicked.id)}>Następna dostępna: {viewVotes.findIndex((x) => x.id === nextAfterPicked.id) + 1}.</button>
+        )}
+        {v.status === "READY" && (fullVote(v).orgUnitIds?.length ?? 0) > 0 && <button className="btn" onClick={() => setScopeCheckVoteId(v.id)}>Uprawnieni</button>}
+        {questionsControl(fullVote(v), "md")}
+      </>)}
+    />
+  ) : null;
+
   // Wiersz pojedynczego głosowania (używany w sekcjach: zaplanowane / przeprowadzone)
   function voteRow(v: VoteState, inSeries?: { pos: number; scopeChanged: string | null; next: boolean }) {
-    const isCurrentItem = v.status === "READY" && !!v.agendaItemId && v.agendaItemId === state.currentAgendaItemId;
+    // Jedna plakietka na punkt: przy pierwszym przygotowanym głosowaniu bieżącego punktu.
+    const isCurrentItem = v.status === "READY" && !!v.agendaItemId && v.agendaItemId === state.currentAgendaItemId
+      && firstCurrentId === v.id;
     return (
       <li key={v.id} className={`list-group-item d-flex flex-column gap-2${isCurrentItem ? " vote-row-current" : ""}${inSeries ? " ps-4" : ""}`}>
                     <div className="d-flex align-items-start gap-2 min-w-0">
@@ -672,21 +795,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                       </div>
                     </div>
                     <div className="d-flex flex-wrap gap-1 ps-4 ms-2">
-                      {inSeries && seriesOf(v)?.kind === "SERIES" && (v.status === "READY" || v.status === "IRRELEVANT") && on("voteBlocks") && state.status !== "CLOSED" && (() => {
-                        const sr = seriesOf(v)!;
-                        const idx = seriesVotes(sr.id).findIndex((x) => x.id === v.id);
-                        return (
-                          <>
-                            <button className="btn btn-sm" disabled={pending || idx === 0} aria-label={`W górę: ${v.title}`} onClick={() => blockItem(sr.id, { action: "move", voteId: v.id, index: idx - 1 }, "Przeniesiono pozycję.")}>W górę</button>
-                            <button className="btn btn-sm" disabled={pending} aria-label={`W dół: ${v.title}`} onClick={() => blockItem(sr.id, { action: "move", voteId: v.id, index: idx + 1 }, "Przeniesiono pozycję.")}>W dół</button>
-                            <button className="btn btn-sm" disabled={pending} onClick={() => setMoveVote(v)}>Przenieś…</button>
-                            <button className="btn btn-sm" disabled={pending} onClick={() => blockItem(sr.id, { action: "duplicate", voteId: v.id }, "Zduplikowano pozycję.")}>Duplikuj</button>
-                          </>
-                        );
-                      })()}
-                      {(v.status === "READY" || v.status === "IRRELEVANT") && (
-                        <button className="btn btn-sm" onClick={() => setPreviewVote(v)}>Podgląd karty</button>
-                      )}
+                      {questionsControl(v)}
                       {v.status === "READY" && (v.orgUnitIds?.length ?? 0) > 0 && (
                         <button className="btn btn-sm" onClick={() => setScopeCheckVoteId(v.id)}>Uprawnieni</button>
                       )}
@@ -1013,8 +1122,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
           po prawej (siatka .panel-grid). Telefon: jedna kolumna, głosowanie na górze. */}
       <div className="row g-3 align-items-start panel-grid">
 
-        {/* LEFT */}
-        <div className="col-12 col-md-6 col-xl-3 d-flex flex-column gap-3 pg-left">
+        {/* LEFT (ukryta w widoku bloku - widok potrzebuje szerokości) */}
+        <div className={`col-12 col-md-6 col-xl-3 flex-column gap-3 pg-left ${viewBlock ? "d-none" : "d-flex"}`}>
           <div className="card">
             <SectionHeader title="Aktualny punkt" />
             <div className="card-body">
@@ -1199,7 +1308,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         </div>
 
         {/* MIDDLE - głosowanie (najszersza kolumna - tu mieści się aktywny ballot/wyniki) */}
-        <div className="col-12 col-xl-6 order-first order-xl-0 d-flex flex-column gap-3 pg-main">
+        <div className={`col-12 ${viewBlock ? "col-xl-9" : "col-xl-6"} order-first order-xl-0 d-flex flex-column gap-3 pg-main`}>
+          {viewBlock ? blockViewNode : (<>
           {openVotes.length > 1 && (
             <div className="card">
               <SectionHeader title={`Trwające głosowania (${openVotes.length})`} tone="live" />
@@ -1225,37 +1335,7 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             </div>
           )}
           {activeVote ? (
-            <ActiveVotePanel
-              key={activeVote.id}
-              vote={activeVote}
-              scopeLabel={scopeOf(activeVote)}
-              headerRight={autoCloseSwitch}
-              onClose={async () => {
-                if (!(await confirmCloseVote(activeVote, false))) return;
-                setJustClosedId(activeVote.id); act(`/api/votes/${activeVote.id}/close`, undefined, undefined, "POST", "Głosowanie zostało zakończone.");
-              }}
-              onInterrupt={() => act(`/api/votes/${activeVote.id}/interrupt`, {}, { title: "Przerwać głosowanie?", confirmLabel: "Przerwij głosowanie", danger: true }, "POST", "Głosowanie zostało przerwane.")}
-              onCancel={() => act(`/api/votes/${activeVote.id}/cancel`, {}, { title: "Anulować głosowanie?", message: "Wyniki zostaną odrzucone.", confirmLabel: "Anuluj głosowanie", cancelLabel: "Wróć", danger: true }, "POST", "Głosowanie zostało anulowane.")}
-              pending={pending}
-              proxyCast={on("proxyCast")}
-              participants={state.participants
-                .filter((p) => !activeVote.eligibleUserIds || activeVote.eligibleUserIds.includes(p.userId))
-                .map((p) => ({
-                  userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight, attendance: p.attendance,
-                }))}
-              onCastByOperator={(userId, choice) => {
-                act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, choice });
-              }}
-              onCastListByOperator={(userId, selectedOptionIds) => {
-                act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, selectedOptionIds });
-              }}
-              onCastPackageByOperator={(userId, packageChoices) => {
-                act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, packageChoices });
-              }}
-              onResetByOperator={(userId) => {
-                act(`/api/votes/${activeVote.id}/cast`, { onBehalfUserId: userId, reset: true });
-              }}
-            />
+            activePanel
           ) : (
             <div className="card">
               <SectionHeader
@@ -1293,9 +1373,9 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
                       Blok z zaznaczonych ({blockSel.size})
                     </button>
                   )}
-                  {on("voteBlocks") && (
+                  {(on("voteBlocks") || on("elections")) && (
                     <button className="btn btn-sm" onClick={() => setSeriesModal({ series: null })}>
-                      Seria…
+                      {on("voteBlocks") && on("elections") ? "Blok lub wybory…" : on("voteBlocks") ? "Nowy blok…" : "Wybory…"}
                     </button>
                   )}
                 </div>
@@ -1307,37 +1387,44 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
               <ul className="list-group list-group-flush overflow-y-auto" style={{ maxHeight: 640 }}>
                 {seriesList.map((sr) => {
                   const vs = seriesVotes(sr.id);
+                  // Blok głosowań: jedna pozycja na liście, prowadzenie w osobnym widoku.
+                  // Moduł wyłączony: pozycje istniejącego bloku jako zwykłe wiersze pod nagłówkiem (niżej).
+                  if (sr.kind === "SERIES" && on("voteBlocks")) {
+                    const left = vs.filter((v) => v.status === "READY").length;
+                    return (
+                      <li key={`s-${sr.id}`} className="list-group-item py-2 d-flex align-items-center gap-2" data-testid="block-row">
+                        <div className="flex-grow-1 min-w-0">
+                          <div className="fw-medium" style={{ overflowWrap: "anywhere" }}>
+                            <span className="badge text-bg-light border me-2">Blok</span>{sr.title}
+                          </div>
+                          <div className="small text-body-secondary">
+                            {BLOCK_STATE_LABEL[sr.state ?? "PREPARED"]} - pozostało {left} z {vs.length}
+                            {vs.some((v) => v.status === "OPEN") && <span className="text-primary fw-semibold"> - głosowanie trwa</span>}
+                          </div>
+                        </div>
+                        <button className="btn btn-sm btn-primary" onClick={() => setBlockViewId(sr.id)}>Otwórz</button>
+                      </li>
+                    );
+                  }
                   const nextId = vs.find((v) => v.status === "READY")?.id;
                   const el = sr.election;
                   const canNext = el && (el.proposal.kind === "ROUND" || el.proposal.kind === "RUNOFF");
                   return [
                     <li key={`s-${sr.id}`} className="list-group-item py-2 bg-body-tertiary d-flex flex-wrap align-items-center gap-2">
                       <div className="flex-grow-1 min-w-0">
-                        <span className="small fw-semibold">{sr.kind === "ELECTION" ? "Wybory" : "Blok"}: {sr.title}</span>
-                        {sr.kind === "SERIES" && <span className="badge text-bg-light border ms-2">{BLOCK_STATE_LABEL[sr.state ?? "PREPARED"]}</span>}
-                        {sr.kind === "SERIES" && sr.reorderUnlocked && <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2">zmiana kolejności włączona</span>}
+                        <span className="small fw-semibold">{sr.kind === "SERIES" ? "Blok" : "Wybory"}: {sr.title}</span>
                         {sr.description && <div className="small text-body-secondary" style={{ overflowWrap: "anywhere" }}>{sr.description}</div>}
                         {el && <span className="small text-body-secondary"> - miejsc {el.seats}, wybrani: {el.elected.length ? el.elected.join(", ") : "-"}, pozostało {el.remainingSeats}</span>}
                       </div>
-                      {sr.kind === "SERIES" && on("voteBlocks") && state.status !== "CLOSED" && <BlockStateButtons block={sr} onDone={refetch} />}
                       {el && state.status !== "CLOSED" && (
                         <button className={`btn btn-sm${canNext ? " btn-primary" : ""}`} disabled={!canNext} onClick={() => setNextRoundSeries(sr)}>Kolejna tura…</button>
                       )}
-                      {state.status !== "CLOSED" && (
+                      {state.status !== "CLOSED" && sr.kind === "ELECTION" && (
                         <div className="dropdown">
-                          <button className="btn btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label={`Seria ${sr.title}: czynności`}>Seria</button>
+                          <button className="btn btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label={`Wybory ${sr.title}: czynności`}>Wybory</button>
                           <ul className="dropdown-menu dropdown-menu-end">
                             <li><button type="button" className="dropdown-item" onClick={() => setSeriesModal({ series: sr })}>Kolejność i skład…</button></li>
-                            {sr.kind === "SERIES" && on("voteBlocks") && (<>
-                              <li><button type="button" className="dropdown-item" onClick={() => setBulkBlock(sr)}>Ustawienia pozycji…</button></li>
-                              <li><button type="button" className="dropdown-item" onClick={() => copyBlock(sr, refetch)}>Kopiuj blok</button></li>
-                              {(sr.state === "ACTIVE" || sr.state === "PAUSED") && (
-                                <li><button type="button" className="dropdown-item" onClick={() => act(`/api/vote-series/${sr.id}`, { reorderUnlocked: !sr.reorderUnlocked }, undefined, "PATCH", sr.reorderUnlocked ? "Wyłączono zmianę kolejności." : "Włączono zmianę kolejności.")}>
-                                  {sr.reorderUnlocked ? "Wyłącz zmianę kolejności" : "Włącz zmianę kolejności"}
-                                </button></li>
-                              )}
-                            </>)}
-                            <li><button type="button" className="dropdown-item text-danger" onClick={() => act(`/api/vote-series/${sr.id}`, undefined, { title: "Rozwiązać serię?", message: "Głosowania zostaną jako zwykłe.", confirmLabel: "Rozwiąż" }, "DELETE", "Seria została rozwiązana.")}>Rozwiąż serię</button></li>
+                            <li><button type="button" className="dropdown-item text-danger" onClick={() => act(`/api/vote-series/${sr.id}`, undefined, { title: "Rozwiązać wybory?", message: "Głosowania zostaną jako zwykłe.", confirmLabel: "Rozwiąż" }, "DELETE", "Wybory zostały rozwiązane.")}>Rozwiąż</button></li>
                           </ul>
                         </div>
                       )}
@@ -1366,6 +1453,8 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             )}
           </div>
 
+          </>)}
+
           {/* Lista mówców dla aktualnego punktu */}
           <SpeakersPanel
             agendaItemId={currentItem?.id ?? null}
@@ -1376,6 +1465,22 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
             }))}
             onUpdate={refetch}
           />
+          {on("preVoteQuestions") && (() => {
+            // Kolejka pytań: otwarte zapisy albo kolejka z oczekującymi (po zamknięciu zapisów).
+            const ql = questionLists.find((l) => l.questionsOpen) ?? questionLists.find((l) => l.entries.some((e) => e.status === "WAITING" || e.status === "SPEAKING"));
+            const qv = ql ? state.votes.find((v) => v.id === ql.voteId) : null;
+            if (!ql || !qv) return null;
+            return (
+              <SpeakersPanel
+                agendaItemId={null}
+                meetingId={state.id}
+                list={ql}
+                questions={{ title: `Pytania${ql.questionsOpen ? "" : " (zapisy zamknięte)"}: ${qv.title.length > 60 ? `${qv.title.slice(0, 60)}…` : qv.title}` }}
+                participants={state.participants.map((p) => ({ id: p.id, userId: p.userId, name: p.name, hasVotingRight: p.hasVotingRight }))}
+                onUpdate={refetch}
+              />
+            );
+          })()}
           {state.speakerLists && (
             <FutureSignupsPanel
               agenda={state.agenda}
@@ -1585,7 +1690,6 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
         <MoveModal vote={blockVote(moveVote)} blocks={blocks} votesOf={(sid) => seriesVotes(sid).map(blockVote)}
           onClose={() => setMoveVote(null)} onDone={() => { setMoveVote(null); refetch(); }} />
       )}
-      {previewVote && <CardPreviewModal vote={blockVote(previewVote)} onClose={() => setPreviewVote(null)} />}
       {bulkBlock && <BulkSettingsModal block={bulkBlock} onClose={() => setBulkBlock(null)} onDone={() => { setBulkBlock(null); refetch(); }} />}
       {seriesModal && (
         <SeriesModal meetingId={state.id} series={seriesModal.series} initialIds={seriesModal.initialIds} votes={seriesVoteData()}
@@ -1658,8 +1762,16 @@ export function MeetingPanelClient({ initial }: { initial: MeetingClientState })
           participants={state.participants.filter((p) => p.hasVotingRight).map((p) => ({
             id: p.id, name: p.name, groupShort: p.groupShort,
           }))}
-          onClose={() => { setComposerMode(null); setPlanningItem(null); }}
-          onCreated={() => { setComposerMode(null); setPlanningItem(null); refetch(); }}
+          prepareOnly={!!insertAt}
+          onClose={() => { setComposerMode(null); setPlanningItem(null); setInsertAt(null); }}
+          onCreated={(voteId) => {
+            setComposerMode(null); setPlanningItem(null);
+            // Wstawienie nowej pozycji w wybrane miejsce bloku (bez otwierania).
+            if (insertAt && voteId) {
+              const at = insertAt; setInsertAt(null);
+              blockItem(at.seriesId, { action: "add", voteIds: [voteId], index: at.index }, "Dodano pozycję do bloku.").then(() => setBlockPick((m) => ({ ...m, [at.seriesId]: voteId })));
+            } else { setInsertAt(null); refetch(); }
+          }}
         />
       )}
 
@@ -2478,7 +2590,7 @@ function ScopeCheckModal({ voteId, onClose }: { voteId: string; onClose: () => v
 }
 
 function VoteComposerModal({
-  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, editVote, onClose, onCreated, orgUnits = [], features, irrelevance,
+  meetingId, meetingName, mode, agendaItemId, agendaItemTitle, agenda, participants, editVote, onClose, onCreated, orgUnits = [], features, irrelevance, prepareOnly,
 }: {
   features?: FeatureMap;
   /** Moduł „Bloki głosowań”: sekcja powiązań bezprzedmiotowości w edycji (wszystkie pozycje posiedzenia). */
@@ -2495,7 +2607,9 @@ function VoteComposerModal({
   participants: { id: string; name: string; groupShort: string | null }[];
   editVote?: VoteState | null;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (voteId?: string) => void;
+  /** Wstawianie pozycji do bloku: bez otwierania od razu. */
+  prepareOnly?: boolean;
 }) {
   const isEdit = !!editVote;
   const src = editVote ?? null;
@@ -2547,7 +2661,7 @@ function VoteComposerModal({
   );
   const [requireAllPositions, setRequireAllPositions] = useState(editVote?.requireAllPositions ?? true);
   // Tryb planowania domyślnie NIE otwiera od razu - operator uruchamia ręcznie
-  const [openImmediately, setOpenImmediately] = useState(mode !== "plan" && !isEdit);
+  const [openImmediately, setOpenImmediately] = useState(mode !== "plan" && !isEdit && !prepareOnly);
   const [excludedIds, setExcludedIds] = useState<string[]>([]);
   const [exclusionsReduceBase, setExclusionsReduceBase] = useState(false);
   const [showExclusions, setShowExclusions] = useState(false);
@@ -2623,9 +2737,14 @@ function VoteComposerModal({
 
     if (isEdit && editVote) {
       // Tryb edycji: PATCH pełnych pól (dozwolone tylko dla nieotwartych).
-      const r = await fetch(`/api/votes/${editVote.id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      // Wersja z chwili otwarcia formularza: zmiana innej osoby w międzyczasie nie zostanie nadpisana.
+      let r = await fetch(`/api/votes/${editVote.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, baseUpdatedAt: editVote.updatedAt }),
       });
+      const c = await resolveConflict(r);
+      if (c === "reload") { setSubmitting(false); onClose(); return; }
+      if (c === "keep") { setSubmitting(false); return; }
+      if (c === "overwrite") r = await fetch(`/api/votes/${editVote.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if (!r.ok) { setError(await readUserError(r)); setSubmitting(false); return; }
       setSubmitting(false);
       onCreated();
@@ -2656,7 +2775,7 @@ function VoteComposerModal({
     }
 
     setSubmitting(false);
-    onCreated();
+    onCreated(voteId);
   }
 
   return (

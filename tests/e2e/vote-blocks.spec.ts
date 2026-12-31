@@ -158,10 +158,12 @@ test("blok: kilka punktów i ad hoc, kolejność po odświeżeniu, przenoszenie,
   expect((await prisma.vote.findUniqueOrThrow({ where: { id: c } })).seriesPos).toBe(1);
   // Panel: blok z opisem i stanem, przyciski pozycji.
   await op.page.goto(`/meetings/${MID}`);
-  await expect(op.page.getByText("Blok: Blok X")).toBeVisible();
-  await expect(op.page.getByText("Poprawki do budżetu")).toBeVisible();
-  await expect(op.page.getByText("zakończony", { exact: true })).toBeVisible();
-  await expect(op.page.getByRole("button", { name: "Przenieś…" }).first()).toBeVisible();
+  // Etap 7: blok to jedna pozycja listy; prowadzenie w osobnym widoku.
+  const row = op.page.getByTestId("block-row").filter({ hasText: "Blok X" });
+  await expect(row).toContainText(new RegExp(`zakończony - pozostało \\d+ z ${(await order(x)).length}`));
+  await row.getByRole("button", { name: "Otwórz" }).click();
+  await expect(op.page.getByTestId("block-remaining")).toBeVisible();
+  await expect(op.page.getByRole("listbox", { name: "Pozycje bloku" }).getByRole("option")).toHaveCount((await order(x)).length);
 });
 
 test("bezprzedmiotowość: przyjęcie i odrzucenie, walidacja, dwie przyczyny, przywrócenie, korekta, reasumpcja, konflikt, kopia bloku", async () => {
@@ -252,7 +254,7 @@ test("bezprzedmiotowość: przyjęcie i odrzucenie, walidacja, dwie przyczyny, p
   expect(await order(cp.json.seriesId)).toEqual([n1, n2]);
 
   // Raport z filtrem bloku i wersja wewnętrzna; widok publiczny i radny bez nieodbytych pozycji.
-  const rep = await op.req("GET", `/api/meetings/${MID}/votes-report?blok=${kb}&pozycje=1&format=docx`);
+  const rep = await op.req("GET", `/api/meetings/${MID}/votes-report?blok=${kb}&format=docx`);
   expect(rep.status).toBe(200);
   const sess = await people.m1.req("GET", `/api/me/session?m=${MID}`);
   expect(sess.text).not.toMatch(/irrelevance|Bezprzedmiotowe|Cel T1/);

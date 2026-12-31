@@ -147,6 +147,7 @@ enum SpeakerEntryType {
 enum SpeakerListKind {
   DISCUSSION // zwykła lista mówców powiązana z punktem
   FORMAL_MOTIONS // stała kolejka wniosków formalnych (poziom posiedzenia)
+  QUESTIONS // zapisy do pytań przed konkretnym głosowaniem (opcja preVoteQuestions)
 }
 
 enum DiscussionClockMode {
@@ -199,6 +200,7 @@ enum AuditAction {
   VOTE_IRRELEVANT
   VOTE_RESTORED
   VOTE_SERIES_STATE
+  VOTE_SKIPPED
   VOTE_BOOTH_GRANTED // tryb kotarkowy: udostępniono kartę (bez treści głosu)
   VOTE_BOOTH_REVOKED // tryb kotarkowy: cofnięto udostępnienie
   PARTICIPANT_EXCLUDED
@@ -1064,6 +1066,10 @@ model Vote {
   /// Bezprzedmiotowość (etap 6): świadoma decyzja operatora - IRRELEVANT (oznaczono ręcznie) albo
   /// RESTORED (przywrócono mimo przyczyn); null - wynika z powiązań.
   irrelevantManual String?
+  /// Pominięcie pozycji bloku (etap 7) - zwykłe, odrębne od bezprzedmiotowości; pozycja zostaje przygotowana.
+  skippedAt        DateTime?
+  /// Wersja do wykrywania konfliktu zapisu dwóch operatorów (etap 7).
+  updatedAt        DateTime    @default(now()) @updatedAt
   irrelevantLinks  VoteIrrelevance[] @relation("IrrelevanceSource")
   irrelevantBy     VoteIrrelevance[] @relation("IrrelevanceTarget")
 
@@ -1097,6 +1103,8 @@ model VoteSeries {
   pausedAt        DateTime?
   finishedAt      DateTime?
   reorderUnlocked Boolean   @default(false)
+  /// Pozycja wskazana przez operatora w widoku bloku (prezentacja podświetla jej punkt).
+  focusVoteId     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   votes     Vote[]
@@ -1270,10 +1278,14 @@ model SpeakerList {
   allowFormalMotion     Boolean         @default(true) // wniosek formalny
   visibleToParticipants Boolean         @default(true)
   defaultTimeLimitSec   Int? // sekcja 17
+  /// Pytania przed głosowaniem (kind = QUESTIONS): głosowanie, którego dotyczą; zapisy otwarte/zamknięte.
+  voteId                String?
+  questionsOpen         Boolean         @default(false)
 
   entries SpeakerListEntry[]
 
   @@index([meetingId])
+  @@index([voteId])
 }
 
 model SpeakerListEntry {
